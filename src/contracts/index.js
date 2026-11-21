@@ -268,7 +268,8 @@ export function isOpt(value) {
  *
  * @typedef {object} StateStore
  * @property {(sessionId: string | null) => Promise<ScopeState>} openScope
- *   加载 + 回放 + 清理保留窗口；加载失败 reject
+ *   加载 + 清理保留窗口 + 回放；加载失败 reject
+ * @property {() => Promise<void>} flush 等待所有已打开 scope 的追加队列 drain
  * @property {() => Promise<void>} close flush 后关闭；之后写操作 reject
  */
 
@@ -302,6 +303,7 @@ export function isOpt(value) {
  *
  * @typedef {object} RunStore
  * @property {(sessionId: string | null) => Promise<ScopeRuns>} openScope 建目录 + 清理保留窗口
+ * @property {() => Promise<void>} flush 等待所有已打开 scope 的追加队列 drain
  * @property {() => Promise<void>} close flush 后关闭；之后 append reject
  */
 
