@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  CONTRACTS_VERSION,
+  ERROR_CODE,
+  OPT,
+  RESULT,
+  SLOT,
+  isOpt,
+  isSlot,
+} from '../src/contracts/index.js';
+
+test('contract constants are frozen and stable', () => {
+  assert.equal(CONTRACTS_VERSION, 1);
+  assert.ok(Object.isFrozen(SLOT));
+  assert.ok(Object.isFrozen(OPT));
+  assert.ok(Object.isFrozen(RESULT));
+  assert.ok(Object.isFrozen(ERROR_CODE));
+  assert.deepEqual(SLOT, { TRIGGER: 'trigger', DELAY: 'delay' });
+  assert.deepEqual(OPT, {
+    TRIGGER: 'trigger',
+    INSERT: 'insert',
+    UPDATE: 'update',
+    DELETE: 'delete',
+  });
+  assert.equal(RESULT.DELAYED, 'delayed');
+  assert.equal(ERROR_CODE.UNAUTHORIZED, 'unauthorized');
+});
+
+test('slot and opt guards accept only declared values', () => {
+  assert.equal(isSlot('trigger'), true);
+  assert.equal(isSlot('delay'), true);
+  assert.equal(isSlot('other'), false);
+  assert.equal(isSlot(null), false);
+
+  assert.equal(isOpt('trigger'), true);
+  assert.equal(isOpt('insert'), true);
+  assert.equal(isOpt('update'), true);
+  assert.equal(isOpt('delete'), true);
+  assert.equal(isOpt('other'), false);
+  assert.equal(isOpt(undefined), false);
+});
