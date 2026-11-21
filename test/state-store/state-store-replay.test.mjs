@@ -331,3 +331,83 @@ test('state-store §3.7: 保留清理删除失败只 log、不阻塞 open', asyn
   assert.equal(await exists(oldFile), true, '删除失败时文件保留');
   await store.close();
 });
+
+test('state-store: 单个日期文件读取失败 → openScope reject storage-error（cause 保留）', async (t) => {
+  const root = await makeTempRoot(t);
+  const dir = stateDir(root, 's');
+  await fs.mkdir(path.join(dir, dayFileName('2026-11-21')), { recursive: true });
+
+  const store = createStateStore({
+    root,
+    clock: new TestClock(localTime(2026, 11, 21, 10)),
+    pluginVersion: PLUGIN_VERSION,
+  });
+  await assert.rejects(store.openScope('s'), (error) => {
+    assert.equal(error.name, 'StoreError');
+    assert.equal(error.code, 'storage-error');
+    assert.ok(error.cause, 'cause 应保留底层 EISDIR');
+    return true;
+  });
+  await store.close();
+});
+
+test('state-store: 回放跳过非对象记录与非法统计字段，好记录正常', async (t) => {
+  const root = await makeTempRoot(t);
+  const clock = new TestClock(localTime(2026, 11, 21, 10));
+  const dir = stateDir(root, 's');
+  await fs.mkdir(dir, { recursive: true });
+
+  const at = localTime(2026, 11, 21, 9);
+  const good = makeRecord({
+    time: at,
+    taskId: 'good',
+    state: makeState({ executedToday: 2, executedTotal: 5, lastActionTime: 7 }),
+  });
+  const badRecords = [
+    'null',
+    '[]',
+    '"x"',
+    '42',
+    JSON.stringify(
+      makeRecord({
+        time: at,
+        taskId: 'bad-total-negative',
+        state: makeState({ executedTotal: -1 }),
+      }),
+    ),
+    JSON.stringify(
+      makeRecord({
+        time: at,
+        taskId: 'bad-total-float',
+        state: makeState({ executedTotal: 1.5 }),
+      }),
+    ),
+    JSON.stringify(
+      makeRecord({
+        time: at,
+        taskId: 'bad-last-action',
+        state: makeState({ lastActionTime: 'yesterday' }),
+      }),
+    ),
+  ];
+  await fs.writeFile(
+    path.join(dir, dayFileName('2026-11-21')),
+    `${[...badRecords, JSON.stringify(good)].join('\n')}\n`,
+  );
+
+  const logs = recordingLogger();
+  const store = createStateStore({
+    root,
+    clock,
+    pluginVersion: PLUGIN_VERSION,
+    logger: logs.logger,
+  });
+  const scope = await store.openScope('s');
+
+  assert.equal(scope.getState('good').executedTotal, 5, '好记录正常回放');
+  for (const taskId of ['bad-total-negative', 'bad-total-float', 'bad-last-action']) {
+    assert.equal(scope.getState(taskId), undefined, `${taskId} 应被跳过`);
+  }
+  assert.ok(logs.warnings().length >= badRecords.length, '每条坏记录都应有 warn');
+  await store.close();
+});

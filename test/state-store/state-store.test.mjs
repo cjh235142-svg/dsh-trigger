@@ -618,3 +618,56 @@ test('state-store: logger 省略/部分方法时自动补 noop', async (t) => {
   assert.equal((await reopened.openScope('partial')).getState('task-b').executedToday, 1);
   await reopened.close();
 });
+
+test('state-store: 关闭后写/openScope 优先 storage-error，不校验参数', async (t) => {
+  const root = await makeTempRoot(t);
+  const store = createStateStore({
+    root,
+    clock: new TestClock(localTime(2026, 11, 21, 10)),
+    pluginVersion: PLUGIN_VERSION,
+  });
+  const scope = await store.openScope('s');
+  await store.close();
+
+  await assert.rejects(store.openScope(''), (error) => isStoreError(error, 'storage-error'));
+  await assert.rejects(scope.setState('', makeState()), (error) =>
+    isStoreError(error, 'storage-error'),
+  );
+  await assert.rejects(scope.setState('t', {}), (error) => isStoreError(error, 'storage-error'));
+  await assert.rejects(scope.deleteTask(''), (error) => isStoreError(error, 'storage-error'));
+});
+
+test('state-store: 额外字段 NaN/Infinity → invalid-input，且不改内存', async (t) => {
+  const root = await makeTempRoot(t);
+  const store = createStateStore({
+    root,
+    clock: new TestClock(localTime(2026, 11, 21, 10)),
+    pluginVersion: PLUGIN_VERSION,
+  });
+  t.after(() => store.close());
+  const scope = await store.openScope('s');
+
+  for (const bad of [
+    { ...makeState(), extra: Number.NaN },
+    { ...makeState(), extra: { nested: Number.POSITIVE_INFINITY } },
+  ]) {
+    await assert.rejects(scope.setState('t', bad), (error) =>
+      isStoreError(error, 'invalid-input'),
+    );
+  }
+  assert.equal(scope.getState('t'), undefined);
+});
+
+test('state-store: logger 为数组 → invalid-input', async (t) => {
+  const root = await makeTempRoot(t);
+  assert.throws(
+    () =>
+      createStateStore({
+        root,
+        clock: new TestClock(localTime(2026, 11, 21, 10)),
+        pluginVersion: PLUGIN_VERSION,
+        logger: [],
+      }),
+    (error) => isStoreError(error, 'invalid-input'),
+  );
+});

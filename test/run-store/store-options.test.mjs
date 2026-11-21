@@ -99,3 +99,23 @@ test('B06 openScope: 打开失败不缓存，修复后可重试', async (t) => {
   await scope.append({ taskId: 't', result: 'executed' });
   assert.equal((await scope.read()).records.length, 1);
 });
+
+test('B06 构造: null/字符串/数组 options 与非法 logger → invalid-input', async (t) => {
+  const root = await makeRoot(t);
+  const clock = new FakeClock(BASE_TIME);
+
+  for (const options of [null, 'x', 42, []]) {
+    assert.throws(
+      () => createRunStore(options),
+      (error) => isStoreError(error, 'invalid-input'),
+      `应拒绝 options=${JSON.stringify(options)}`,
+    );
+  }
+  for (const logger of [1, null, [], 'log']) {
+    assert.throws(
+      () => createRunStore({ root, clock, pluginVersion: PLUGIN_VERSION, logger }),
+      (error) => isStoreError(error, 'invalid-input'),
+      `应拒绝 logger=${JSON.stringify(logger)}`,
+    );
+  }
+});

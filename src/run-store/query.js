@@ -5,7 +5,7 @@
  * 不额外按 `time` 排序，同毫秒下也稳定（追加顺序的逆序）。
  */
 
-import { epochDay, localDateString } from '../core/paths.js';
+import { epochDay, isValidDateString, localDateString } from '../core/paths.js';
 import { StoreError } from '../core/errors.js';
 import { isPlainObject } from './record.js';
 import { RETENTION_DAYS, shiftDate } from './retention.js';
@@ -33,11 +33,9 @@ function requireFiniteNumber(value, name) {
   return value;
 }
 
-/** ECMAScript Date 可表示的最大毫秒数（±8.64e15）。 */
-const MAX_TIMESTAMP = 8.64e15;
-
 /**
- * `from`/`to` 还必须是可表示的 UNIX 毫秒，否则 localDateString 会算出非法日期。
+ * `from`/`to` 必须能落成一个合法本地日期（4 位年份），否则后续 epochDay 会抛裸 TypeError。
+ * 这里提前转成 StoreError('invalid-input')，保持 Promise 方法只 reject 的约定。
  *
  * @param {unknown} value
  * @param {string} name
@@ -45,7 +43,7 @@ const MAX_TIMESTAMP = 8.64e15;
  */
 function requireTimestamp(value, name) {
   const number = requireFiniteNumber(value, name);
-  if (Math.abs(number) > MAX_TIMESTAMP) {
+  if (!isValidDateString(localDateString(number))) {
     throw invalidInput(`run-store: read 的 ${name} 超出可表示的时间范围`);
   }
   return number;

@@ -48,7 +48,10 @@ export function createRunStore(options = {}) {
   if (typeof pluginVersion !== 'string' || pluginVersion.length === 0) {
     throw new StoreError('invalid-input', 'run-store: pluginVersion 必须是非空字符串');
   }
-  if (logger !== undefined && (logger === null || typeof logger !== 'object')) {
+  if (
+    logger !== undefined &&
+    (logger === null || typeof logger !== 'object' || Array.isArray(logger))
+  ) {
     throw new StoreError('invalid-input', 'run-store: logger 必须是对象');
   }
 

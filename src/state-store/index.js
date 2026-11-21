@@ -43,7 +43,7 @@ function resolveLogger(logger) {
   if (logger === undefined || logger === null) {
     return NOOP_LOGGER;
   }
-  if (typeof logger !== 'object') {
+  if (typeof logger !== 'object' || Array.isArray(logger)) {
     throw new StoreError('invalid-input', 'logger 必须是对象或省略');
   }
   const pick = (level) =>
@@ -134,15 +134,15 @@ class ScopeState {
    * @returns {Promise<void>}
    */
   setState(taskId, state) {
+    if (this.#store.closed) {
+      return Promise.reject(new StoreError('storage-error', 'state-store 已关闭：拒绝写入'));
+    }
     let normalized;
     try {
       assertTaskId(taskId);
       normalized = normalizeState(state);
     } catch (error) {
       return Promise.reject(error);
-    }
-    if (this.#store.closed) {
-      return Promise.reject(new StoreError('storage-error', 'state-store 已关闭：拒绝写入'));
     }
 
     this.#ensureToday();
@@ -165,13 +165,13 @@ class ScopeState {
    * @returns {Promise<void>}
    */
   deleteTask(taskId) {
+    if (this.#store.closed) {
+      return Promise.reject(new StoreError('storage-error', 'state-store 已关闭：拒绝写入'));
+    }
     try {
       assertTaskId(taskId);
     } catch (error) {
       return Promise.reject(error);
-    }
-    if (this.#store.closed) {
-      return Promise.reject(new StoreError('storage-error', 'state-store 已关闭：拒绝写入'));
     }
 
     this.#ensureToday();
@@ -288,13 +288,13 @@ class StateStore {
    * @returns {Promise<ScopeState>}
    */
   openScope(sessionId) {
+    if (this.#closed) {
+      return Promise.reject(new StoreError('storage-error', 'state-store 已关闭：不能打开 scope'));
+    }
     try {
       this.#assertSessionId(sessionId);
     } catch (error) {
       return Promise.reject(error);
-    }
-    if (this.#closed) {
-      return Promise.reject(new StoreError('storage-error', 'state-store 已关闭：不能打开 scope'));
     }
 
     const key = scopeDir(this.#root, sessionId);

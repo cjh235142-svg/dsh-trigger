@@ -269,3 +269,71 @@ test('B06: from > to 返回空且不抛错', async (t) => {
   });
   assert.equal((await scope.read({ from: BASE_TIME, to: BASE_TIME })).records.length, 1);
 });
+
+test('B06 日期窗口: from/to 极值 → invalid-input（不抛裸 TypeError）', async (t) => {
+  const root = await makeRoot(t);
+  const store = createRunStore({
+    root,
+    clock: new FakeClock(BASE_TIME),
+    pluginVersion: PLUGIN_VERSION,
+  });
+  t.after(() => store.close());
+  const scope = await store.openScope(null);
+
+  for (const value of [8.64e15, -8.64e15]) {
+    await assert.rejects(scope.read({ from: value }), (error) =>
+      isStoreError(error, 'invalid-input'),
+    );
+    await assert.rejects(scope.read({ to: value }), (error) =>
+      isStoreError(error, 'invalid-input'),
+    );
+  }
+});
+
+test('B06 日期窗口: 与保留窗口交集为空返回空页，越界 from/to 被 clamp', async (t) => {
+  const root = await makeRoot(t);
+  const clock = new FakeClock(localTime(2026, 11, 21, 12));
+  const store = createRunStore({ root, clock, pluginVersion: PLUGIN_VERSION });
+  t.after(() => store.close());
+  const scope = await store.openScope(null);
+  await scope.append({ taskId: 'now', result: 'executed' });
+
+  const future = localTime(2026, 11, 22, 12);
+  const past = localTime(2026, 10, 1, 12);
+  assert.deepEqual(await scope.read({ from: future }), { records: [], hasMore: false });
+  assert.deepEqual(await scope.read({ to: past }), { records: [], hasMore: false });
+
+  const tooOld = localTime(2026, 1, 1, 12);
+  const tooNew = localTime(2027, 1, 1, 12);
+  assert.equal((await scope.read({ from: tooOld })).records.length, 1, 'from 应 clamp 到窗口下界');
+  assert.equal((await scope.read({ to: tooNew })).records.length, 1, 'to 应 clamp 到今天');
+});
+
+test('B06 读取容错: 坏文件跳过并记录具体 warn（含文件名）', async (t) => {
+  const root = await makeRoot(t);
+  const clock = new FakeClock(localTime(2026, 11, 21, 12));
+  const logs = captureLogger();
+  const store = createRunStore({
+    root,
+    clock,
+    pluginVersion: PLUGIN_VERSION,
+    logger: logs.logger,
+  });
+  t.after(() => store.close());
+
+  const badFile = runFile(root, '2026-11-20');
+  await mkdir(badFile, { recursive: true }); // 同名目录 → 读取必然 EISDIR
+  await writeRunLines(root, '2026-11-21', [makeRecord({ taskId: 'ok' })]);
+
+  const result = await (await store.openScope(null)).read({});
+  assert.deepEqual(result.records.map((record) => record.taskId), ['ok']);
+  assert.ok(
+    logs.entries.some(
+      (entry) =>
+        entry[0] === 'warn' &&
+        String(entry[1]).includes('跳过无法读取的执行记录文件') &&
+        entry[2] === badFile,
+    ),
+    '坏文件 warn 必须带具体文件名',
+  );
+});

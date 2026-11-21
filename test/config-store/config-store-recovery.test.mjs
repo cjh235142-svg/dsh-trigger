@@ -393,3 +393,63 @@ test('B04 错误路径: tasks.json 不可读 → storage-error，修复后可重
   const scope = await store.openScope(sessionId);
   assert.deepEqual(scope.listTasks(), [{ taskId: 't1' }]);
 });
+
+test('B04 加载: updatedAt 缺失/非法按 0 处理，不隔离', async (t) => {
+  const root = await makeRoot(t);
+  const clock = makeClock(1_763_730_000_000);
+  const sessionId = 'no-updated-at';
+  const dir = scopeDir(root, sessionId);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await writeFile(
+    configFile(root, sessionId),
+    `${JSON.stringify({ formatVersion: 1, tasks: [{ taskId: 't1' }] })}\n`,
+  );
+
+  const store = createConfigStore({ root, clock });
+  t.after(() => store.close());
+  const scope = await store.openScope(sessionId);
+  assert.deepEqual(scope.listTasks(), [{ taskId: 't1' }]);
+  assert.deepEqual(await listNames(dir), ['tasks.json'], '不隔离');
+
+  await scope.insertTask({ taskId: 't2' });
+  const parsed = JSON.parse(await readConfigText(root, sessionId));
+  assert.equal(parsed.updatedAt, clock.now(), '写回时用当前时钟更新 updatedAt');
+});
+
+test('B04 写失败: 旧 listTasks() 快照引用保持不变', async (t) => {
+  if (typeof process.getuid === 'function' && process.getuid() === 0) {
+    t.skip('root 下目录只读不生效');
+    return;
+  }
+  const root = await makeRoot(t);
+  const store = createConfigStore({ root, clock: makeClock() });
+  t.after(() => store.close());
+  const sessionId = 'snapshot-stable';
+  const scope = await store.openScope(sessionId);
+  await scope.insertTask({ taskId: 't1' });
+
+  const beforeList = scope.listTasks();
+  const beforeTask = beforeList[0];
+  const dir = scopeDir(root, sessionId);
+
+  await chmod(dir, 0o500);
+  try {
+    await assert.rejects(scope.insertTask({ taskId: 't2' }), (error) =>
+      isStoreError(error, 'storage-error'),
+    );
+    await assert.rejects(scope.updateTask('t1', { taskId: 't1', x: 1 }), (error) =>
+      isStoreError(error, 'storage-error'),
+    );
+    await assert.rejects(scope.deleteTask('t1'), (error) =>
+      isStoreError(error, 'storage-error'),
+    );
+  } finally {
+    await chmod(dir, 0o700);
+  }
+
+  assert.equal(scope.listTasks(), beforeList, '失败后仍是同一个快照数组');
+  assert.equal(beforeList.length, 1);
+  assert.equal(beforeList[0], beforeTask, '旧元素引用不变');
+  assert.equal(scope.getTask('t1'), beforeTask);
+  assert.equal(scope.size, 1);
+});

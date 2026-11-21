@@ -192,3 +192,19 @@ test('B04 session: deleteSession 删除失败 → storage-error（保留 cause�
   await store.deleteSession(sessionId);
   assert.equal(await exists(scopeDir(root, sessionId)), false);
 });
+
+test('B04 session: deleteSession 等在途写完成后删除目录', async (t) => {
+  const root = await makeRoot(t);
+  const store = createConfigStore({ root, clock: makeClock() });
+  t.after(() => store.close());
+  const sessionId = 'inflight-delete';
+  const scope = await store.openScope(sessionId);
+  await scope.insertTask({ taskId: 't1' });
+
+  const pending = scope.insertTask({ taskId: 't2' });
+  await store.deleteSession(sessionId);
+  await pending; // 在途写不能因删除而 reject
+
+  assert.equal(await exists(scopeDir(root, sessionId)), false);
+  assert.deepEqual(await store.listSessionIds(), []);
+});

@@ -12,9 +12,11 @@ import {
   isDirectory,
   isStoreError,
   localTime,
+  makeRecord,
   makeRoot,
   readRunFile,
   runFile,
+  writeRunLines,
 } from './helpers.mjs';
 
 test('B06: 空 scope 建目录、read 返回空', async (t) => {
@@ -316,4 +318,64 @@ test('B06: 不同 scope 的记录互不混合', async (t) => {
     (await sessionScope.read()).records.map((record) => record.taskId),
     ['session-task'],
   );
+});
+
+test('B06 store.flush: 等待所有 scope 队列且不关闭 store', async (t) => {
+  const root = await makeRoot(t);
+  const clock = new FakeClock(localTime(2026, 11, 21, 12));
+  const store = createRunStore({ root, clock, pluginVersion: PLUGIN_VERSION });
+  t.after(() => store.close());
+  const globalScope = await store.openScope(null);
+  const sessionScope = await store.openScope('s1');
+
+  const pending = [
+    globalScope.append({ taskId: 'g1', result: 'executed' }),
+    sessionScope.append({ taskId: 's1-task', result: 'skipped' }),
+  ];
+  await store.flush();
+
+  assert.deepEqual(
+    (await readRunFile(root, '2026-11-21')).map((record) => record.taskId),
+    ['g1'],
+    'flush 返回时 global 的记录必须已落盘',
+  );
+  assert.deepEqual(
+    (await readRunFile(root, '2026-11-21', 's1')).map((record) => record.taskId),
+    ['s1-task'],
+    'flush 返回时 session 的记录必须已落盘',
+  );
+  await Promise.all(pending);
+
+  await sessionScope.append({ taskId: 'after', result: 'executed' });
+  assert.equal((await readRunFile(root, '2026-11-21', 's1')).length, 2, 'flush 不是 close');
+});
+
+test('B06 log: 无 logger 与 logger 自身抛错都不影响读取', async (t) => {
+  const root = await makeRoot(t);
+  const clock = new FakeClock(localTime(2026, 11, 21, 12));
+  await writeRunLines(root, '2026-11-21', ['{bad json', makeRecord({ taskId: 'ok' })]);
+
+  const silent = createRunStore({ root, clock, pluginVersion: PLUGIN_VERSION });
+  t.after(() => silent.close());
+  const silentResult = await (await silent.openScope(null)).read({});
+  assert.deepEqual(silentResult.records.map((record) => record.taskId), ['ok']);
+
+  const throwing = {
+    debug() {
+      throw new Error('debug boom');
+    },
+    info() {
+      throw new Error('info boom');
+    },
+    warn() {
+      throw new Error('warn boom');
+    },
+    error() {
+      throw new Error('error boom');
+    },
+  };
+  const loud = createRunStore({ root, clock, pluginVersion: PLUGIN_VERSION, logger: throwing });
+  t.after(() => loud.close());
+  const loudResult = await (await loud.openScope(null)).read({});
+  assert.deepEqual(loudResult.records.map((record) => record.taskId), ['ok']);
 });
