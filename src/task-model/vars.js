@@ -179,6 +179,57 @@ export function validateEventFullName(name) {
 }
 
 /**
+ * 是否是变量变更事件全名（`<scope>/var:<name>`）。
+ *
+ * @param {unknown} name
+ * @returns {boolean}
+ */
+export function isVarEventFullName(name) {
+  if (typeof name !== 'string') {
+    return false;
+  }
+  const slash = name.indexOf('/');
+  return slash !== -1 && name.slice(slash + 1).startsWith('var:');
+}
+
+/**
+ * 校验任务配置里的触发事件名：普通完整事件名，或 `<global|sid>/var:<name>`。
+ *
+ * - `sys/var:<name>` 非法（系统变量只读，不会产生变更事件）；
+ * - `var:` 形式只允许精确匹配（见 eventAncestorNames）。
+ *
+ * @param {unknown} name
+ * @returns {void}
+ */
+export function validateTriggerEventName(name) {
+  const parsed = parseScopedName(name, { allowVarEvent: true });
+  if (parsed.kind === 'bare') {
+    throw invalidInput(`事件名必须带作用域前缀: ${String(name)}`);
+  }
+  if (isVarEventFullName(name)) {
+    if (parsed.kind === 'sys') {
+      throw invalidInput(`sys/ 变量为只读，不会产生变更事件: ${String(name)}`);
+    }
+    return;
+  }
+}
+
+/**
+ * 非抛出版本；供 B16/测试使用。
+ *
+ * @param {unknown} name
+ * @returns {boolean}
+ */
+export function isTriggerEventName(name) {
+  try {
+    validateTriggerEventName(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 非抛出版本；供 B16/测试使用。
  *
  * @param {unknown} name
@@ -211,6 +262,10 @@ export function eventAncestorNames(fullName) {
   const prefix = fullName.slice(0, slash + 1);
   let rest = fullName.slice(slash + 1);
   const names = [fullName];
+  if (rest.startsWith('var:')) {
+    // 变量名是精确标识，不做点分层次前缀匹配（a 不应命中 a.b 的变更）。
+    return names;
+  }
   while (true) {
     const dot = rest.lastIndexOf('.');
     if (dot <= 0) {

@@ -239,3 +239,21 @@ test('B09 config: normalizeTaskConfig 做 JSON 往返归一化', () => {
     (error) => error?.name === 'StoreError' && error.code === 'invalid-input',
   );
 });
+
+test('B09 config: triggerEvents 允许 <global|sid>/var:<name>，拒绝 sys/var 与坏变量名', () => {
+  const ok = normalizeTaskConfig(
+    makeConfig({
+      taskId: 't-var-event',
+      triggerEvents: ['global/var:mood', 's1/var:count', 'global/var:a.b'],
+    }),
+  );
+  assert.deepEqual(ok.triggerEvents, ['global/var:mood', 's1/var:count', 'global/var:a.b']);
+
+  for (const bad of ['sys/var:x', 'global/var:', 'global/var:1bad', 'global/var:a..b', 'global/var:a-b']) {
+    assert.throws(
+      () => normalizeTaskConfig(makeConfig({ taskId: 't-bad', triggerEvents: [bad] })),
+      (error) => error?.name === 'StoreError' && error.code === 'invalid-input',
+      `应拒绝 ${bad}`,
+    );
+  }
+});

@@ -26,11 +26,14 @@ import {
 export { normalizeTaskConfig, validateTaskConfig } from './config.js';
 export {
   isEventFullName,
+  isTriggerEventName,
   isValidEventRemainder,
   isValidVarName,
+  isVarEventFullName,
   makeVarEventFullName,
   resolveWriteTarget,
   validateEventFullName,
+  validateTriggerEventName,
   validateWriteTarget,
 } from './vars.js';
 

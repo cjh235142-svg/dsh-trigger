@@ -14,7 +14,7 @@
 
 import { ERROR_CODE } from '../contracts/index.js';
 import { StoreError } from '../core/errors.js';
-import { validateEventFullName } from './vars.js';
+import { validateTriggerEventName } from './vars.js';
 
 // B16 创建任务时复用同一套纯函数；实现放在 vars.js（名字/作用域是 var 层职责），
 // 这里 re-export 是为让 envelope 与“创建期校验”从同一入口可达。
@@ -23,7 +23,10 @@ export {
   isValidEventRemainder,
   isValidVarName,
   resolveWriteTarget,
+  isTriggerEventName,
+  isVarEventFullName,
   validateEventFullName,
+  validateTriggerEventName,
   validateWriteTarget,
 } from './vars.js';
 
@@ -163,7 +166,7 @@ export function validateTaskConfig(config) {
   }
   for (const [index, event] of config.triggerEvents.entries()) {
     try {
-      validateEventFullName(event);
+      validateTriggerEventName(event);
     } catch (error) {
       throw invalidInput(`task config.triggerEvents[${index}] 不是合法完整事件名`, {
         cause: error,

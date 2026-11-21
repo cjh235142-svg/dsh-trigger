@@ -221,3 +221,16 @@ test('B09 event: 事件索引随 insert/update/delete 一起 COW 重建', async 
   storage.deleteTask(null, 'new-task');
   assert.deepEqual(ids(storage, ['global/renamed']), [], '删除后索引移除');
 });
+
+test('B09 event: 变量变更事件只做精确匹配（不做点分祖先）', async (t) => {
+  const { storage } = await makeStorage(t);
+  storage.insertTask(null, makeConfig({ taskId: 'var-a', triggerEvents: ['global/var:a'] }));
+  storage.insertTask(
+    null,
+    makeConfig({ taskId: 'var-ab', triggerEvents: ['global/var:a.b'] }),
+  );
+
+  assert.deepEqual(ids(storage, ['global/var:a']), ['var-a']);
+  assert.deepEqual(ids(storage, ['global/var:a.b']), ['var-ab'], 'a 不应命中 a.b 的变更');
+  assert.deepEqual(ids(storage, ['global/var:a.bc']), []);
+});
