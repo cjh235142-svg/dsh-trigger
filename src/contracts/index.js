@@ -182,6 +182,7 @@ export function isOpt(value) {
  * 动作执行器（B14）。
  *
  * @typedef {object} ActionExecutor
+ * @property {(triggerUtcTime: number) => Readonly<TimeSnapshot>} createTimeSnapshot 一次分发生成一次
  * @property {(options: object) => { context: EvalContext, changes: Map<string, VarValue>, events: string[], prompts: string[] }} createContext
  * @property {(compiledFilter: object, options: object) => boolean} runFilter
  * @property {(compiledAction: object, options: object) => ActionRunResult} runAction
