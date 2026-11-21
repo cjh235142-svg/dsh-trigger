@@ -56,6 +56,9 @@
 
 - 事件/变量触发
     收到指定事件/指定变量变更后触发, 触发器主要监听系统事件, 其他事件/变量在事件分发时触发
+    系统事件由事件触发器接收后, 通过 sendTriggerMsg(None, eventName) 投递给消费者统一分发
+    任务配置中的事件名带前缀时按前缀匹配; 不带前缀时按任务所属作用域补全
+    全局任务触发时使用全局上下文(无会话); 会话任务使用任务自身的 sessionId
 
 - shell探针触发
     按指定间隔轮询shell指令, 直到满足指定条件
@@ -64,6 +67,7 @@
 - web探针触发
     按指定时间发送GET请求, 直到满足指定条件
     指定条件待定
+    探针的具体条件与轮询参数由触发器子类封装; 本文只定触发器子类接口, 参数后续补充
 
 - 作用域
     作用域是指**任务/变量/事件**的作用范围
@@ -73,6 +77,7 @@
     会话作用域主要包括某一会话的任务/变量/事件
     任务作用域主要包括某一任务的只读变量/事件, 如任务当天执行计数, 上一次执行时间, 任务名称, 触发事件名称, 探针输出内容等
     变量读取时作用域遵循覆盖关系, 即小作用域可遮蔽大作用域. 变量写入时只会写入当前作用域
+    跨作用域写入使用带前缀名称: 全局任务写会话变量/事件时直接写 `<sessionId>/x`; 创建/修改时校验目标并做权限检查, 运行时不再推断目标
     事件使用时不加前缀固定为当前作用域
     以下使用"会话任务"/"全局任务"/"会话变量"/"全局变量"/"系统变量"/"系统函数"等缩略语称呼对应作用域的任务/变量/事件
 
@@ -204,6 +209,13 @@
 
 ## 具体实现
 
+### 运行时安全
+
+1. shell 探针在只读沙箱中执行, 命令受全局白名单约束
+2. web 探针禁止访问局域网/内网地址, URL 受全局白名单约束
+3. 表达式使用自建 AST 解释器, 只允许给定函数, 不使用 JS eval
+4. 工具清单与人工审批细节后续补充
+
 ### 变量存储
 
 1. 仅存储在内存
@@ -316,7 +328,7 @@ Class DshTriggerTaskConfig
 */
 Class DshTriggerTask
 {
-    sessionId;
+    sessionId; // 置空代表全局任务
     DshTriggerTaskConfig config;
     version;
     DshTriggerTaskState state; // 任务状态视图, 由所在会话的 DshTriggerTaskStateStorage 管理
@@ -389,6 +401,18 @@ Class DshTriggerTaskStorage
 4. 定时器按 (taskId, slot) 维护到期项, slot 为 trigger/delay; 下一次触发用 trigger 槽, 延时执行用 delay 槽, 两者互不覆盖
 
 5. 循环触发的下一次排期由到期回调自己完成(rearm), 不依赖消费者处理信号; 消费者只处理信号对应的业务, 不重排 trigger 槽
+
+##### 启动与重启
+
+1. 启动时已过期的一次性触发直接跳过, 不补发
+2. 循环/CRON 只计算当前时间之后的下一次; 停机期间错过的点不补
+3. pending delay 不持久化, 重启即丢弃
+4. 任务当天执行计数从状态文件恢复; 只有日期变化时清零
+
+##### 时间语义
+
+1. 单次时间点与 CRON 均按 host 本地时区解释; CRON 使用标准本地时间实现, DST 遵循系统本地行为
+2. time.* 在每次进入后端执行时, 用触发消息里的 triggerUtcTime 生成快照; 同一次分发内不变
 
 #### 定时器
 
@@ -488,7 +512,7 @@ Class DshTriggerXXX
     /**
     * 将任务更新到定时器中, 定时器直接从参数传入. 若不存在直接创建
     * 做的工作: 计算到期UTC时间戳, 产生带闭包的回调, 调用DshTriggerTimerObj.insert(taskId, 'trigger', ...)插入任务
-    * 回调中, 先检查taskId和taskVersion; 循环触发先计算下一次时间并插入 trigger 槽, 再使用sendMsgFunc发送DshTriggerOptTriggerTask消息到消息队列; 一次性任务不插入
+    * 回调中, 先检查taskId和taskVersion; 循环触发先计算下一次时间并插入 trigger 槽, 再使用sendMsgFunc发送DshTriggerOptTrigger消息到消息队列; 一次性任务不插入
     * rearm 在回调内闭环, 不依赖消费者处理信号; 延时执行由执行流程通过 delay 槽调度, 触发器子类不处理
     */
     listenTo(DshTriggerTimerObj, task, sendMsgFunc);
@@ -527,7 +551,8 @@ class DshTriggerManager
     */
     constructor(roTasksStorageObj);
     /*
-    * 更新任务触发器(新增/变更/删除), 同时清理并重建该任务的 trigger/delay 槽
+    * 更新任务触发器(新增/变更/删除): 重建 trigger 槽; 已排的 delay 取消, 不补排, 等下一次触发
+    * 一次性任务配置改成过去时间时, 按已过期跳过处理
     */
     updateTask(taskId);
 }
@@ -541,13 +566,13 @@ class DshTriggerManager
 ```
 Class DshTriggerOptPkg
 {
-    taskId;
-    opt; // enum, 包括 DshTriggerOptTriggerEvent, DshTriggerOptTriggerTask, DshTriggerOptDelete, DshTriggerOptUpdate, DshTriggerOptInsert等
+    taskId; // 与 eventName 二选一
+    opt; // enum, 包括 DshTriggerOptTrigger, DshTriggerOptDelete, DshTriggerOptUpdate, DshTriggerOptInsert等
     cb;
     // 下列字段根据type的不同而不同
 
     sessionId;
-    eventName;
+    eventName; // 与 taskId 二选一
     taskVersion;
     triggerUtcTime;
     isSingleTask;
@@ -566,8 +591,7 @@ Class DshTriggerRouteManager
 
     constructor(optFuncTable); // 构造函数, 初始化消息队列, 保存函数表
 
-    sendTriggerTaskMsg(taskId, isDelayWake, cb, taskVersion, triggerUtcTime, isSingleTask);
-    sendTriggerEventMsg(eventName, cb, triggerUtcTime); // eventName 为带作用域前缀的完整事件名
+    sendTriggerMsg(taskId, eventName, isDelayWake, cb, taskVersion, triggerUtcTime, isSingleTask); // taskId/eventName 二选一, eventName 为带作用域前缀的完整事件名
     sendDeleteMsg(taskId, taskVersion, cb);
     sendInsertMsg(sessionId, cb, DshTriggerTaskConfig);
     sendUpdateMsg(taskId, taskVersion, cb, DshTriggerTaskConfig);
@@ -629,7 +653,7 @@ scheduleDelayWake(task, isSingleTask)
     }
     taskVersion = task.version;
     timer.insert(task.taskId, "delay", now() + getDelayMs(task), function(){
-        route.sendTriggerTaskMsg(task.taskId, True, function(){}, taskVersion, now(), isSingleTask);
+        route.sendTriggerMsg(task.taskId, None, True, function(){}, taskVersion, now(), isSingleTask);
     });
 }
 
@@ -735,27 +759,33 @@ executeTask(rootTask, rootEvent, isDelayWake)
 
 ```
 
-### DshTriggerOptTriggerTask后端执行流程(伪代码)
+### DshTriggerOptTrigger后端执行流程(伪代码)
 
 ```
-//input: taskId, taskVersion, triggerUtcTime, isSingleTask, isDelayWake, cb
+//input: taskId, eventName, taskVersion, triggerUtcTime, isSingleTask, isDelayWake, cb
+// taskId/eventName 二选一
 
+if(isNone(taskId)){
+    executeTask(None, eventName, False); // 系统事件: 统一分发给所有监听任务
+    cb(None, DshTriggerOptTrigger, "ok");
+    return;
+}
 task = getTaskById(taskId);
 if(isNone(task)){
-    cb(taskId, DshTriggerOptTriggerTask, "not-found");
+    cb(taskId, DshTriggerOptTrigger, "not-found");
     return;
 }
 if(task.getTaskVersion() != taskVersion){
-    cb(taskId, DshTriggerOptTriggerTask, "version-mismatch");
+    cb(taskId, DshTriggerOptTrigger, "version-mismatch");
     return;
 }
 result = executeTask(task, None, isDelayWake); // 见上面的执行过程
 if(result.status == "delayed"){
-    cb(taskId, DshTriggerOptTriggerTask, "delayed");
+    cb(taskId, DshTriggerOptTrigger, "delayed");
     return;
 }
 if(isSingleTask){
     deleteTask(task.sessionId, task.taskId); // 执行或跳过后收尾; 延时任务在延时唤醒时再收尾
 }
-cb(taskId, DshTriggerOptTriggerTask, "ok");
+cb(taskId, DshTriggerOptTrigger, "ok");
 ```
