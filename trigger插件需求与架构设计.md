@@ -388,6 +388,8 @@ Class DshTriggerTaskStorage
 
 4. 定时器按 (taskId, slot) 维护到期项, slot 为 trigger/delay; 下一次触发用 trigger 槽, 延时执行用 delay 槽, 两者互不覆盖
 
+5. 循环触发的下一次排期由到期回调自己完成(rearm), 不依赖消费者处理信号; 消费者只处理信号对应的业务, 不重排 trigger 槽
+
 #### 定时器
 
 暂时按单定时器+最近到期时间来
@@ -415,12 +417,42 @@ Class DshTriggerTimer
     * 删除一个到期项, 不存在时报错
     */
     delete(taskId, slot);
-    // 以上接口由消息队列消费者串行调用, 不在回调里直接改堆
+    // 以上接口均为同步方法, 可在定时器回调或消费者 handler 中直接调用; 调用序列中不得 await
+    // Node 单线程 + 同步调用已保证堆操作原子, 不需要额外加锁
 }
 /**
 * 接受的cb函数形式
 */
 callbackType(taskId, slot, utcTimestamp, result);
+```
+
+##### 到期回调与 rearm
+
+1. 定时器到点后只负责调用触发器子类提供的回调, 不处理触发业务.
+
+2. 回调内按以下顺序闭环, 不依赖消费者是否处理信号:
+   - 校验任务存在且 taskVersion 匹配, 不匹配直接返回.
+   - 循环触发: 计算下一次到期时间, 调用 timer.update/insert 排入 trigger 槽.
+   - 一次性触发: 不插入下一次.
+   - 使用 sendMsgFunc 发送触发信号到消息队列.
+
+3. 建议先 rearm 再发信号; 发送/rearm 抛异常时用 try/finally 保证下一次已排上.
+
+4. 消费者只处理触发信号对应的业务, 不负责 trigger 槽的重排; 信号处理失败、队列丢消息都不影响下一次触发.
+
+5. 探针等异步回调: await 之后必须重新校验任务存在性和 taskVersion, 再决定 rearm 或 fire; 轮询可能重叠时需要单飞保护.
+
+```
+onTriggerFire(task)
+{
+    if(!isCurrent(task)){
+        return;
+    }
+    if(isRecurring(task)){
+        timer.update(task.taskId, "trigger", nextAt(task), onTriggerFire);
+    }
+    sendMsgFunc(task); // 只发信号, 业务由消费者处理
+}
 ```
 
 #### 触发器子类
@@ -456,8 +488,8 @@ Class DshTriggerXXX
     /**
     * 将任务更新到定时器中, 定时器直接从参数传入. 若不存在直接创建
     * 做的工作: 计算到期UTC时间戳, 产生带闭包的回调, 调用DshTriggerTimerObj.insert(taskId, 'trigger', ...)插入任务
-    * 回调中, 检查taskId和taskVersion. 若是需要重复的类型, 直接重新计算时间插入 trigger 槽, 若为一次性任务则不插入. 使用sendMsgFunc发送DshTriggerOptTriggerTask消息到消息队列
-    * 延时执行由执行流程通过 delay 槽调度, 触发器子类不处理
+    * 回调中, 先检查taskId和taskVersion; 循环触发先计算下一次时间并插入 trigger 槽, 再使用sendMsgFunc发送DshTriggerOptTriggerTask消息到消息队列; 一次性任务不插入
+    * rearm 在回调内闭环, 不依赖消费者处理信号; 延时执行由执行流程通过 delay 槽调度, 触发器子类不处理
     */
     listenTo(DshTriggerTimerObj, task, sendMsgFunc);
     /**
@@ -591,6 +623,7 @@ checkFilter(task)
 
 scheduleDelayWake(task, isSingleTask)
 {
+    // delay 槽为一次性, 到期后由 runTask 清理, 不在这里 rearm
     if(timer.hasTask(task.taskId, "delay")){
         return;
     }
