@@ -148,8 +148,15 @@ export function isOpt(value) {
  * @property {number} minute
  * @property {number} second
  * @property {number} weekday 1=周一 … 7=周日
+ * @property {string} weekdayName mon…sun
  * @property {string} date YYYY-MM-DD
  * @property {number} timestamp 触发消息 triggerUtcTime
+ * @property {'sleep'|'dawn'|'work_morning'|'lunch'|'work_afternoon'|'evening'|'dinner'|'night'} slot
+ * @property {boolean} isWorkTime
+ * @property {boolean} isWorkday
+ * @property {boolean} isHoliday
+ * @property {string | null} holiday 节假日名称
+ * @property {boolean} holidayKnown 该年份节假日数据是否已收录
  */
 
 /**
