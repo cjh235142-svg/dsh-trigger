@@ -101,17 +101,20 @@ export function isOpt(value) {
  */
 
 /**
- * 路由消息。taskId / eventName 二选一。
+ * 路由消息。按 opt 取用字段：trigger 用 taskId/eventName 二选一；
+ * insert 用 sessionId/config；update 用 taskId/taskVersion/config；delete 用 taskId/taskVersion。
  *
  * @typedef {object} TriggerMessage
  * @property {Opt} opt
- * @property {string | null} taskId
- * @property {string | null} eventName
- * @property {string | null} sessionId
- * @property {number | null} taskVersion
- * @property {number} triggerUtcTime
- * @property {boolean} isSingleTask
- * @property {boolean} isDelayWake
+ * @property {string | null} [taskId]
+ * @property {string | null} [eventName]
+ * @property {string | null} [sessionId]
+ * @property {number | null} [taskVersion]
+ * @property {number} [triggerUtcTime]
+ * @property {boolean} [isSingleTask]
+ * @property {boolean} [isDelayWake]
+ * @property {object} [config] insert/update 的任务配置（B08 不解释）
+ * @property {(error: unknown, result?: unknown) => void} [cb] 结果回调，仅内存传递
  */
 
 /**
@@ -178,11 +181,81 @@ export function isOpt(value) {
  */
 
 /**
+ * 队列消息 handler（B08）。
+ *
+ * @callback InboxHandler
+ * @param {TriggerMessage} message
+ * @returns {unknown | Promise<unknown>}
+ */
+
+/**
+ * 消息队列构造选项（B08）。
+ *
+ * @typedef {object} InboxOptions
+ * @property {Logger} [logger]
+ * @property {number} [maxQueueSize] 默认 1000；0 表示不限制
+ */
+
+/**
+ * 消息队列错误（B08）。
+ *
+ * @typedef {Error & { name: 'InboxError', code: 'invalid-message' | 'queue-full' | 'closed' }} InboxError
+ */
+
+/**
  * 通用串行消息队列接口（B08 实现）。
  *
+ * `post` 同步入队；handler 串行、可 await；错误隔离；close 拒绝新消息并 drain。
+ *
  * @typedef {object} Inbox
- * @property {(message: object) => void} post
- * @property {(opt: Opt, handler: (message: object) => Promise<unknown> | unknown) => void} register
+ * @property {(message: TriggerMessage) => void} post 非法/关闭/队列满 → 同步抛 InboxError
+ * @property {(opt: Opt, handler: InboxHandler) => void} register 启动阶段注册/覆盖
+ * @property {() => Promise<void>} flush 等当前队列（含 flush 期间新入队）排空
+ * @property {() => Promise<void>} close 拒绝新消息、drain 已入队消息；幂等
+ * @property {() => number} size 待处理消息数（不含正在执行的）
+ */
+
+/**
+ * @typedef {'prompt' | 'event'} PoolKind
+ */
+
+/**
+ * 池条目（B07）。
+ *
+ * @typedef {object} PoolEntry
+ * @property {string} id B07 生成，池内唯一
+ * @property {string} value prompt: 模板文本；event: 事件名
+ * @property {number} weight 有限数、>= 0；0 不参与抽取
+ */
+
+/**
+ * 命名池快照（B07，冻结）。
+ *
+ * @typedef {object} Pool
+ * @property {string} name
+ * @property {ReadonlyArray<PoolEntry>} entries
+ * @property {number} revision 快照生成时的 store 级 revision
+ * @property {number} weightSum 有效权重和
+ */
+
+/**
+ * 池存储（B07）：全局 prompts.json / events.json，两个文件两个单写者队列。
+ *
+ * @typedef {object} PoolStore
+ * @property {() => Promise<void>} open 加载两个文件（幂等）
+ * @property {(kind: PoolKind) => ReadonlyArray<string>} listPools
+ * @property {(kind: PoolKind, name: string) => Readonly<Pool> | undefined} getPool
+ * @property {(kind: PoolKind, name: string) => Promise<Readonly<Pool>>} createPool
+ * @property {(kind: PoolKind, name: string) => Promise<void>} deletePool
+ * @property {(kind: PoolKind, name: string, entry: object) => Promise<Readonly<PoolEntry>>} upsertEntry
+ *   无 id 新建；有 id 更新（不存在 → not-found）
+ * @property {(kind: PoolKind, name: string, entryId: string, patch: object) => Promise<Readonly<PoolEntry>>} updateEntry
+ * @property {(kind: PoolKind, name: string, entryId: string) => Promise<void>} deleteEntry
+ * @property {(kind: PoolKind, name: string, count: number) => ReadonlyArray<PoolEntry>} draw
+ *   加权不放回；空池/全零权重 → []
+ * @property {(kind: PoolKind) => number} getRevision
+ * @property {() => Promise<void>} flush
+ * @property {() => Promise<void>} close
  */
 
 /**

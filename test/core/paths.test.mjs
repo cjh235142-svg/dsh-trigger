@@ -8,9 +8,12 @@ import {
   decodeSessionId,
   encodeSessionId,
   epochDay,
+  eventPoolsFile,
   isValidDateString,
   localDateString,
   parseDayFileName,
+  poolsDir,
+  promptPoolsFile,
   runsDir,
   scopeDir,
   stateDir,
@@ -138,4 +141,11 @@ test('paths: decodeSessionId 拒绝非规范编码', () => {
   assert.equal(decodeSessionId(Buffer.from([0xff]).toString('base64url')), null);
   assert.equal(decodeSessionId(123), null);
   assert.equal(decodeSessionId(null), null);
+});
+
+test('paths: 全局池文件路径', () => {
+  assert.equal(poolsDir(ROOT), path.join(ROOT, 'pools'));
+  assert.equal(promptPoolsFile(ROOT), path.join(ROOT, 'pools', 'prompts.json'));
+  assert.equal(eventPoolsFile(ROOT), path.join(ROOT, 'pools', 'events.json'));
+  assert.throws(() => poolsDir(''), TypeError);
 });

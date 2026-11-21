@@ -72,6 +72,37 @@ export function runsDir(root, sessionId) {
   return path.join(scopeDir(root, sessionId), 'runs');
 }
 
+/**
+ * 全局池目录：`<root>/pools`。
+ *
+ * @param {string} root
+ * @returns {string}
+ */
+export function poolsDir(root) {
+  assertRoot(root);
+  return path.join(root, 'pools');
+}
+
+/**
+ * 提示词池文件：`<root>/pools/prompts.json`。
+ *
+ * @param {string} root
+ * @returns {string}
+ */
+export function promptPoolsFile(root) {
+  return path.join(poolsDir(root), 'prompts.json');
+}
+
+/**
+ * 事件池文件：`<root>/pools/events.json`。
+ *
+ * @param {string} root
+ * @returns {string}
+ */
+export function eventPoolsFile(root) {
+  return path.join(poolsDir(root), 'events.json');
+}
+
 const DAY_FILE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})\.jsonl$/;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
