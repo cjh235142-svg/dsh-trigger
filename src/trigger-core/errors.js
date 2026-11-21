@@ -20,11 +20,15 @@ export class TriggerCoreError extends Error {
   /**
    * @param {TriggerCoreErrorCode} code 稳定错误码
    * @param {string} message 人类可读描述
+   * @param {{ cause?: unknown }} [options]
    */
-  constructor(code, message) {
+  constructor(code, message, options = {}) {
     super(message);
     this.name = 'TriggerCoreError';
     this.code = code;
+    if (options.cause !== undefined) {
+      this.cause = options.cause;
+    }
   }
 }
 

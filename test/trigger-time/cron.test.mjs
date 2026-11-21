@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { SLOT } from '../../src/contracts/index.js';
 import { CronTrigger, nextCron, parseCronExpression } from '../../src/trigger-time/cron.js';
-import { isInvalidInputStoreError, makeHarness, makeTask } from './helpers.mjs';
+import { isInvalidConfigTriggerError, makeHarness, makeTask } from './helpers.mjs';
 
 const TRIGGER = SLOT.TRIGGER;
 const NEW_YORK = 'America/New_York';
@@ -65,7 +65,7 @@ test('B11 §10-11: parseCronExpression 直接拒绝非字符串', () => {
   for (const value of [undefined, null, 42, [], {}]) {
     assert.throws(
       () => parseCronExpression(value),
-      (error) => isInvalidInputStoreError(error),
+      (error) => isInvalidConfigTriggerError(error),
       String(value),
     );
   }
@@ -253,4 +253,11 @@ test('B11: cron remove 删除已有槽，缺失时静默', () => {
 
   assert.equal(harness.timer.size(), 0);
   assert.equal(harness.timer.deletes().length, 1);
+});
+
+test('B11 §5.4: DOM/DOW 同时受限取 OR；*/n 视为未限定', () => {
+  // 2026-01-31 之后：2/1 周日，DOM=1 命中；只有 DOW-only 实现会跳过。
+  assert.equal(next('0 0 1 * 1', Date.UTC(2026, 0, 31, 12), UTC), Date.UTC(2026, 1, 1, 0));
+  // '0 0 */1 * 1' 的 */1 视为 star → 每周一；from 2026-01-01（周四）→ 1/5 周一。
+  assert.equal(next('0 0 */1 * 1', Date.UTC(2026, 0, 1, 12), UTC), Date.UTC(2026, 0, 5, 0));
 });

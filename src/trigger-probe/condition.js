@@ -118,13 +118,6 @@ export function createConditionCache(expressionEngine) {
       cache.delete(taskId);
     },
 
-    clear() {
-      cache.clear();
-    },
-
-    size() {
-      return cache.size;
-    },
   };
 }
 

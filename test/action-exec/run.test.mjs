@@ -171,3 +171,29 @@ test('未收录年份：每次分发 warn 一次/天（executor 级去重）', (
   assert.equal(executor.runAction(program, { task: makeTask() }).value, false);
   assert.equal(warnings().length, 2);
 });
+
+test('B14 createActionExecutor: 非法 options / holidayYears → invalid-input', async () => {
+  const { createActionExecutor } = await import('../../src/action-exec/index.js');
+  const { makeEngine, makePoolStore, makeTaskStorage, makeClock: clock, makeLogger: logger } =
+    await import('./helpers.mjs');
+  const poolStore = makePoolStore();
+  const base = {
+    taskStorage: makeTaskStorage(),
+    poolStore,
+    expressionEngine: makeEngine({ poolStore }),
+    clock: clock(shanghai(2026, 2, 15, 9, 0, 0)),
+    logger: logger().logger,
+  };
+  for (const options of [null, 42, []]) {
+    assert.throws(
+      () => createActionExecutor(options),
+      (error) => error?.name === 'StoreError' && error.code === 'invalid-input',
+    );
+  }
+  for (const holidayYears of ['x', []]) {
+    assert.throws(
+      () => createActionExecutor({ ...base, holidayYears }),
+      (error) => error?.name === 'StoreError' && error.code === 'invalid-input',
+    );
+  }
+});

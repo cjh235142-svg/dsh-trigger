@@ -169,6 +169,13 @@ export function createTriggerContext(options = {}) {
 export function scheduleGuarded(ctx, task, at, onFire) {
   const { timer, taskStorage, clock, logger } = ctx;
 
+  if (typeof at !== 'number' || !Number.isFinite(at)) {
+    throw new TriggerCoreError(
+      'invalid-input',
+      `trigger-core: 排期时间必须是有限数字（taskId=${String(task?.taskId)} at=${String(at)}）`,
+    );
+  }
+
   if (at <= clock.now()) {
     logSafely(
       logger,

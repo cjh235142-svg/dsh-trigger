@@ -52,7 +52,7 @@ function isProgram(program) {
     && typeof program === 'object'
     && !Array.isArray(program)
     && program.type === 'program'
-    && (program.mode === 'action' || program.mode === 'filter')
+    && program.mode === 'action'
     && Array.isArray(program.statements)
   );
 }

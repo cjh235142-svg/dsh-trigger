@@ -328,7 +328,7 @@ export function makeHarness(overrides = {}) {
  * @param {unknown} error
  * @returns {boolean}
  */
-export function isInvalidInputStoreError(error) {
+export function isInvalidConfigTriggerError(error) {
   return (
     Boolean(error)
     && error.name === 'TriggerCoreError'

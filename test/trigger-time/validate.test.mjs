@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { AtTrigger, AfterTrigger } from '../../src/trigger-time/at.js';
 import { PeriodicTrigger, RandomTrigger } from '../../src/trigger-time/periodic.js';
 import { CronTrigger } from '../../src/trigger-time/cron.js';
-import { isInvalidInputStoreError } from './helpers.mjs';
+import { isInvalidConfigTriggerError } from './helpers.mjs';
 
 const at = new AtTrigger();
 const after = new AfterTrigger();
@@ -20,7 +20,7 @@ const cron = new CronTrigger();
 function assertInvalid(trigger, config, label) {
   assert.throws(
     () => trigger.validateConfig(config),
-    (error) => isInvalidInputStoreError(error),
+    (error) => isInvalidConfigTriggerError(error),
     label,
   );
 }
@@ -29,7 +29,7 @@ test('B11 §5.6: at 合法配置通过校验', () => {
   assert.doesNotThrow(() => at.validateConfig({ kind: 'at', at: '2026-01-02T03:04:05' }));
 });
 
-test('B11 §5.6: at 非法配置 → StoreError invalid-input', () => {
+test('B11 §5.6: at 非法配置 → TriggerCoreError invalid-config', () => {
   const cases = [
     ['undefined', undefined],
     ['null', null],
@@ -54,7 +54,7 @@ test('B11 §5.6: after 合法配置（delayMs 正整数）通过校验', () => {
   assert.doesNotThrow(() => after.validateConfig({ kind: 'after', delayMs: 5000 }));
 });
 
-test('B11 §5.6: after 非法配置 → StoreError invalid-input', () => {
+test('B11 §5.6: after 非法配置 → TriggerCoreError invalid-config', () => {
   const cases = [
     ['undefined', undefined],
     ['缺 kind', { delayMs: 1000 }],
@@ -101,7 +101,7 @@ test('B11 §5.6: periodic 合法配置通过校验', () => {
   );
 });
 
-test('B11 §5.6: periodic 非法配置 → StoreError invalid-input', () => {
+test('B11 §5.6: periodic 非法配置 → TriggerCoreError invalid-config', () => {
   const cases = [
     ['undefined', undefined],
     ['缺 kind', { intervalMs: 1000 }],
@@ -221,7 +221,7 @@ test('B11 §5.6 / §5.4: cron 合法表达式通过校验', () => {
   }
 });
 
-test('B11 §5.6 / §5.4: cron 非法配置 → StoreError invalid-input', () => {
+test('B11 §5.6 / §5.4: cron 非法配置 → TriggerCoreError invalid-config', () => {
   const expressions = [
     '',
     '   ',

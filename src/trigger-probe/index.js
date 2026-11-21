@@ -69,7 +69,7 @@ function isPlainObject(value) {
 /**
  * @param {string} message
  * @param {unknown} [cause]
- * @returns {StoreError}
+ * @returns {TriggerCoreError}
  */
 function invalidConfig(message, cause) {
   return new TriggerCoreError('invalid-config', message, cause === undefined ? {} : { cause });

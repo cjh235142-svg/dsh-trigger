@@ -230,7 +230,30 @@ export function createTriggerManager(options = {}) {
         return;
       }
 
-      trigger.listen(ctx, task);
+      try {
+        trigger.listen(ctx, task);
+      } catch (error) {
+        // 半成功：可能已插槽但后续抛错；best-effort 回滚子类状态与 trigger 槽。
+        logSafely(
+          logger,
+          'error',
+          `trigger-core: listenTask 失败，回滚 trigger 槽（taskId=${task.taskId}）`,
+          error,
+        );
+        try {
+          trigger.remove(ctx, task);
+        } catch (cleanupError) {
+          logSafely(logger, 'warn', 'trigger-core: listen 失败后 remove 清理也失败', cleanupError);
+        }
+        try {
+          if (timer.hasTask(task.taskId, SLOT.TRIGGER)) {
+            timer.delete(task.taskId, SLOT.TRIGGER);
+          }
+        } catch (cleanupError) {
+          logSafely(logger, 'warn', 'trigger-core: listen 失败后清理 timer 槽失败', cleanupError);
+        }
+        return;
+      }
       listened.set(task.taskId, task);
     } catch (error) {
       logSafely(

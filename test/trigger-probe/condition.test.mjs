@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { createConditionContext } from '../../src/trigger-probe/condition.js';
 import {
   flush,
   makeHarness,
@@ -405,4 +406,26 @@ test('B13 §10-23: 条件编译失败只记一次 error（缓存失败结果）'
 
   assert.equal(harness.send.messages.length, 0);
   assert.equal(harness.log.errors().length, 1);
+});
+
+test('B13 §7.3: 条件上下文边界——未知 probe.*/time.* → None，无快照 → None，不读 session/global', () => {
+  const task = { taskId: 't1', config: { name: '任务' } };
+  const probe = { kind: 'shell', ok: true, exitCode: 0, stdout: 'hi', truncated: false, timedOut: false, durationMs: 1 };
+
+  const withSnapshot = createConditionContext({
+    probe,
+    task,
+    timeSnapshot: { hour: 9, slot: 'work_morning' },
+  });
+  assert.equal(withSnapshot.getVar('probe.stdout'), 'hi');
+  assert.equal(withSnapshot.getVar('probe.unknown'), null);
+  assert.equal(withSnapshot.getVar('time.hour'), 9);
+  assert.equal(withSnapshot.getVar('time.unknown'), null);
+  assert.equal(withSnapshot.getVar('global/x'), undefined);
+  assert.equal(withSnapshot.getVar('sess-1/x'), undefined);
+  assert.equal(withSnapshot.getVar('taskId'), 't1');
+  assert.equal(withSnapshot.getVar('taskName'), '任务');
+
+  const noSnapshot = createConditionContext({ probe, task });
+  assert.equal(noSnapshot.getVar('time.hour'), null);
 });

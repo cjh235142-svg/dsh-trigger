@@ -67,6 +67,7 @@ function warnUnknownYear(date, logger, warnState) {
  * @param {string | undefined} timeZone IANA 时区；缺省宿主
  * @param {{
  *   holidayYears?: Record<string, { holidays?: Record<string, string>, workdays?: readonly string[] }>,
+ *   holidayData?: Readonly<Record<string, object>>,  // 已合并好的年份数据（calendar 注入时直接用）
  *   logger?: import('../contracts/index.js').Logger,
  *   warnState?: Set<string>,
  * }} [options]
@@ -77,9 +78,11 @@ export function resolveTimeSnapshot(triggerUtcTime, timeZone, options = {}) {
   const slot = timeSlotOf(parts.hour, parts.minute);
 
   const holidayYears = options?.holidayYears;
-  const years = holidayYears === undefined
-    ? undefined
-    : mergeHolidayYears(CHINA_HOLIDAY_YEARS, holidayYears);
+  const years = options?.holidayData !== undefined
+    ? options.holidayData
+    : holidayYears === undefined
+      ? undefined
+      : mergeHolidayYears(CHINA_HOLIDAY_YEARS, holidayYears);
   const info = holidayInfo(parts.date, years);
 
   const logger = options?.logger;

@@ -351,3 +351,32 @@ test('B13 §10-19: 不同任务可并发轮询，互不影响', async () => {
   assert.equal(harness.send.messages.length, 1);
   assert.equal(harness.timer.has('task-2'), true);
 });
+
+test('B13 §7.2: burst 窗口内探针失败也用 burstIntervalMs rearm', async () => {
+  const security = makeSecurity();
+  let call = 0;
+  security.setShellHandler(async () => {
+    call += 1;
+    if (call === 1) {
+      return shellResult({ exitCode: 0, stdout: 'hit' });
+    }
+    throw new Error('probe fail in burst window');
+  });
+  const harness = makeHarness({
+    kind: 'shell',
+    taskConfig: shellConfig({ intervalMs: 10_000, burst: { intervalMs: 2_000, windowMs: 60_000 } }),
+    security,
+  });
+
+  harness.trigger.listen(harness.ctx, harness.task);
+  harness.timer.fire(harness.task.taskId);
+  await flush();
+  assert.equal(harness.send.messages.length, 1, '首次命中');
+  assert.equal(harness.timer.get(harness.task.taskId).at, harness.clock.now() + 2_000);
+
+  harness.clock.advance(2_000);
+  harness.timer.fire(harness.task.taskId);
+  await flush();
+  assert.equal(harness.send.messages.length, 1, '失败不发送');
+  assert.equal(harness.timer.get(harness.task.taskId).at, harness.clock.now() + 2_000, '窗口内失败仍用 burst 间隔');
+});

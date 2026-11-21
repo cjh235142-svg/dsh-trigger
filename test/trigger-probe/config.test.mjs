@@ -5,7 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { makeHarness, makeTask, isInvalidConfig, isInvalidInput, shellResult } from './helpers.mjs';
+import { createProbeTriggers } from '../../src/trigger-probe/index.js';
+import { makeHarness, makeSecurity, makeTask, isInvalidConfig, isInvalidInput, shellResult } from './helpers.mjs';
 
 /**
  * @param {'shell' | 'web'} kind
@@ -349,4 +350,15 @@ test('B13 §10-18: burst.windowMs 上限 clamp 到 24h', async () => {
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(harness.timer.get(harness.task.taskId).at, harness.clock.now() + 60_000);
+});
+
+test('B13: createProbeTriggers 返回冻结数组 [shell, web]', () => {
+  const triggers = createProbeTriggers({ security: makeSecurity() });
+  assert.equal(Array.isArray(triggers), true);
+  assert.equal(Object.isFrozen(triggers), true);
+  assert.equal(triggers.length, 2);
+  assert.deepEqual(
+    triggers.map((trigger) => trigger.getSupportTriggerType()[0]).sort(),
+    ['shell', 'web'],
+  );
 });

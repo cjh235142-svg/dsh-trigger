@@ -369,3 +369,16 @@ test('B10 context: Trigger 桩记录方法调用顺序（供 manager 测试复�
     'remove',
   ]);
 });
+
+test('B10 scheduleGuarded: 非有限 / 非数字的 at → TriggerCoreError invalid-input', () => {
+  const ctx = makeContext();
+  const task = makeTask({ taskId: 't1' });
+  for (const at of [Number.NaN, Number.POSITIVE_INFINITY, '1000', null]) {
+    assert.throws(
+      () => scheduleGuarded(ctx, task, at, () => {}),
+      (error) => error?.name === 'TriggerCoreError' && error.code === 'invalid-input',
+      `应拒绝 at=${String(at)}`,
+    );
+  }
+  assert.equal(ctx.timer.calls?.insert?.length ?? 0, 0, '非法 at 不能插槽');
+});

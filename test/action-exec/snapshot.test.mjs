@@ -202,3 +202,18 @@ test('B14 snapshot: calendar 缺少 getYears → invalid-input', async () => {
     (error) => error?.name === 'StoreError' && error.code === 'invalid-input',
   );
 });
+
+test('B14 snapshot: calendar 提供的数据作为权威集合（不复活内置年份）', async () => {
+  const { makeExecutor, shanghai } = await import('./helpers.mjs');
+  // 2026 存在但 holidays 为空：内置 2026 春节不应被合并回来。
+  const calendar = {
+    getYears: () => Object.freeze({
+      2026: Object.freeze({ holidays: Object.freeze({}), workdays: Object.freeze([]) }),
+    }),
+  };
+  const { executor } = makeExecutor({ calendar });
+  const snapshot = executor.createTimeSnapshot(shanghai(2026, 2, 15, 9, 0, 0));
+  assert.equal(snapshot.holidayKnown, true);
+  assert.equal(snapshot.isHoliday, false);
+  assert.equal(snapshot.holiday, null);
+});

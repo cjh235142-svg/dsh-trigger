@@ -336,6 +336,18 @@ export function clearTriggerSlot(ctx, task) {
  * @param {import('../contracts/index.js').Trigger} trigger
  * @returns {(current: import('../contracts/index.js').Task) => void}
  */
+/**
+ * @param {import('../contracts/index.js').TriggerContext} ctx
+ * @param {string} message
+ */
+function logWarnSafely(ctx, message) {
+  try {
+    ctx?.logger?.warn?.(message);
+  } catch {
+    /* 日志失败不能影响触发链 */
+  }
+}
+
 export function makeTimeTriggerOnFire(ctx, trigger) {
   return function onFire(current) {
     try {
@@ -344,6 +356,11 @@ export function makeTimeTriggerOnFire(ctx, trigger) {
         if (typeof next === 'number' && Number.isFinite(next)) {
           if (next > ctx.clock.now()) {
             scheduleGuarded(ctx, current, next, makeTimeTriggerOnFire(ctx, trigger));
+          } else {
+            logWarnSafely(
+              ctx,
+              `trigger-time: nextAt 不晚于当前时间，停止 rearm（taskId=${current.taskId}）`,
+            );
           }
         } else if (next !== null) {
           logDebugSafely(

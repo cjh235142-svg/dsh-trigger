@@ -396,3 +396,16 @@ test('B11: periodic 的 intervalMs 上限 clamp 到 24h、下限 clamp 到 1s', 
     24 * HOUR_MS,
   );
 });
+
+test('B11 §5.3: random 与 jitterMs 同时指定时先采样再叠加抖动', () => {
+  const config = {
+    kind: 'periodic',
+    intervalMs: 30_000,
+    jitterMs: 1_000,
+    random: { kind: 'uniform', minMs: 2_000, maxMs: 6_000 },
+  };
+  // uniform 0.5 → 4000；jitter 0.5 → +0 → 4000
+  assert.equal(computePeriodicDelay(config, () => 0.5), 4_000);
+  // uniform 0 → 2000；jitter 0 → -1000 → 1000
+  assert.equal(computePeriodicDelay(config, () => 0), 1_000);
+});

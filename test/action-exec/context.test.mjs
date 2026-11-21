@@ -6,6 +6,7 @@ import {
   assertInvalidInput,
   makeClock,
   makeEvalContext,
+  makeLogger,
   makeExecutor,
   makeTask,
   makeTaskStorage,
@@ -220,4 +221,34 @@ test('createEvalContext：非法 task 抛 invalid-input', () => {
   assertInvalidInput(() => createEvalContext({ task: {} }));
   assertInvalidInput(() =>
     createEvalContext({ task: { taskId: 't', sessionId: 42, config: {} } }));
+});
+
+test('B14 context: time.未知字段 → None；无 timeSnapshot 时 time.* → None', () => {
+  const task = makeTask();
+  const { context } = makeEvalContext({ task });
+  assert.equal(context.getVar('time.zzz'), null);
+  assert.equal(context.getVar('time.hour'), 9);
+
+  // 直接构造（helper 会把 null 当"未提供"补默认快照）
+  const noSnapshot = createEvalContext({
+    task,
+    timeSnapshot: null,
+    taskStorage: makeTaskStorage(),
+    poolStore: { draw: () => [] },
+    expressionEngine: { evaluate: () => undefined, render: () => '' },
+    logger: makeLogger().logger,
+  }).context;
+  assert.equal(noSnapshot.getVar('time.hour'), null);
+  assert.equal(noSnapshot.getVar('time.zzz'), null);
+});
+
+test('B14 context: setVar 空名/非字符串名/非法目标 → invalid-input', () => {
+  const { context } = makeEvalContext();
+  for (const name of ['', null, 42, 'bad name', 'a..b']) {
+    assert.throws(
+      () => context.setVar(name, 1),
+      (error) => error?.name === 'StoreError' && error.code === 'invalid-input',
+      `应拒绝 ${String(name)}`,
+    );
+  }
 });

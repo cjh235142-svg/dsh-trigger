@@ -144,3 +144,20 @@ test('validateActionAst：非法 program / sessionId 抛 invalid-input', () => {
   assertInvalidInput(() => validateActionAst({}, { sessionId: 'sess-1' }));
   assertInvalidInput(() => validateActionAst({ type: 'program', mode: 'action', statements: [] }, {}));
 });
+
+test('B14 validateAst: 一元/嵌套调用节点也会遍历；filter 程序被拒绝', () => {
+  assert.throws(
+    () =>
+      validateActionAst(compile('x = -sendEvent("sys/x")', { mode: 'action' }), {
+        sessionId: 'sess-1',
+      }),
+    (error) => error?.name === 'StoreError' && error.code === 'invalid-input',
+  );
+  assert.throws(
+    () =>
+      validateActionAst(compile('x > 1', { mode: 'filter' }), {
+        sessionId: 'sess-1',
+      }),
+    (error) => error?.name === 'StoreError' && error.code === 'invalid-input',
+  );
+});

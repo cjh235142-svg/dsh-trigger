@@ -484,3 +484,37 @@ test('B10 §10-8: close 不主动碰 timer（不删槽；由 B19 先 timer.close
   assert.equal(timer.ops().length, opsBefore, 'manager.close 不应调用 timer');
   assert.equal(timer.has('t1', TRIGGER), true);
 });
+
+test('B10 manager: listen 半成功（先插槽再抛错）→ 回滚子类 remove 与 timer 槽', () => {
+  const log = makeLogger();
+  const clock = makeClock(10_000);
+  const timer = makeTimer();
+  const taskStorage = makeTaskStorage();
+  const sendTrigger = makeSendTrigger();
+  const halfFailed = makeTrigger({
+    types: ['at'],
+    onListen: (ctx, task) => {
+      // 先模拟子类插入 trigger 槽，再抛错（半成功）
+      scheduleGuarded(ctx, task, clock.now() + 1_000, () => {});
+      throw new Error('listen boom after slot');
+    },
+  });
+  const manager = createTriggerManager({
+    timer,
+    taskStorage,
+    clock,
+    random: () => 0.25,
+    timeZone: 'Asia/Shanghai',
+    logger: log.logger,
+    sendTrigger,
+  });
+  manager.register(halfFailed);
+
+  const task = makeTask({ taskId: 'half', triggerType: 'at', config: { triggerType: 'at', triggerConfig: {} } });
+  manager.listenTask(task);
+
+  assert.equal(halfFailed.calls.order.includes('listen'), true);
+  assert.equal(halfFailed.calls.order.includes('remove'), true, '失败后应调用子类 remove 清理');
+  assert.equal(timer.hasTask('half', TRIGGER), false, '失败后 trigger 槽必须清空');
+  assert.equal(log.errors().length >= 1, true);
+});

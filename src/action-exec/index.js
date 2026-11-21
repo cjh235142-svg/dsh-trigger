@@ -155,6 +155,20 @@ export function createActionExecutor(options = {}) {
   }
 
   /**
+   * @returns {{ holidayData?: Readonly<Record<string, object>>, holidayYears?: Readonly<Record<string, object>> }}
+   */
+  function holidaySnapshotOptions() {
+    if (calendar !== undefined && calendar !== null) {
+      const data = calendar.getYears();
+      if (data !== undefined && data !== null) {
+        return { holidayData: data };
+      }
+      return {};
+    }
+    return { holidayYears };
+  }
+
+  /**
    * 生成一次分发的固定 `time.*` 快照（B15 每次分发调用一次后传给各 context）。
    *
    * @param {number} triggerUtcTime
@@ -162,7 +176,7 @@ export function createActionExecutor(options = {}) {
    */
   function createTimeSnapshot(triggerUtcTime) {
     return resolveTimeSnapshot(triggerUtcTime, timeZone, {
-      holidayYears: holidayYearsForSnapshot(),
+      ...holidaySnapshotOptions(),
       logger,
       warnState,
     });
