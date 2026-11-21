@@ -481,7 +481,9 @@ onTriggerFire(task)
 
 #### 触发器子类
 
-是某一类触发器的具体实现, 提供任务触发相关接口, 以及该触发器子类 json配置<->js配置对象 的转换函数
+是某一类触发器的具体实现, 提供任务触发相关接口与配置校验.
+
+触发配置统一为 JSON-plain(普通对象/数组/标量): 不提供 json<->js 配置对象 的转换函数, 持久化与日志格式化直接使用标准 `JSON.stringify` / `JSON.parse`; `triggerConfig` 子结构对上层不透明, 由子类自己校验与解释, 需要正则/日期等类型时用字符串表达.
 
 ##### 接口和定义(伪代码)
 
@@ -493,18 +495,6 @@ Class DshTriggerXXXConfig
 
 Class DshTriggerXXX
 {
-    /**
-    * 返回Json化的触发配置, 可留空, 留空直接使用标准JSON.stringify
-    */
-    configObjToJson(DshTriggerXXXConfigObj);
-    /**
-    * 返回触发配置, 可留空, 留空直接使用标准JSON.parse
-    */
-    JsonToConfigObj(jsonStr);
-    /**
-    * 返回配置的打印字符串, 用于保存log时调用, 可留空, 留空使用空字符串""
-    */
-    configObjToLogStr(DshTriggerXXXConfigObj);
     /**
     * 获取支持的触发类型
     */
