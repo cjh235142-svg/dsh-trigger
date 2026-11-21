@@ -123,7 +123,7 @@
     如使用`${sendEvent(<事件名称>)}`发送事件, 或使用`${sentEventPool(<事件池名称>, <挑选数量>)}按权重挑选n个事件发送`
     以及使用`${sendPrompt(<模板>)}`发送提示词
     提供的发送事件动作在创建时自动创建为`sendEvent`表达式(语法糖)
-    提供的发送提示词动作在创建事件时自动创建为`sendPrompt`表达式(语法糖)
+    提供的发送提示词动作在创建任务时自动创建为`sendPrompt`表达式(语法糖)
 
 - 路径前缀
     用于区分不同作用域的**变量/事件**前缀
@@ -168,6 +168,7 @@
     会话任务只能设置会话变量/事件
     全局任务可以设置全局变量/事件
     全局任务允许设置会话变量/事件, 但不推荐使用
+    全局任务没有当前会话, 不能使用 sendPrompt
     
 - 授权
     本插件的工具中, 
@@ -181,17 +182,18 @@
     任务配置使用配置文件固化, 每个会话一个文件, 全局任务单独一个文件
 
 - 任务状态
-    任务状态是任务当前状态的集合, 包括变量及其他运行时的状态集合
-    任务状态中, 任务执行统计如任务本日执行次数, 上次执行时间等使用普通文件固化, 其他不固化
+    任务状态是任务当前运行状态的集合; 变量本身仅存内存, 不在其中
+    任务执行统计如任务本日执行次数, 上次执行时间等使用普通文件固化, 其他不固化
     任务执行统计采用每天轮换, 仅追加的方式固化. 每一行记录一次完整的任务状态
-    打开时打开最近日期的记录, 读取时从头到尾读取, 采用最后一条. 读取完成后判断日期轮换, 如果日期轮换的话就清理部分按天有效的变量, 然后进行轮换.
-    每条记录携带 插件版本, 时间, 任务ID, 状态名, 新值. 使用json格式. 
+    每条记录携带 格式版本, 插件版本, 时间, 任务ID, 完整状态. 使用json格式
+    读取时从最近日期的文件往前, 每个任务取最新一条; 若该条日期早于今天, 清零按天字段
+    删除任务时追加一条 deleted=true 的记录, 不重写文件
     最多保留近7天的任务状态记录
 
 - 执行记录
     执行记录是任务执行时留下的记录, 用于审计任务执行及调试
     执行记录采用每天轮换, 仅追加的方式固化, 每行一条记录.
-    执行记录携带 插件版本, 时间, 任务ID, 及任务的详细执行信息, 包括触发层级等
+    执行记录携带 格式版本, 插件版本, 时间, 任务ID, 结果, 及任务的详细执行信息, 包括触发层级等
     最多保留近30天的任务执行记录
     
 - 任务ID
@@ -216,16 +218,16 @@ Class DshTriggerVars
     map<name, value> vars;
 
     setVar(name, value);
-    getVar(name, value);
+    getVar(name);
     getIterator(None);
 }
 ```
 
 ### 任务状态存储
 
-1. 使用普通文件存储, 按会话分文件, 按天轮转, 只追加
+1. 使用普通文件存储, 按会话分文件, 按天轮转, 只追加; 删除任务时追加删除记录, 不重写文件
 
-2. 初始化时自动读取相关文件, 更新状态
+2. 初始化时从近到远读取保留的文件, 每个任务取最新一条状态, 更新状态
 
 3. 提供任务状态的更新/读取相关接口
 
@@ -253,20 +255,20 @@ Class DshTriggerTaskStateStorage
     /*
     * 状态列表, 每个任务一个
     */
-    DshTriggerTaskStateObj[];
+    DshTriggerTaskState states[];
     //...
     /**
     * 初始化, 打开文件, 更新状态.
     */
-    constructor(senssionId, statePath);
+    constructor(sessionId, statePath);
     /**
-    * 设置状态
+    * 写入一次完整状态
     */
-    setState(stateName, value);
+    setState(DshTriggerTaskState state);
     /*
-    * 获取状态
+    * 获取某任务的最新状态
     */
-    getState(stateName, value);
+    getState(taskId);
 
     /*
     * 获取迭代器
@@ -274,9 +276,9 @@ Class DshTriggerTaskStateStorage
     getIterator(None);
 
     /**
-    * 删除所有记录, 一般在任务删除时调用
+    * 删除任务状态, 追加删除记录, 不重写文件
     */
-    deleteAll(None);
+    deleteTask(taskId);
 }
 ```
 
@@ -301,7 +303,7 @@ Class DshTriggerTaskConfig
     taskId;
     available;
     triggerEvents[];
-    triggerTyle;
+    triggerType;
     triggerConfig;
     filterConfig;
     delayConfig;
@@ -316,9 +318,8 @@ Class DshTriggerTask
 {
     sessionId;
     DshTriggerTaskConfig config;
-    triggerTypeOverlap; //用于延迟执行. 如果有延迟执行, 则分发器设置triggerTypeOverlap为特殊的延迟执行触发类型, 并通知触发管理器更新. 在下一次触发结束后, triggerTypeOverlap置空, 并再次通知触发管理器更新
     version;
-    DshTriggerTaskStateStorage states;
+    DshTriggerTaskState state; // 任务状态视图, 由所在会话的 DshTriggerTaskStateStorage 管理
     //...
 }
 
@@ -341,8 +342,8 @@ Class DshTriggerTaskList
 
     //变量相关, 直接转发到DshTriggerVars
     setVar(name, value);
-    getVar(name, value);
-    getVarInterator(None);
+    getVar(name);
+    getVarIterator(None);
 
     //event相关
     findTaskByEvent(eventNames[]); //返回监听列表内event的task列表
@@ -359,12 +360,13 @@ Class DshTriggerTaskStorage
     //任务相关, 转发到对应DshTriggerTaskList sessionId置空代表全局任务
     insertTask(sessionId, DshTriggerTaskConfig); //插入task, 返回taskId
     getTask(sessionId, taskId); //查找task, 返回DshTriggerTask
+    getTaskById(taskId); //全局按ID查找task(内部用索引或遍历)
     updateTask(sessionId, taskId, DshTriggerTaskConfig); //更新task
-    deleteTask(sessionId, taskId); // 删除task
+    deleteTask(sessionId, taskId); // 删除task, 同时追加任务状态删除记录
 
     //变量相关, 在这一层处理作用域及接入状态作为任务变量, sessionId置空代表全局作用域, taskId置空不检索任务作用域
     setVar(sessionId, taskId, name, value);
-    getVar(sessionId, taskId, name, value);
+    getVar(sessionId, taskId, name);
     getVarFullNameRd(sessionId, taskId, name); // 返回带作用域前缀的变量名称(读取时命中的变量, 返回读取时实际命中的变量名称)
     getVarFullNameWr(sessionId, taskId, name); // 返回带作用域前缀的变量名称(写入时命中的变量, 单纯添加session/global前缀)
     getVarIterator(sessionId); // 返回迭代器, 迭代器返回的名称追加作用域前缀
@@ -378,17 +380,19 @@ Class DshTriggerTaskStorage
 
 ### 触发器
 
-1. 一个主要的无锁定时器实现, 如最近到期时间或多层时间轮, 提供基础的定时功能, 使用UNIX时间戳. 
+1. 一个单线程定时器实现, 最近到期时间, 提供基础的定时功能, 使用UNIX时间戳(毫秒). 
 
 2. 初始化阶段遍历所有任务, 调用对应触发器插入任务接口将任务插入定时器中, 之后监听任务配置创建/修改/删除, 调用对应触发器更新任务接口更新定时器
 
-3. 定时器到期后触发对应触发器的回调, 触发器检查探针任务(异步)并判断是否满足条件(如果需要), 发送对应通知到消息队列, 通知后端, 并计算新时间戳后插入定时器(如果需要)
+3. 定时器到期后触发对应触发器的回调, 触发器检查探针任务(异步)并判断是否满足条件(如果需要), 发送对应通知到消息队列, 并计算新时间戳后插入定时器(如果需要)
+
+4. 定时器按 (taskId, slot) 维护到期项, slot 为 trigger/delay; 下一次触发用 trigger 槽, 延时执行用 delay 槽, 两者互不覆盖
 
 #### 定时器
 
 暂时按单定时器+最近到期时间来
 
-定时器对象维护一个最小堆, 最小堆每个条目是到期UTC时间戳, 任务ID, 带闭包的回调函数, 闭包中带任务对象的副本
+定时器对象维护一个最小堆, 最小堆每个条目是到期UTC时间戳, 任务ID, 槽位(slot), 带闭包的回调函数, 闭包中带任务对象的副本
 
 ##### 接口和定义(伪代码)
 
@@ -396,27 +400,27 @@ Class DshTriggerTaskStorage
 Class DshTriggerTimer
 {
     /**
-    * 检查任务是否已经存在
+    * 检查 (taskId, slot) 是否已经存在
     */
-    hasTask(taskId);
+    hasTask(taskId, slot);
     /**
-    * 插入一个任务, 插入时拒绝过期时间和已存在任务
+    * 插入一个到期项, 插入时拒绝过期时间和已存在项
     */
-    insert(taskId, utcTimestamp, cb);
+    insert(taskId, slot, utcTimestamp, cb);
     /**
-    * 更新一个任务, 任务不存在时报错
+    * 更新一个到期项, 不存在时报错
     */
-    update(taskId, utcTimestamp, cb);
+    update(taskId, slot, utcTimestamp, cb);
     /**
-    * 删除一个任务, 任务不存在时报错
+    * 删除一个到期项, 不存在时报错
     */
-    delete(taskId);
-    // 以上接口都需要支持回调中异步调用. 
+    delete(taskId, slot);
+    // 以上接口由消息队列消费者串行调用, 不在回调里直接改堆
 }
 /**
 * 接受的cb函数形式
 */
-callbackType(taskId, utcTimestamp, result);
+callbackType(taskId, slot, utcTimestamp, result);
 ```
 
 #### 触发器子类
@@ -451,12 +455,13 @@ Class DshTriggerXXX
     getSupportTriggerType(None);
     /**
     * 将任务更新到定时器中, 定时器直接从参数传入. 若不存在直接创建
-    * 做的工作: 计算到期UTC时间戳, 产生带闭包的回调, 调用DshTriggerTimerObj.insert插入任务
-    * 回调中, 检查taskId和taskVersion. 若是需要重复的类型, 直接重新计算时间插入到定时器, 若为一次性任务则不插入. 使用sendMsgFunc发送DshTriggerOptTrigger*消息到消息队列
+    * 做的工作: 计算到期UTC时间戳, 产生带闭包的回调, 调用DshTriggerTimerObj.insert(taskId, 'trigger', ...)插入任务
+    * 回调中, 检查taskId和taskVersion. 若是需要重复的类型, 直接重新计算时间插入 trigger 槽, 若为一次性任务则不插入. 使用sendMsgFunc发送DshTriggerOptTriggerTask消息到消息队列
+    * 延时执行由执行流程通过 delay 槽调度, 触发器子类不处理
     */
     listenTo(DshTriggerTimerObj, task, sendMsgFunc);
     /**
-    * 将任务从定时器中移除
+    * 将任务从定时器的 trigger 槽移除
     */
     remove(DshTriggerTimerObj, task);
 }
@@ -490,7 +495,7 @@ class DshTriggerManager
     */
     constructor(roTasksStorageObj);
     /*
-    * 更新任务触发器(新增/变更/删除)
+    * 更新任务触发器(新增/变更/删除), 同时清理并重建该任务的 trigger/delay 槽
     */
     updateTask(taskId);
 }
@@ -509,9 +514,12 @@ Class DshTriggerOptPkg
     cb;
     // 下列字段根据type的不同而不同
 
+    sessionId;
+    eventName;
     taskVersion;
     triggerUtcTime;
     isSingleTask;
+    isDelayWake;
     DshTriggerTaskConfig;
 }
 /**
@@ -526,8 +534,8 @@ Class DshTriggerRouteManager
 
     constructor(optFuncTable); // 构造函数, 初始化消息队列, 保存函数表
 
-    sendTriggerTaskMsg(taskId, cb, taskVersion, triggerUtcTime, isSingleTask);
-    sendTriggerEventMsg(eventName, cb, triggerUtcTime);
+    sendTriggerTaskMsg(taskId, isDelayWake, cb, taskVersion, triggerUtcTime, isSingleTask);
+    sendTriggerEventMsg(eventName, cb, triggerUtcTime); // eventName 为带作用域前缀的完整事件名
     sendDeleteMsg(taskId, taskVersion, cb);
     sendInsertMsg(sessionId, cb, DshTriggerTaskConfig);
     sendUpdateMsg(taskId, taskVersion, cb, DshTriggerTaskConfig);
@@ -565,7 +573,7 @@ Class DshTriggerEval
 ```
 getEval(task, vars, events)
 {
-    //根据task生成闭包函数列表, 写变量发event都写到变量里
+    // 生成表达式求值器; 动作阶段写变量追加到 vars, 发事件追加到 events
     return DshTriggerEval(...);
 }
 
@@ -580,71 +588,99 @@ checkFilter(task)
     }
     return True;
 }
-executeTaskInside(task)
+
+scheduleDelayWake(task, isSingleTask)
 {
-    if(needDelay(task) && !task.hasTriggerTypeOverlap()){
-        task.setTriggerTypeOverlap(DELAY);
-        updateTriggerManager();
+    if(timer.hasTask(task.taskId, "delay")){
         return;
     }
-    events = [];
-    vars = [];
-    eval = getEval(task);
-    eval.eval(getTaskUserFilter(task), True);
-    if(task.hasTriggerTypeOverlap()){
-        task.cleanTriggerTypeOverlap();
-        updateTriggerManager();
-    }
-    //事件记录
+    taskVersion = task.version;
+    timer.insert(task.taskId, "delay", now() + getDelayMs(task), function(){
+        route.sendTriggerTaskMsg(task.taskId, True, function(){}, taskVersion, now(), isSingleTask);
+    });
 }
 
-executeTask(taskId, eventName)
+clearDelayWake(task)
 {
-    // ASSERT(taskId为空或有效 && eventName为空或是sys/xxx形式)
+    if(timer.hasTask(task.taskId, "delay")){
+        timer.delete(task.taskId, "delay");
+    }
+}
+
+runTask(task, isDelayWake, isSingleTask, varsChangeLog)
+{
+    // 所有入口共用同一条管线: 触发 -> 过滤 -> 延时 -> 复查 -> 执行
+    if(isDelayWake){
+        clearDelayWake(task);
+    }
+    if(checkFilter(task) != True){
+        return {status: "skipped", events: []};
+    }
+    if(needDelay(task) && !isDelayWake){
+        scheduleDelayWake(task, isSingleTask);
+        return {status: "delayed", events: []};
+    }
+    vars = [];
+    taskEvents = [];
+    eval = getEval(task, vars, taskEvents);
+    eval.eval(getTaskAction(task), True);
+    for(v in vars){
+        varsChangeLog.setVar(v.name, v.value); // v.name 为带作用域前缀的完整变量名
+    }
+    updateTaskState(task); // 本日执行次数+1, 上次执行时间=now
+    recordExecution(task, "executed");
+    return {status: "executed", events: taskEvents};
+}
+
+executeTask(rootTask, rootEvent, isDelayWake)
+{
+    // rootEvent 为带作用域前缀的完整事件名: sys/xxx, global/xxx, <sessionId>/xxx
+    // 按前缀查找监听任务: sys/ 查全局和所有会话, global/ 查全局, <sessionId>/ 查该会话
     allEvents = Set();
     newEvents = Set();
     varsChangeLog = DshTriggerVars();
     allTasks = Set();
     newTasks = Set();
     waitFilterTasks = Set();
-    if(!isNone(taskId)){
-        newTasks.add(getTaskFromId(taskId));
+    if(!isNone(rootTask)){
+        newTasks.add(rootTask);
+        allTasks.add(rootTask);
     }
-    if(!isNone(eventName)){
-        newEvents.add(eventName);
+    if(!isNone(rootEvent)){
+        newEvents.add(rootEvent);
+        allEvents.add(rootEvent);
     }
-    allEvents.add(newEvents);
-    allTasks.add(newTasks);
+    rootResult = None;
     while(!isEmpty(newTasks) || !isEmpty(newEvents)){
         for(t in newTasks){
-            // 执行并获取这次执行发送的event和修改的变量
-            (events[], vars[]) = executeTaskInside(t);
-            // 更新新增Events
-            for(e in events){
-                if(isInSet(allEvents, e)){
-                    continue;
-                }
-                newEvents.add(e);
+            result = runTask(t, !isNone(rootTask) && t == rootTask && isDelayWake, isSingleTask(t), varsChangeLog);
+            if(t == rootTask){
+                rootResult = result;
             }
-            // 记录修改的变量, 执行完成会实际应用
-            for(v in vars){
-                if(!isNone(varsChangeLog.getVar(v.name))){ // 未定义行为, 两个task在相同触发条件设置了相同的变量
-                    //可以选择打个警告
+            for(e in result.events){
+                if(!isInSet(allEvents, e)){
+                    newEvents.add(e);
                 }
-                varsChangeLog.setVar(v.name, v.value);
             }
         }
-        // 实际应用修改的变量
+        // 实际应用修改的变量, 并为每个变更生成变量变更事件
         updateVarsByVarChangeLog(varsChangeLog);
+        for(v in varsChangeLog){
+            e = varEventName(v.name);
+            if(!isInSet(allEvents, e)){
+                newEvents.add(e);
+            }
+        }
+        varsChangeLog = DshTriggerVars();
         newTasks = Set();
         // 获取新event对应的任务
         tasks = Set(getTasksListenToEvents(newEvents));
-        // 去重并尝试过滤
+        // 去重并尝试过滤; 过滤失败的任务留在 waitFilterTasks, 变量更新后重试
         for(t in tasks){
             if(isInSet(allTasks, t)){
                 continue;
             }
-            waitFilterTasks.add(t)
+            waitFilterTasks.add(t);
         }
         for(t in waitFilterTasks){
             if(checkFilter(t) == True){
@@ -653,11 +689,15 @@ executeTask(taskId, eventName)
             }
         }
         // 更新总Task和Event集合
-        allTasks.add(newTasks);
-        allEvents.add(newEvents);
-        // 清空新增Events
+        for(t in newTasks){
+            allTasks.add(t);
+        }
+        for(e in newEvents){
+            allEvents.add(e);
+        }
         newEvents = Set();
     }
+    return rootResult;
 }
 
 ```
@@ -665,30 +705,24 @@ executeTask(taskId, eventName)
 ### DshTriggerOptTriggerTask后端执行流程(伪代码)
 
 ```
-//input: taskId, taskVersion, triggerUtcTime, isSingleTask, cb
+//input: taskId, taskVersion, triggerUtcTime, isSingleTask, isDelayWake, cb
 
 task = getTaskById(taskId);
 if(isNone(task)){
-    cb(taskId, DshTriggerOptTriggerTask, "xxxxx");
+    cb(taskId, DshTriggerOptTriggerTask, "not-found");
     return;
 }
 if(task.getTaskVersion() != taskVersion){
-    cb(taskId, DshTriggerOptTriggerTask, "xxxxx");
+    cb(taskId, DshTriggerOptTriggerTask, "version-mismatch");
     return;
 }
-if(needDelay(task) && !task.hasTriggerTypeOverlap()){
-    task.setTriggerTypeOverlap(DELAY);
-    updateTriggerManager();
+result = executeTask(task, None, isDelayWake); // 见上面的执行过程
+if(result.status == "delayed"){
+    cb(taskId, DshTriggerOptTriggerTask, "delayed");
     return;
 }
 if(isSingleTask){
-    deleteTask(task);
+    deleteTask(task.sessionId, task.taskId); // 执行或跳过后收尾; 延时任务在延时唤醒时再收尾
 }
-if(checkFilter(task) == True){
-    executeTask(task); // 见上面的执行过程
-}
-if(task.hasTriggerTypeOverlap()){
-    task.cleanTriggerTypeOverlap();
-    updateTriggerManager();
-}
+cb(taskId, DshTriggerOptTriggerTask, "ok");
 ```
