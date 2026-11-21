@@ -199,7 +199,7 @@ export function isOpt(value) {
 /**
  * 消息队列错误（B08）。
  *
- * @typedef {Error & { name: 'InboxError', code: 'invalid-message' | 'queue-full' | 'closed' }} InboxError
+ * @typedef {Error & { name: 'InboxError', code: 'invalid-message' | 'invalid-input' | 'queue-full' | 'closed' }} InboxError
  */
 
 /**
@@ -491,4 +491,73 @@ export function isOpt(value) {
  * @property {(sessionId: string | null, name: string) => string} getEventFullName 裸名补全 / 已带前缀原样
  * @property {(fullVarName: string) => string} getVarEventFullName global/x → global/var:x
  * @property {(fullEventNames: readonly string[]) => Task[]} findTaskByEvent 去重、稳定顺序、不含 available=false
+ */
+
+/**
+ * 运行时安全策略快照（B03）。
+ *
+ * @typedef {object} SecurityPolicy
+ * @property {ReadonlyArray<string>} shellWhitelist 命令白名单（token 前缀匹配）
+ * @property {ReadonlyArray<string>} webWhitelist URL 白名单（scheme/host/port/path 边界）
+ * @property {ReadonlyArray<string>} fakeIpCidrs fake-ip 代理地址段（SSRF 例外）
+ */
+
+/**
+ * shell 探针执行结果（B03）。
+ *
+ * @typedef {object} ShellResult
+ * @property {boolean} ok exitCode === 0 && !timedOut
+ * @property {number | null} exitCode
+ * @property {string | null} signal
+ * @property {string} stdout UTF-8，已截断
+ * @property {string} stderr
+ * @property {boolean} truncated
+ * @property {boolean} timedOut
+ * @property {number} durationMs
+ * @property {'bwrap'} sandbox
+ */
+
+/**
+ * web 探针结果（B03）。
+ *
+ * @typedef {object} WebResult
+ * @property {boolean} ok 2xx 且未超时
+ * @property {number} status
+ * @property {object} headers 只保留白名单响应头
+ * @property {string} body UTF-8，已截断
+ * @property {boolean} truncated
+ * @property {number} durationMs
+ * @property {string} finalUrl 跟随重定向后的 URL
+ */
+
+/**
+ * 安全模块构造选项（B03）。注入点仅用于测试。
+ *
+ * @typedef {object} SecurityOptions
+ * @property {string} root
+ * @property {Clock} clock
+ * @property {Logger} [logger]
+ * @property {Function} [spawnImpl]
+ * @property {Function} [dnsImpl]
+ * @property {Function} [requestImpl]
+ */
+
+/**
+ * 运行时安全模块（B03）：shell 沙箱执行 + web GET + 全局策略存储。
+ *
+ * @typedef {object} Security
+ * @property {() => Promise<void>} open 加载 security.json + bwrap 自检（幂等）
+ * @property {() => Readonly<SecurityPolicy>} getPolicy
+ * @property {(patch: object) => Promise<void>} updatePolicy 整体替换白名单数组；授权由 B17/B18 负责
+ * @property {(request: { command: string, cwd?: string, timeoutMs?: number, maxOutputBytes?: number }) => Promise<ShellResult>} runShell
+ * @property {(request: { url: string, timeoutMs?: number, maxBytes?: number }) => Promise<WebResult>} fetchUrl
+ * @property {() => 'bwrap' | 'unavailable'} getSandboxStatus
+ * @property {() => Promise<void>} flush
+ * @property {() => Promise<void>} close
+ */
+
+/**
+ * 安全模块错误（B03）。
+ *
+ * @typedef {Error & { name: 'SecurityError', code: 'invalid-input' | 'not-whitelisted' | 'blocked-url' | 'sandbox-unavailable' | 'timeout' | 'spawn' | 'http-error' | 'storage-error' }} SecurityError
  */

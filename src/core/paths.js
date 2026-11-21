@@ -103,6 +103,17 @@ export function eventPoolsFile(root) {
   return path.join(poolsDir(root), 'events.json');
 }
 
+/**
+ * 全局安全策略文件：`<root>/security.json`。
+ *
+ * @param {string} root
+ * @returns {string}
+ */
+export function securityFile(root) {
+  assertRoot(root);
+  return path.join(root, 'security.json');
+}
+
 const DAY_FILE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})\.jsonl$/;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 

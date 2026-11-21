@@ -16,6 +16,7 @@ import {
   promptPoolsFile,
   runsDir,
   scopeDir,
+  securityFile,
   stateDir,
 } from '../../src/core/paths.js';
 
@@ -148,4 +149,9 @@ test('paths: 全局池文件路径', () => {
   assert.equal(promptPoolsFile(ROOT), path.join(ROOT, 'pools', 'prompts.json'));
   assert.equal(eventPoolsFile(ROOT), path.join(ROOT, 'pools', 'events.json'));
   assert.throws(() => poolsDir(''), TypeError);
+});
+
+test('paths: 安全策略文件路径', () => {
+  assert.equal(securityFile(ROOT), path.join(ROOT, 'security.json'));
+  assert.throws(() => securityFile(''), TypeError);
 });
