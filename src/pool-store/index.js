@@ -453,6 +453,10 @@ export function createPoolStore(options = {}) {
     // 两个文件都加载成功后才一起提交，失败的 open 不留下部分加载状态。
     openPromise = Promise.all([loadKind('prompt'), loadKind('event')])
       .then(([promptPools, eventPools]) => {
+        // close 可能在加载期间发生：此时不再提交内存，避免"已关闭的 store 又活了"。
+        if (closed) {
+          throw closedError();
+        }
         states.prompt.pools = promptPools;
         states.event.pools = eventPools;
         revision = 0;

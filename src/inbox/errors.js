@@ -6,9 +6,7 @@
  *           'closed'（close() 之后 post）、'invalid-input'（createInbox/register 参数非法）
  * - message 人类可读描述
  *
- * 契约（contracts.InboxError）只列了前三个「消息级」错误码；
- * 构造参数校验沿用本仓库其他模块（TimerError/StoreError）的 'invalid-input' 约定，
- * 等契约补上该码后这里即可与 typedef 完全一致。
+ * 契约（contracts.InboxError）包含以上四个 code。
  */
 
 /**

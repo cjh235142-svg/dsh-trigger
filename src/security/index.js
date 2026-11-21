@@ -112,13 +112,20 @@ function normalizeClock(clock) {
 }
 
 /**
- * @param {Record<string, unknown>} options
- * @param {Function} callback
+ * 默认 request 实现工厂：协议选择可单测（注入假 http/https 模块）。
+ *
+ * @param {{ request: Function }} httpModule
+ * @param {{ request: Function }} httpsModule
+ * @returns {(options: Record<string, unknown>, callback: Function) => unknown}
  */
-function defaultRequest(options, callback) {
-  const module = options.protocol === 'https:' ? https : http;
-  return module.request(options, callback);
+export function createDefaultRequest(httpModule = http, httpsModule = https) {
+  return (options, callback) => {
+    const module = options.protocol === 'https:' ? httpsModule : httpModule;
+    return module.request(options, callback);
+  };
 }
+
+const defaultRequest = createDefaultRequest();
 
 /**
  * 创建运行时安全模块。
@@ -254,14 +261,6 @@ export function createSecurity(options = {}) {
     return attempt;
   }
 
-  async function ensureOpen() {
-    if (closed) {
-      throw closedError();
-    }
-    if (!opened) {
-      await open();
-    }
-  }
 
   function getPolicy() {
     return policyStore.getPolicy();

@@ -32,10 +32,3 @@ export class SecurityError extends Error {
   }
 }
 
-/**
- * @param {unknown} code
- * @returns {boolean}
- */
-export function isSecurityErrorCode(code) {
-  return typeof code === 'string' && SECURITY_ERROR_CODES.includes(code);
-}

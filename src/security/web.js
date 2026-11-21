@@ -7,6 +7,7 @@
  * - 手动跟随最多 3 跳；超时 destroy 请求；响应体超限截断但不算失败。
  */
 
+import net from 'node:net';
 import { isIP } from 'node:net';
 
 import { SecurityError } from './errors.js';
@@ -200,12 +201,20 @@ function filterHeaders(headers) {
 }
 
 /**
+ * @param {string} host
+ * @returns {boolean}
+ */
+function isIpLiteral(host) {
+  return net.isIP(host) !== 0;
+}
+
+/**
  * @param {URL} url
  * @param {{ address: string, family: 4 | 6 }[]} addresses
  */
 function buildRequestOptions(url, addresses) {
   const chosen = addresses.find((entry) => entry.family === 4) ?? addresses[0];
-  const hostname = stripBrackets(url.hostname);
+  const hostname = normalizeDnsHostname(stripBrackets(url.hostname));
 
   /**
    * @param {string} requestedHost
@@ -241,7 +250,8 @@ function buildRequestOptions(url, addresses) {
   if (url.port !== '') {
     requestOptions.port = url.port;
   }
-  if (url.protocol === 'https:') {
+  if (url.protocol === 'https:' && !isIpLiteral(hostname)) {
+    // RFC 6066：SNI 不应是 IP 字面量；IP 直连时交给证书链的主机名校验决定。
     requestOptions.servername = hostname;
   }
   return requestOptions;

@@ -152,8 +152,14 @@ function normalizeFakeIpCidrs(value) {
     if (typeof entry !== 'string' || entry.length === 0) {
       throw invalidInput('web.fakeIpCidrs 项必须是非空字符串');
     }
-    if (!parseCidr(entry)) {
+    const cidr = parseCidr(entry);
+    if (!cidr) {
       throw invalidInput(`web.fakeIpCidrs 项不是合法 CIDR: ${entry}`);
+    }
+    if (cidr.prefix === 0) {
+      throw invalidInput(
+        `web.fakeIpCidrs 不能包含 /0（会让整个 SSRF 检查失效）: ${entry}`,
+      );
     }
     return entry;
   });
