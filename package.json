@@ -8,8 +8,8 @@
     "node": ">=24.9.0"
   },
   "scripts": {
-    "test": "node --test --test-force-exit test/*.test.mjs test/core/*.test.mjs test/expression/*.test.mjs test/timer/*.test.mjs",
-    "check": "node --check src/contracts/index.js && node --check src/core/clock.js && node --check src/core/atomic.js && node --check src/core/jsonl.js && node --check src/core/id.js && node --check src/core/log.js && node --check src/expression/errors.js && node --check src/expression/tokenize.js && node --check src/expression/parser.js && node --check src/expression/evaluate.js && node --check src/expression/functions.js && node --check src/expression/template.js && node --check src/expression/index.js && node --check src/timer/errors.js && node --check src/timer/heap.js && node --check src/timer/index.js"
+    "test": "node --test --test-force-exit test/*.test.mjs test/core/*.test.mjs test/expression/*.test.mjs test/timer/*.test.mjs test/config-store/*.test.mjs test/state-store/*.test.mjs test/run-store/*.test.mjs",
+    "check": "node --check src/contracts/index.js && node --check src/core/clock.js && node --check src/core/atomic.js && node --check src/core/jsonl.js && node --check src/core/id.js && node --check src/core/log.js && node --check src/core/paths.js && node --check src/core/errors.js && node --check src/expression/errors.js && node --check src/expression/tokenize.js && node --check src/expression/parser.js && node --check src/expression/evaluate.js && node --check src/expression/functions.js && node --check src/expression/template.js && node --check src/expression/index.js && node --check src/timer/errors.js && node --check src/timer/heap.js && node --check src/timer/index.js"
   },
   "license": "MIT"
 }

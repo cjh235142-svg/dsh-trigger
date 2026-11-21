@@ -48,6 +48,7 @@ export const ERROR_CODE = Object.freeze({
   VERSION_MISMATCH: 'version-mismatch',
   UNAUTHORIZED: 'unauthorized',
   STORAGE: 'storage-error',
+  FORMAT_VERSION: 'format-version',
   TIMER: 'timer-error',
   EXPRESSION: 'expression-error',
   SECURITY: 'security-error',
@@ -175,4 +176,143 @@ export function isOpt(value) {
  * @typedef {object} Inbox
  * @property {(message: object) => void} post
  * @property {(opt: Opt, handler: (message: object) => Promise<unknown> | unknown) => void} register
+ */
+
+/**
+ * 存储模块错误码（B04/B05/B06）。
+ *
+ * @typedef {'storage-error' | 'invalid-input' | 'not-found' | 'format-version'} StoreErrorCode
+ */
+
+/**
+ * 存储模块错误。
+ *
+ * `cause` 保留底层 I/O 错误；`storage-error` 时调用方可以只 log 不区分。
+ *
+ * @typedef {Error & { name: 'StoreError', code: StoreErrorCode, cause?: unknown }} StoreError
+ */
+
+/**
+ * 存储模块通用构造选项。
+ *
+ * @typedef {object} StoreOptions
+ * @property {string} root 插件 storage 根目录（B19 传入）
+ * @property {Clock} clock
+ * @property {string} pluginVersion 记录里的插件版本
+ * @property {Logger} [logger]
+ */
+
+/**
+ * 任务状态（B05 记录里的 state；额外字段允许原样保留）。
+ *
+ * @typedef {object} TaskState
+ * @property {number} executedToday 按天计数，跨天清零
+ * @property {number} executedTotal 累计执行次数
+ * @property {number | null} lastActionTime 上次执行时间（UNIX 毫秒）
+ */
+
+/**
+ * 任务状态记录（B05 的 JSONL 一行）。
+ *
+ * @typedef {object} StateRecord
+ * @property {1} v 记录格式版本，只接受 1
+ * @property {string} pluginVersion
+ * @property {number} time 记录时间（UNIX 毫秒）
+ * @property {string} taskId
+ * @property {boolean} deleted true 时为 tombstone，state 不出现
+ * @property {TaskState} [state] deleted === false 时必须存在
+ */
+
+/**
+ * 执行记录（B06 的 JSONL 一行）。
+ *
+ * @typedef {object} RunRecord
+ * @property {1} v 记录格式版本，只接受 1
+ * @property {string} pluginVersion
+ * @property {number} time 记录时间（store 用 clock.now() 填）
+ * @property {string} taskId
+ * @property {string} result 非空字符串；B15 约定 executed/skipped/delayed/error
+ * @property {object} detail 业务明细，B06 原样保存
+ */
+
+/**
+ * 任务配置存储（B04）。
+ *
+ * 每个 scope 一个 `tasks.json`，原子整文件重写；读同步读 COW 快照，写异步串行。
+ *
+ * @typedef {object} ConfigStore
+ * @property {(sessionId: string | null) => Promise<ConfigScope>} openScope
+ *   加载（或创建）一个作用域的配置；并发 open 同一 scope 共享实例
+ * @property {() => Promise<string[]>} listSessionIds 扫描 sessions/，坏目录名跳过
+ * @property {(sessionId: string) => Promise<void>} deleteSession 删整个会话目录；不存在时忽略
+ * @property {() => Promise<void>} close 等待队列 drain；之后写操作抛 storage-error
+ */
+
+/**
+ * 单个作用域的任务配置文件（B04）。
+ *
+ * @typedef {object} ConfigScope
+ * @property {string | null} sessionId null 表示全局
+ * @property {number} size 当前任务数
+ * @property {(taskId: string) => Readonly<object> | undefined} getTask 同步读快照
+ * @property {() => ReadonlyArray<Readonly<object>>} listTasks 当前快照数组（稳定）
+ * @property {(config: object) => Promise<void>} insertTask 重复 taskId → invalid-input
+ * @property {(taskId: string, config: object) => Promise<void>} updateTask
+ *   不存在 → not-found；config.taskId 必须等于 taskId
+ * @property {(taskId: string) => Promise<void>} deleteTask 不存在 → not-found
+ * @property {() => Promise<void>} flush 等待写队列 drain
+ */
+
+/**
+ * 任务状态存储（B05）。
+ *
+ * @typedef {object} StateStore
+ * @property {(sessionId: string | null) => Promise<ScopeState>} openScope
+ *   加载 + 回放 + 清理保留窗口；加载失败 reject
+ * @property {() => Promise<void>} close flush 后关闭；之后写操作 reject
+ */
+
+/**
+ * 单个作用域的任务状态（B05）。
+ *
+ * @typedef {object} ScopeState
+ * @property {string | null} sessionId
+ * @property {(taskId: string) => Readonly<TaskState> | undefined} getState 冻结副本
+ * @property {() => ReadonlyArray<{ taskId: string, state: Readonly<TaskState> }>} listStates
+ * @property {(taskId: string, state: TaskState) => Promise<void>} setState
+ *   内存立即生效；promise 在追加落盘后 resolve
+ * @property {(taskId: string) => Promise<void>} deleteTask 内存立即删除 + 追加 tombstone；幂等
+ * @property {() => Promise<void>} flush 等待追加队列 drain
+ */
+
+/**
+ * 执行记录查询选项（B06）。
+ *
+ * @typedef {object} RunQuery
+ * @property {number} [from] 起始时间（含）
+ * @property {number} [to] 结束时间（含）
+ * @property {string} [taskId]
+ * @property {string} [result]
+ * @property {number} [limit] 默认 50，clamp 1..500
+ * @property {number} [offset] 默认 0，负数视为 0
+ */
+
+/**
+ * 执行记录存储（B06）。
+ *
+ * @typedef {object} RunStore
+ * @property {(sessionId: string | null) => Promise<ScopeRuns>} openScope 建目录 + 清理保留窗口
+ * @property {() => Promise<void>} close flush 后关闭；之后 append reject
+ */
+
+/**
+ * 单个作用域的执行记录（B06）。
+ *
+ * @typedef {object} ScopeRuns
+ * @property {string | null} sessionId
+ * @property {(entry: { taskId: string, result: string, detail?: object }) => Promise<void>} append
+ *   队列顺序 = 文件行顺序；失败 reject
+ * @property {(options?: RunQuery) => Promise<{ records: ReadonlyArray<Readonly<RunRecord>>, hasMore: boolean }>} read
+ *   新 → 旧；坏行/坏文件跳过
+ * @property {() => Promise<void>} flush 等待追加队列 drain
  */
