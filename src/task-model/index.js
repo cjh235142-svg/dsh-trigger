@@ -155,6 +155,8 @@ class TaskStorage {
   #byId = new Map();
   /** @type {Map<string | null, Promise<TaskList>>} */
   #openings = new Map();
+  /** @type {Set<string>} 已加载（或正在加载）的 taskId，用于跨 scope 重复仲裁 */
+  #reservedIds = new Set();
   #closed = false;
 
   /**
@@ -220,6 +222,7 @@ class TaskStorage {
     this.#sessions.clear();
     this.#byId.clear();
     this.#openings.clear();
+    this.#reservedIds.clear();
   }
 
   /**
@@ -563,27 +566,6 @@ class TaskStorage {
   }
 
   /**
-   * @param {unknown} name
-   * @returns {void}
-   */
-  validateEventFullName(name) {
-    validateEventFullName(name);
-  }
-
-  /**
-   * @param {unknown} name
-   * @returns {boolean}
-   */
-  isEventFullName(name) {
-    try {
-      validateEventFullName(name);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  /**
    * @param {string | null} sessionId
    * @param {(config: Readonly<import('../contracts/index.js').TaskConfig>) => Readonly<object>} [prepare]
    * @returns {Promise<TaskList>}
@@ -617,8 +599,17 @@ class TaskStorage {
       try {
         const compiled =
           typeof prepare === 'function' ? prepare(config) : undefined;
+        // 跨 scope 唯一性：先加载的 scope 占位；后加载 scope 里重复的 taskId 跳过并 warn。
+        // check-and-claim 在同步段内完成，避免并发 openScope 交错。
+        if (this.#reservedIds.has(config.taskId)) {
+          const reason = `taskId 跨作用域重复（已由先加载的 scope 占用）: ${config.taskId}`;
+          skipped.push({ taskId: config.taskId, reason });
+          this.#logger.warn(`task-model: 跳过重复 taskId ${config.taskId}（${reason}）`);
+          continue;
+        }
         entries.push({ config, compiled: normalizeCompiled(compiled) });
         seenTaskIds.add(config.taskId);
+        this.#reservedIds.add(config.taskId);
       } catch (error) {
         this.#addSkipped(skipped, config, index, error);
       }

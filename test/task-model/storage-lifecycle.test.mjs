@@ -394,3 +394,90 @@ test('B09 lifecycle: close 后写操作与 openScope → storage-error；close �
   );
   await assert.rejects(storage.openScope(null), (error) => isStoreError(error, 'storage-error'));
 });
+
+test('B09 lifecycle: 跨 scope 重复 taskId 只保留先加载者，后者 skipped + warn', async (t) => {
+  const seeds = new Map([
+    [
+      null,
+      [
+        makeConfig({ taskId: 'dup', triggerEvents: ['global/x'] }),
+        makeConfig({ taskId: 'g-only' }),
+      ],
+    ],
+    [
+      's1',
+      [
+        makeConfig({ taskId: 'dup', triggerEvents: ['s1/x'] }),
+        makeConfig({ taskId: 's-only' }),
+      ],
+    ],
+  ]);
+  const { storage, log } = makeStorage(t, { seeds });
+  const globalList = await storage.openScope(null);
+  const sessionList = await storage.openScope('s1');
+
+  assert.equal(globalList.size, 2);
+  assert.equal(sessionList.size, 1, '后加载 scope 的重复 taskId 被跳过');
+  assert.equal(sessionList.getTask('dup'), undefined);
+  assert.equal(storage.getTaskById('dup').sessionId, null, 'byId 保留先加载的 global');
+  assert.ok(
+    sessionList.skipped.some(
+      (item) => item.taskId === 'dup' && item.reason.includes('跨作用域'),
+    ),
+  );
+  assert.ok(
+    log.warnings().some((entry) => String(entry.args[0]).includes('跳过重复 taskId')),
+  );
+  assert.deepEqual(
+    storage.findTaskByEvent(['s1/x']).map((task) => task.taskId),
+    [],
+    '被跳过的重复任务不能留下事件监听',
+  );
+});
+
+test('B09 lifecycle: prepare 抛非 Error 值 → skipped.reason 仍可读', async (t) => {
+  const seeds = new Map([[null, [makeConfig({ taskId: 'bad' })]]]);
+  const { storage } = makeStorage(t, { seeds });
+
+  const list = await storage.openScope(null, () => {
+    throw 'compile-boom';
+  });
+  assert.equal(list.size, 0);
+  assert.equal(list.skipped.length, 1);
+  assert.equal(list.skipped[0].taskId, 'bad');
+  assert.match(list.skipped[0].reason, /compile-boom/);
+});
+
+test('B09 lifecycle: close 与在途 openScope 竞态 → openScope reject storage-error', async (t) => {
+  const log = makeLogger();
+  /** @type {(value?: unknown) => void} */
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const configStore = {
+    async openScope() {
+      await gate;
+      return { listTasks: () => [], async flush() {} };
+    },
+    async listSessionIds() {
+      return [];
+    },
+    async deleteSession() {},
+    async close() {},
+  };
+  const stateStore = {
+    async openScope() {
+      return { getState: () => undefined, listStates: () => [], async flush() {} };
+    },
+    async flush() {},
+    async close() {},
+  };
+  const storage = createTaskStorage({ configStore, stateStore, logger: log.logger });
+
+  const pending = storage.openScope('s');
+  await storage.close();
+  release();
+
+  await assert.rejects(pending, (error) => isStoreError(error, 'storage-error'));
+});

@@ -227,7 +227,8 @@ export class TaskList {
       sessionId: this.#sessionId,
       config: normalized,
       version: nextTaskVersion(existing.version),
-      compiled,
+      // 省略 compiled = 保留旧编译结果，避免一次漏传把编译缓存静默清空。
+      compiled: compiled === undefined ? existing.compiled : compiled,
       getState: (id) => this.#stateScope?.getState(id),
     });
     const next = new Map(this.#tasks);

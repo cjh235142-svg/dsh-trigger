@@ -301,3 +301,22 @@ test('B09 vars: resolveWriteTarget / validateWriteTarget 是纯函数（B16 创�
     isStoreError(error, 'invalid-input'),
   );
 });
+
+test('B09 vars: updateVars 非字符串 key / 未加载作用域只 log 跳过', async (t) => {
+  const { storage, log } = await makeStorage(t);
+
+  storage.updateVars(
+    new Map([
+      [42, 'x'],
+      ['s9/x', 1],
+      ['sys/x', 2],
+      ['global/shared', 'changed'],
+      ['s1/shared', 'changed-s'],
+    ]),
+  );
+
+  assert.equal(storage.getVar(null, null, 'shared'), 'changed');
+  assert.equal(storage.getVar('s1', 'task-1', 'shared'), 'changed-s');
+  assert.equal(storage.getVar(null, null, 'x'), undefined, '非法 key 不落任何作用域');
+  assert.ok(log.errors().length >= 3, '非法项都应有 log');
+});

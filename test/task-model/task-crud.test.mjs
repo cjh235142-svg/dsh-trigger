@@ -275,3 +275,19 @@ test('B09 task: getTask/getTaskById 参数非法 → invalid-input', async (t) =
     );
   }
 });
+
+test('B09 task: updateTask 省略 compiled 时保留旧编译结果', async (t) => {
+  const { storage } = makeStorage(t);
+  await storage.openScope(null);
+  const compiled = Object.freeze({ filter: 'filter-ast', action: 'action-ast' });
+  const created = storage.insertTask(null, makeConfig({ taskId: 't1' }), compiled);
+  assert.deepEqual(created.compiled, compiled);
+
+  const updated = storage.updateTask(
+    null,
+    't1',
+    makeConfig({ taskId: 't1', triggerType: 'event' }),
+  );
+  assert.deepEqual(updated.compiled, compiled, '省略 compiled 不应把编译结果清空');
+  assert.equal(updated.version, 2);
+});
