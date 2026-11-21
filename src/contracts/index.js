@@ -680,3 +680,9 @@ export function isOpt(value) {
  * @property {() => Readonly<Record<string, object>>} getYears 同步读取当前数据
  * @property {() => Promise<void>} close 清理刷新定时器
  */
+
+/**
+ * 触发器核心错误（B10）。运行时方法不抛错；只在装配/注册期抛出。
+ *
+ * @typedef {Error & { name: 'TriggerCoreError', code: 'invalid-config' | 'invalid-input' | 'internal-error' }} TriggerCoreError
+ */
