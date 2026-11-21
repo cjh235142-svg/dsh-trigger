@@ -51,6 +51,7 @@ export const TASK_STATE_VAR_NAMES = Object.freeze([
 export const ERROR_CODE = Object.freeze({
   INVALID_RULE: 'invalid-rule',
   INVALID_INPUT: 'invalid-input',
+  INVALID_CONFIG: 'invalid-config',
   NOT_FOUND: 'not-found',
   VERSION_MISMATCH: 'version-mismatch',
   UNAUTHORIZED: 'unauthorized',
@@ -114,7 +115,69 @@ export function isOpt(value) {
  * @property {boolean} [isSingleTask]
  * @property {boolean} [isDelayWake]
  * @property {object} [config] insert/update 的任务配置（B08 不解释）
+ * @property {ProbeInfo} [probe] 探针触发时携带的输出
  * @property {(error: unknown, result?: unknown) => void} [cb] 结果回调，仅内存传递
+ */
+
+/**
+ * 探针输出（B13 归一化，B14 以 `probe.*` 变量暴露）。
+ *
+ * @typedef {object} ProbeInfo
+ * @property {'shell' | 'web'} kind
+ * @property {boolean} ok
+ * @property {string} [stdout]
+ * @property {string} [stderr]
+ * @property {number | null} [exitCode]
+ * @property {string | null} [signal]
+ * @property {number} [status]
+ * @property {string} [body]
+ * @property {string} [finalUrl]
+ * @property {boolean} truncated
+ * @property {boolean} timedOut
+ * @property {number} durationMs
+ */
+
+/**
+ * 一次分发内固定的时间快照（本地时区）。
+ *
+ * @typedef {object} TimeSnapshot
+ * @property {number} year
+ * @property {number} month 1-12
+ * @property {number} day
+ * @property {number} hour
+ * @property {number} minute
+ * @property {number} second
+ * @property {number} weekday 1=周一 … 7=周日
+ * @property {string} date YYYY-MM-DD
+ * @property {number} timestamp 触发消息 triggerUtcTime
+ */
+
+/**
+ * 表达式求值上下文（与 B01 Context 对齐）。
+ *
+ * @typedef {object} EvalContext
+ * @property {(name: string) => VarValue | undefined} getVar
+ * @property {(name: string, value: VarValue) => void} setVar
+ * @property {(name: string, args: VarValue[]) => VarValue | undefined} callSpecial
+ */
+
+/**
+ * 动作执行结果（B14）。
+ *
+ * @typedef {object} ActionRunResult
+ * @property {VarValue | undefined} value 动作最后一个语句的值
+ * @property {Map<string, VarValue>} changes 完整变量名 → 新值（null = 删除）
+ * @property {string[]} events 待发送的完整事件名
+ * @property {string[]} prompts 待交付的提示词文本
+ */
+
+/**
+ * 动作执行器（B14）。
+ *
+ * @typedef {object} ActionExecutor
+ * @property {(options: object) => { context: EvalContext, changes: Map<string, VarValue>, events: string[], prompts: string[] }} createContext
+ * @property {(compiledFilter: object, options: object) => boolean} runFilter
+ * @property {(compiledAction: object, options: object) => ActionRunResult} runAction
  */
 
 /**
@@ -171,13 +234,49 @@ export function isOpt(value) {
  */
 
 /**
- * 触发器接口（B10/B11/B12/B13 实现）。
+ * 触发器上下文（B10 创建，传给所有触发器子类）。
+ *
+ * @typedef {object} TriggerContext
+ * @property {Timer} timer
+ * @property {TaskStorage} taskStorage
+ * @property {Clock} clock
+ * @property {() => number} random
+ * @property {string | undefined} timeZone IANA；缺省宿主时区
+ * @property {Logger} logger
+ * @property {(message: TriggerMessage) => void} sendTrigger 投递到 B08 inbox
+ */
+
+/**
+ * 触发器接口（B10 定义，B11/B12/B13 实现）。
  * 触发器只负责排期和发信号，不执行业务。
  *
  * @typedef {object} Trigger
- * @property {(task: object) => void} listen
- * @property {(task: object) => void} remove
- * @property {(task: object) => number} nextAt
+ * @property {() => string[]} getSupportTriggerType
+ * @property {(config: object) => void} validateConfig 抛错 = 配置非法
+ * @property {(task: Task) => boolean} isSingleShot 触发一次后是否收尾
+ * @property {(ctx: TriggerContext, task: Task) => void} listen 同步
+ * @property {(ctx: TriggerContext, task: Task) => void} remove
+ * @property {(ctx: TriggerContext, task: Task) => number | null} nextAt 测试/诊断
+ */
+
+/**
+ * 触发器管理器（B10）。所有变更由 B16 调用；对外方法不抛错（只 log）。
+ *
+ * @typedef {object} TriggerManager
+ * @property {(trigger: Trigger) => void} register 重复类型 → invalid-input
+ * @property {(triggerType: string) => Trigger | undefined} getTriggerType
+ * @property {(task: Task) => void} listenTask
+ * @property {(task: Task) => void} removeTask
+ * @property {(taskId: string) => void} updateTask remove 旧槽 → 读当前 task → listen
+ * @property {() => void} listenAll 启动时 global + 全部 session 的 available 任务
+ * @property {() => void} close
+ */
+
+/**
+ * 会话交付接口（B19 实现，B15 调用）。
+ *
+ * @typedef {object} SessionDelivery
+ * @property {(sessionId: string, prompt: string) => void | Promise<void>} sendPrompt
  */
 
 /**
