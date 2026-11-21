@@ -1,0 +1,449 @@
+/**
+ * B03 security：shell 沙箱执行 + 命令白名单 + web GET 白名单/SSRF + 策略持久化。
+ *
+ * 行为见《安全模块设计.md》。对外只暴露 createSecurity；错误统一 SecurityError，
+ * 策略文件的 I/O/隔离失败用 StoreError。
+ */
+
+import { spawn as nodeSpawn } from 'node:child_process';
+import dns from 'node:dns';
+import { promises as fs } from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import path from 'node:path';
+
+import { systemClock } from '../core/clock.js';
+import { SecurityError } from './errors.js';
+import { clampShellOutputBytes, clampTimeout, clampWebMaxBytes } from './limits.js';
+import { createPolicyStore, validatePolicyPatch } from './policy.js';
+import { executeSandboxed, matchCommand, minimalEnv, parseCommand } from './shell.js';
+import { validateUrl } from './url.js';
+import { performFetch } from './web.js';
+
+const SELF_CHECK_TIMEOUT_MS = 5_000;
+const SELF_CHECK_ARGS = Object.freeze([
+  '--ro-bind',
+  '/',
+  '/',
+  '--dev',
+  '/dev',
+  '--proc',
+  '/proc',
+  '--die-with-parent',
+  '/bin/true',
+]);
+
+const NOOP = () => {};
+
+const NOOP_LOGGER = Object.freeze({
+  debug: NOOP,
+  info: NOOP,
+  warn: NOOP,
+  error: NOOP,
+});
+
+/**
+ * @param {string} message
+ * @param {{ cause?: unknown }} [options]
+ * @returns {SecurityError}
+ */
+function invalidInput(message, options) {
+  return new SecurityError('invalid-input', message, options);
+}
+
+function closedError() {
+  return new SecurityError('storage-error', 'security 已关闭：写操作与执行不可用');
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isPlainObject(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * @param {unknown} logger
+ * @returns {import('../contracts/index.js').Logger}
+ */
+function normalizeLogger(logger) {
+  if (logger === null || logger === undefined) {
+    return NOOP_LOGGER;
+  }
+  if (typeof logger !== 'object' || Array.isArray(logger)) {
+    throw invalidInput('createSecurity: logger 必须是对象');
+  }
+  /** @type {Record<string, (...args: unknown[]) => void>} */
+  const normalized = {};
+  for (const level of ['debug', 'info', 'warn', 'error']) {
+    const method = /** @type {Record<string, unknown>} */ (logger)[level];
+    normalized[level] =
+      typeof method === 'function' ? (...args) => method.apply(logger, args) : NOOP;
+  }
+  return /** @type {import('../contracts/index.js').Logger} */ (normalized);
+}
+
+/**
+ * @param {unknown} clock
+ * @returns {import('../contracts/index.js').Clock}
+ */
+function normalizeClock(clock) {
+  if (clock === null || typeof clock !== 'object' || typeof clock.now !== 'function') {
+    throw invalidInput('createSecurity: clock.now 必须是函数');
+  }
+  const { setTimeout: setTimeoutFn, clearTimeout: clearTimeoutFn } =
+    /** @type {{ setTimeout?: Function, clearTimeout?: Function }} */ (clock);
+  return {
+    now: () => /** @type {{ now: () => number }} */ (clock).now(),
+    setTimeout: (callback, delayMs) =>
+      typeof setTimeoutFn === 'function'
+        ? setTimeoutFn.call(clock, callback, delayMs)
+        : systemClock.setTimeout(callback, delayMs),
+    clearTimeout: (handle) =>
+      typeof clearTimeoutFn === 'function'
+        ? clearTimeoutFn.call(clock, handle)
+        : systemClock.clearTimeout(handle),
+  };
+}
+
+/**
+ * @param {Record<string, unknown>} options
+ * @param {Function} callback
+ */
+function defaultRequest(options, callback) {
+  const module = options.protocol === 'https:' ? https : http;
+  return module.request(options, callback);
+}
+
+/**
+ * 创建运行时安全模块。
+ *
+ * @param {import('../contracts/index.js').SecurityOptions} options
+ * @returns {import('../contracts/index.js').Security}
+ */
+export function createSecurity(options = {}) {
+  if (!isPlainObject(options)) {
+    throw invalidInput('createSecurity: options 必须是对象');
+  }
+  const { root, clock } = options;
+  if (typeof root !== 'string' || root.length === 0) {
+    throw invalidInput('createSecurity: root 必须是非空字符串');
+  }
+  const normalizedClock = normalizeClock(clock);
+  const logger = normalizeLogger(options.logger);
+
+  const spawnImpl = options.spawnImpl ?? nodeSpawn;
+  const dnsImpl = options.dnsImpl ?? dns.lookup.bind(dns);
+  const requestImpl = options.requestImpl ?? defaultRequest;
+  for (const [name, value] of [
+    ['spawnImpl', spawnImpl],
+    ['dnsImpl', dnsImpl],
+    ['requestImpl', requestImpl],
+  ]) {
+    if (typeof value !== 'function') {
+      throw invalidInput(`createSecurity: ${name} 必须是函数`);
+    }
+  }
+
+  const policyStore = createPolicyStore({ root, clock: normalizedClock, logger });
+
+  let opened = false;
+  let closed = false;
+  /** @type {'bwrap' | 'unavailable'} */
+  let sandboxStatus = 'unavailable';
+  /** @type {Promise<void> | undefined} */
+  let openPromise;
+  /** @type {Promise<void> | undefined} */
+  let closePromise;
+
+  /**
+   * bwrap 能力自检；失败只降级为 unavailable，不抛出（失败关闭）。
+   *
+   * @returns {Promise<'bwrap' | 'unavailable'>}
+   */
+  async function selfCheck() {
+    const env = minimalEnv();
+    try {
+      await new Promise((resolve, reject) => {
+        let settled = false;
+        /** @type {unknown} */
+        let timer;
+        const finish = (error) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          if (timer !== undefined) {
+            normalizedClock.clearTimeout(timer);
+            timer = undefined;
+          }
+          if (error) {
+            reject(error);
+          } else {
+            resolve(undefined);
+          }
+        };
+
+        let child;
+        try {
+          child = spawnImpl('bwrap', [...SELF_CHECK_ARGS], {
+            env,
+            stdio: 'ignore',
+          });
+        } catch (error) {
+          finish(error);
+          return;
+        }
+        if (!child || typeof child.on !== 'function') {
+          finish(new Error('spawnImpl 返回了无效子进程'));
+          return;
+        }
+
+        timer = normalizedClock.setTimeout(() => {
+          try {
+            child.kill?.('SIGKILL');
+          } catch {
+            // 已经退出。
+          }
+          finish(new Error('bwrap 自检超时'));
+        }, SELF_CHECK_TIMEOUT_MS);
+
+        child.on('error', (error) => finish(error));
+        const onExit = (code) =>
+          finish(code === 0 ? null : new Error(`bwrap 自检退出码 ${String(code)}`));
+        child.on('close', onExit);
+        // 有的实现/测试替身只发 exit；自检不读输出，两者都可以作为结论。
+        child.on('exit', onExit);
+      });
+      logger.debug?.('security: bwrap 沙箱自检通过');
+      return 'bwrap';
+    } catch (error) {
+      logger.warn?.(
+        `security: bwrap 沙箱不可用，shell 探针将被禁用（${/** @type {Error} */ (error).message}）`,
+      );
+      return 'unavailable';
+    }
+  }
+
+  /**
+   * @returns {Promise<void>}
+   */
+  function open() {
+    if (closed) {
+      return Promise.reject(closedError());
+    }
+    if (openPromise) {
+      return openPromise;
+    }
+    const attempt = (async () => {
+      await policyStore.open();
+      sandboxStatus = await selfCheck();
+      opened = true;
+    })();
+    openPromise = attempt;
+    attempt.catch(() => {
+      if (openPromise === attempt) {
+        openPromise = undefined;
+      }
+    });
+    return attempt;
+  }
+
+  async function ensureOpen() {
+    if (closed) {
+      throw closedError();
+    }
+    if (!opened) {
+      await open();
+    }
+  }
+
+  function getPolicy() {
+    return policyStore.getPolicy();
+  }
+
+  function getSandboxStatus() {
+    return sandboxStatus;
+  }
+
+  /**
+   * @param {unknown} request
+   */
+  function validateShellRequest(request) {
+    if (!isPlainObject(request)) {
+      throw invalidInput('runShell: request 必须是对象');
+    }
+    const argv = parseCommand(request.command);
+    if (request.cwd !== undefined && typeof request.cwd !== 'string') {
+      throw invalidInput('runShell: cwd 必须是字符串');
+    }
+    return {
+      argv,
+      cwd: /** @type {string | undefined} */ (request.cwd),
+      timeoutMs: clampTimeout(request.timeoutMs),
+      maxOutputBytes: clampShellOutputBytes(request.maxOutputBytes),
+    };
+  }
+
+  /**
+   * @param {string | undefined} cwd
+   * @returns {Promise<string>}
+   */
+  async function resolveCwd(cwd) {
+    const value = cwd ?? '/';
+    if (typeof value !== 'string' || !path.isAbsolute(value)) {
+      throw invalidInput('runShell: cwd 必须是绝对路径');
+    }
+    // 沙箱把 /tmp 挂成空 tmpfs，宿主 /tmp 下的子目录在沙箱内不可见。
+    if (value === '/tmp' || value.startsWith('/tmp/')) {
+      throw invalidInput('runShell: cwd 不能在 /tmp 下（沙箱用 tmpfs 遮蔽这个目录）');
+    }
+    let info;
+    try {
+      info = await fs.stat(value);
+    } catch (error) {
+      throw invalidInput(`runShell: cwd 不存在: ${value}`, { cause: error });
+    }
+    if (!info.isDirectory()) {
+      throw invalidInput(`runShell: cwd 不是目录: ${value}`);
+    }
+    return value;
+  }
+
+  /**
+   * @param {{ command: string, cwd?: string, timeoutMs?: number, maxOutputBytes?: number }} request
+   * @returns {Promise<import('../contracts/index.js').ShellResult>}
+   */
+  async function runShell(request) {
+    if (closed) {
+      throw closedError();
+    }
+    const parsed = validateShellRequest(request);
+    if (!opened) {
+      await open();
+      if (closed) {
+        throw closedError();
+      }
+    }
+
+    const snapshot = policyStore.getCompiled();
+    if (!matchCommand(parsed.argv, snapshot.shellTokens)) {
+      throw new SecurityError(
+        'not-whitelisted',
+        `命令不在 shell 白名单内: ${parsed.argv[0]}`,
+      );
+    }
+    if (sandboxStatus !== 'bwrap') {
+      throw new SecurityError('sandbox-unavailable', 'bwrap 沙箱不可用，shell 探针被禁用');
+    }
+
+    const cwd = await resolveCwd(parsed.cwd);
+    return executeSandboxed({
+      spawnImpl,
+      clock: normalizedClock,
+      argv: parsed.argv,
+      cwd,
+      timeoutMs: parsed.timeoutMs,
+      maxOutputBytes: parsed.maxOutputBytes,
+      lang: process.env.LANG,
+    });
+  }
+
+  /**
+   * @param {unknown} request
+   */
+  function validateWebRequest(request) {
+    if (!isPlainObject(request)) {
+      throw invalidInput('fetchUrl: request 必须是对象');
+    }
+    const url = validateUrl(request.url);
+    return {
+      url: url.href,
+      timeoutMs: clampTimeout(request.timeoutMs),
+      maxBytes: clampWebMaxBytes(request.maxBytes),
+    };
+  }
+
+  /**
+   * @param {{ url: string, timeoutMs?: number, maxBytes?: number }} request
+   * @returns {Promise<import('../contracts/index.js').WebResult>}
+   */
+  async function fetchUrl(request) {
+    if (closed) {
+      throw closedError();
+    }
+    const parsed = validateWebRequest(request);
+    if (!opened) {
+      await open();
+      if (closed) {
+        throw closedError();
+      }
+    }
+    const snapshot = policyStore.getCompiled();
+    return performFetch({
+      url: parsed.url,
+      timeoutMs: parsed.timeoutMs,
+      maxBytes: parsed.maxBytes,
+      snapshot,
+      clock: normalizedClock,
+      dnsImpl,
+      requestImpl,
+    });
+  }
+
+  /**
+   * @param {{ shellWhitelist?: string[], webWhitelist?: string[], fakeIpCidrs?: string[] }} patch
+   * @returns {Promise<void>}
+   */
+  function updatePolicy(patch) {
+    if (closed) {
+      return Promise.reject(closedError());
+    }
+    let normalized;
+    try {
+      normalized = validatePolicyPatch(patch);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    if (opened) {
+      return policyStore.updatePolicy(normalized);
+    }
+    return (async () => {
+      await open();
+      if (closed) {
+        throw closedError();
+      }
+      await policyStore.updatePolicy(normalized);
+    })();
+  }
+
+  function flush() {
+    return policyStore.flush();
+  }
+
+  function close() {
+    if (closePromise) {
+      return closePromise;
+    }
+    closed = true;
+    closePromise = policyStore.flush();
+    return closePromise;
+  }
+
+  const security = {
+    open,
+    getPolicy,
+    updatePolicy,
+    runShell,
+    fetchUrl,
+    getSandboxStatus,
+    flush,
+    close,
+  };
+  return /** @type {import('../contracts/index.js').Security} */ (Object.freeze(security));
+}
