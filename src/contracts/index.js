@@ -667,3 +667,16 @@ export function isOpt(value) {
  *
  * @typedef {Error & { name: 'SecurityError', code: 'invalid-input' | 'not-whitelisted' | 'blocked-url' | 'sandbox-unavailable' | 'timeout' | 'spawn' | 'http-error' | 'storage-error' }} SecurityError
  */
+
+/**
+ * 日历数据存储（B00 calendar-sync）。
+ *
+ * 运行时抓取中国法定节假日（NateScarlet/holiday-cn，MIT）并缓存；
+ * `getYears()` 同步返回 `{ 年份: { holidays: {date: name}, workdays: string[] } }`。
+ *
+ * @typedef {object} CalendarStore
+ * @property {() => Promise<void>} open 加载缓存/覆盖/打包数据；随后后台刷新（不阻塞）
+ * @property {(options?: { force?: boolean }) => Promise<void>} refresh 刷新当前年/下一年（TTL 内跳过）
+ * @property {() => Readonly<Record<string, object>>} getYears 同步读取当前数据
+ * @property {() => Promise<void>} close 清理刷新定时器
+ */
