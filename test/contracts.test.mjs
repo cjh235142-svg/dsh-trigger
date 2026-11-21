@@ -7,6 +7,7 @@ import {
   OPT,
   RESULT,
   SLOT,
+  TASK_STATE_VAR_NAMES,
   isOpt,
   isSlot,
 } from '../src/contracts/index.js';
@@ -40,4 +41,13 @@ test('slot and opt guards accept only declared values', () => {
   assert.equal(isOpt('delete'), true);
   assert.equal(isOpt('other'), false);
   assert.equal(isOpt(undefined), false);
+});
+
+test('task state variable names are frozen and stable', () => {
+  assert.ok(Object.isFrozen(TASK_STATE_VAR_NAMES));
+  assert.deepEqual([...TASK_STATE_VAR_NAMES], [
+    'executedToday',
+    'executedTotal',
+    'lastActionTime',
+  ]);
 });

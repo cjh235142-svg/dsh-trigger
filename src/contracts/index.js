@@ -40,6 +40,13 @@ export const RESULT = Object.freeze({
   ERROR: 'error',
 });
 
+/** B05 任务状态字段名：任务作用域只读变量，B15 组合读视图与「写前先读」判定时使用。 */
+export const TASK_STATE_VAR_NAMES = Object.freeze([
+  'executedToday',
+  'executedTotal',
+  'lastActionTime',
+]);
+
 /** 对外错误码。 */
 export const ERROR_CODE = Object.freeze({
   INVALID_RULE: 'invalid-rule',
@@ -317,4 +324,98 @@ export function isOpt(value) {
  * @property {(options?: RunQuery) => Promise<{ records: ReadonlyArray<Readonly<RunRecord>>, hasMore: boolean }>} read
  *   新 → 旧；坏行/坏文件跳过
  * @property {() => Promise<void>} flush 等待追加队列 drain
+ */
+
+/**
+ * 任务配置规范结构（B09 校验 envelope；triggerConfig/delayConfig/limitConfig 对 B09 不透明）。
+ *
+ * @typedef {object} TaskConfig
+ * @property {string} taskId 必填，非空
+ * @property {string} [name] 任务显示名
+ * @property {boolean} [available] 缺省 true
+ * @property {string} triggerType 必填，由 B10 触发类型注册表解释
+ * @property {object} triggerConfig plain object，B10/B11-B13 校验
+ * @property {string[]} triggerEvents 作用域完整事件名数组（可为空）
+ * @property {string | null} [filterConfig] 表达式源码，B16 编译
+ * @property {string | null} [actionConfig] 表达式源码，B16 编译
+ * @property {object | null} [delayConfig] B15 解释
+ * @property {object | null} [limitConfig] B15 解释
+ */
+
+/**
+ * 变量/事件值：只允许标量。
+ *
+ * @typedef {null | boolean | number | string} VarValue
+ */
+
+/**
+ * 内存任务（不可变；配置修改产生新对象并递增 version）。
+ *
+ * @typedef {object} Task
+ * @property {string} taskId
+ * @property {string | null} sessionId null = 全局任务
+ * @property {Readonly<TaskConfig>} config
+ * @property {number} version U32；启动加载 = 0，配置修改 +1，回绕跳过 0
+ * @property {Readonly<object>} compiled B16 的编译结果，B09 不解释
+ * @property {boolean} available
+ * @property {Readonly<TaskState> | undefined} state 实时只读视图（B05）
+ */
+
+/**
+ * 启动加载时被跳过的非法配置。
+ *
+ * @typedef {object} SkippedTask
+ * @property {string} taskId
+ * @property {string} reason
+ */
+
+/**
+ * 单个作用域的内存任务表（B09）。
+ *
+ * @typedef {object} TaskList
+ * @property {string | null} sessionId
+ * @property {number} size
+ * @property {ReadonlyArray<SkippedTask>} skipped
+ * @property {(taskId: string) => Task | undefined} getTask
+ * @property {() => IterableIterator<Task>} getTaskIterator 稳定快照
+ * @property {(config: object, compiled?: Readonly<object>) => Task} insertTask
+ * @property {(taskId: string, config: object, compiled?: Readonly<object>) => Task} updateTask
+ *   version + 1；不存在 → not-found
+ * @property {(taskId: string) => void} deleteTask 不存在 → not-found
+ * @property {(name: string) => VarValue | undefined} getVar
+ * @property {(name: string, value: VarValue) => void} setVar null = 删除
+ * @property {() => ReadonlyArray<{ name: string, value: VarValue }>} getVarIterator
+ * @property {(fullEventNames: readonly string[]) => Task[]} findTaskByEvent
+ */
+
+/**
+ * 任务模型（B09）：global + sessions 的 TaskList、按 ID 全局索引、变量/事件作用域解析。
+ *
+ * 所有变更方法同步；只有 openScope 是异步（等 B04/B05 加载）。
+ * 变更方法只允许 B16 调用；读方法可被 B10/B14/B15/B18 使用。
+ *
+ * @typedef {object} TaskStorage
+ * @property {(sessionId: string | null, prepare?: (config: Readonly<TaskConfig>) => Readonly<object>) => Promise<TaskList>} openScope
+ *   加载配置 + 回放状态；prepare 抛错 = 该任务配置非法，跳过并记入 TaskList.skipped
+ * @property {() => Promise<void>} close
+ * @property {(sessionId: string | null) => TaskList | undefined} getList
+ * @property {() => string[]} listSessions
+ * @property {(sessionId: string, taskId: string) => Task | undefined} getTask
+ * @property {(taskId: string) => Task | undefined} getTaskById
+ * @property {(sessionId: string | null) => IterableIterator<Task>} getTaskIterator
+ * @property {(sessionId: string | null, config: object, compiled?: Readonly<object>) => Task} insertTask
+ * @property {(sessionId: string | null, taskId: string, config: object, compiled?: Readonly<object>) => Task} updateTask
+ * @property {(sessionId: string | null, taskId: string) => void} deleteTask
+ * @property {(sessionId: string | null, taskId: string | null, name: string) => VarValue | undefined} getVar
+ *   B09 只解析 session/global 两层；task/sys 由 B15 求值上下文组合
+ * @property {(sessionId: string | null, taskId: string | null, name: string) => string | null} getVarFullNameRd
+ * @property {(sessionId: string | null, taskId: string | null, name: string) => string} getVarFullNameWr
+ *   非法目标/越权 → invalid-input
+ * @property {(sessionId: string | null, taskId: string | null, name: string, value: VarValue) => void} setVar
+ *   null = 删除
+ * @property {(sessionId: string | null) => ReadonlyArray<{ name: string, value: VarValue }>} getVarIterator
+ * @property {(changes: Map<string, VarValue>) => void} updateVars 分发批量应用；单条非法只记 log 跳过
+ * @property {(sessionId: string | null, name: string) => string} getEventFullName 裸名补全 / 已带前缀原样
+ * @property {(fullVarName: string) => string} getVarEventFullName global/x → global/var:x
+ * @property {(fullEventNames: readonly string[]) => Task[]} findTaskByEvent 去重、稳定顺序、不含 available=false
  */
