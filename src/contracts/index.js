@@ -226,6 +226,7 @@ export function isOpt(value) {
  * @typedef {object} Lifecycle
  * @property {() => Promise<void>} start 启动：打开 scope、恢复排期、订阅宿主会话事件
  * @property {() => Promise<void>} close 关闭：退订、拒绝后续命令
+ * @property {(sessionId: string | null) => Promise<void>} ensureScope 打开（或复用）作用域：B04 → B05 → B09；读其他会话前由 B18 调用
  * @property {(command: LifecycleCommand) => Promise<object>} handleCommand 处理 `opt:'command'` 的载荷
  * @property {(sessionId: string | null, taskId: string) => Promise<void>} deleteTask 供 B15 一次性收尾回调（走完整删除管线）
  */
@@ -835,4 +836,37 @@ export function isOpt(value) {
  * 触发器核心错误（B10）。运行时方法不抛错；只在装配/注册期抛出。
  *
  * @typedef {Error & { name: 'TriggerCoreError', code: 'invalid-config' | 'invalid-input' | 'internal-error' }} TriggerCoreError
+ */
+
+/**
+ * 工具授权规则（B17，B18 注册）。
+ *
+ * `evaluate` 返回 allow/ask/deny；抛错或返回未知值由 B17 兜底为 deny（fail closed）。
+ * `reason` / `displayReason` 只接收工具参数，文案只带 scope 标识，不包含提示词/变量值。
+ *
+ * @typedef {object} ToolAuthRule
+ * @property {(context: { args: object, callerSessionId: string }) => 'allow' | 'ask' | 'deny'} evaluate
+ * @property {(args: object) => string} [reason] 拒绝/询问原因（模型可见）
+ * @property {(args: object) => { en: string, zh: string }} [displayReason] 审批 UI 展示文案
+ */
+
+/**
+ * 工具授权决策（B17 产出，宿主 tools/pre-execute PreToolDecision 的子集）。
+ *
+ * B17 只产生前三种；`ask` 由宿主转成审批请求，`deny` 的 reason 直接返回给模型。
+ *
+ * @typedef {{ kind: 'allow' }
+ *   | { kind: 'ask', reason: string, displayReason: { en: string, zh: string } }
+ *   | { kind: 'deny', reason: string }} ToolAuthDecision
+ */
+
+/**
+ * 授权决策器（B17）。B19 用 `(handler) => ctx.on('tools/pre-execute', handler)` 注入。
+ *
+ * @typedef {object} Authorizer
+ * @property {(toolName: string, rule: ToolAuthRule) => (() => void)} registerRule
+ *   返回幂等注销函数；重复注册同名 → 覆盖并 warn
+ * @property {(exec: object, next: () => Promise<ToolAuthDecision>) => Promise<ToolAuthDecision>} handle
+ *   测试/直调入口；监听器内部也走它
+ * @property {() => void} close 注销监听器并清空规则；幂等
  */

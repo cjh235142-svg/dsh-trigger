@@ -381,6 +381,7 @@ export function createLifecycle(options = {}) {
     start,
     close,
     handleCommand,
+    ensureScope,
     deleteTask,
   }
 }
