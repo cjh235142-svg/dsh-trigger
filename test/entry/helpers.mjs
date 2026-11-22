@@ -43,7 +43,10 @@ export function makeClock(now = 1_700_000_000_000) {
  * @param {Record<string, unknown>} [overrides]
  */
 export function makeHost(overrides = {}) {
-  const { logger, entries, warnings, errors } = makeLogger()
+  // 模拟真实 Cordis 的 callable logger：typeof === 'function' 且带 debug/info/warn/error。
+  const baseLogger = makeLogger()
+  const logger = Object.assign((name = 'dsh-trigger') => name, baseLogger.logger)
+  const { entries, warnings, errors } = baseLogger
   const clock = makeClock()
   const messages = []
   const followups = []
@@ -257,7 +260,13 @@ export function makeFakeModules(overrides = {}) {
   })
 
   /** @type {Record<string, any>[]} */
-  const timeTriggers = [{ __type: 'time-1' }, { __type: 'time-2' }]
+  const timeTriggers = [
+    { __type: 'time-1' },
+    { __type: 'time-2' },
+    { __type: 'time-3' },
+    { __type: 'time-4' },
+    { __type: 'time-5' },
+  ]
   /** @type {Record<string, any>[]} */
   const eventTriggers = [{ __type: 'event' }, { __type: 'variable' }]
   /** @type {Record<string, any>[]} */

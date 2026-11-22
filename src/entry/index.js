@@ -10,7 +10,7 @@ import { dshHomePath } from '@deepseek-ai/dsh-home-paths';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 
-import { createRuntime } from './wire.js';
+import { applyRuntime } from './wire.js';
 
 /** Cordis 插件名。 */
 export const name = 'dsh-trigger';
@@ -47,9 +47,7 @@ export async function apply(ctx, rawConfig) {
     on: (event, handler) => ctx.on(event, handler),
   };
 
-  const runtime = await createRuntime({ host, rawConfig });
-  if (!runtime.enabled) {
-    return;
-  }
-  ctx.effect(() => runtime.close());
+  // ctx.effect 立即执行 body、把返回值当 disposer；把装配放进 applyRuntime 里处理，
+  // 避免"effect body 直接调用 close 导致挂载后立刻关闭"以及 await 期间的卸载竞态。
+  await applyRuntime(ctx, { host, rawConfig });
 }

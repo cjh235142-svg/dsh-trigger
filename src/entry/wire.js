@@ -89,20 +89,61 @@ function isPlainObject(value) {
  */
 function resolveLogger(logger) {
   const noop = () => {};
-  if (typeof logger !== 'object' || logger === null || Array.isArray(logger)) {
+  // Cordis 的 ctx.logger 是 callable object（typeof === 'function'，且带 debug/info/warn/error），
+  // 所以 function 与 object 都要接受；四个级别统一包装成安全对象，供各模块使用。
+  const source =
+    (typeof logger === 'function' || (typeof logger === 'object' && logger !== null && !Array.isArray(logger)))
+      ? logger
+      : null;
+  if (source === null) {
     return { debug: noop, info: noop, warn: noop, error: noop };
   }
   const pick = (level) =>
-    typeof logger[level] === 'function'
+    typeof source[level] === 'function'
       ? (...args) => {
           try {
-            logger[level](...args);
+            source[level](...args);
           } catch {
             // 日志实现自身异常不影响装配。
           }
         }
       : noop;
   return { debug: pick('debug'), info: pick('info'), warn: pick('warn'), error: pick('error') };
+}
+
+/**
+ * 把运行时挂到 Cordis 插件的 effect 生命周期上（《入口装配设计》§2/§5）。
+ *
+ * Cordis 的 `ctx.effect(execute)` 会**立即调用** execute，并把它的返回值当 disposer；
+ * 所以这里 execute 同步返回 disposer（异步装配在 disposer 里 await），而不是把
+ * `runtime.close()` 直接当 body 返回（那样会在挂载时立刻关闭）。
+ *
+ * @param {{ effect: (execute: () => (() => unknown) | Promise<() => unknown>) => unknown }} ctx
+ * @param {Parameters<typeof createRuntime>[0]} options
+ * @returns {Promise<Awaited<ReturnType<typeof createRuntime>>>}
+ */
+export async function applyRuntime(ctx, options = {}) {
+  if (ctx === null || typeof ctx !== 'object' || typeof ctx.effect !== 'function') {
+    throw new StoreError('invalid-input', 'applyRuntime: ctx.effect 必须是函数');
+  }
+  const logger = resolveLogger(options.host?.logger);
+  /** @type {Promise<Awaited<ReturnType<typeof createRuntime>>> | undefined} */
+  let ready;
+  ctx.effect(() => {
+    ready = createRuntime(options);
+    return async () => {
+      try {
+        const runtime = await ready;
+        if (runtime !== undefined && runtime !== null && runtime.enabled !== false) {
+          await runtime.close();
+        }
+      } catch (error) {
+        logger.error('dsh-trigger: 关闭运行时失败（插件卸载时已忽略）', error);
+      }
+    };
+  });
+  // apply 等待装配完成：失败要让 Loader 看到（effect 的 disposer 会兜住已创建资源的清理）。
+  return await ready;
 }
 
 /**
@@ -144,7 +185,8 @@ export async function createRuntime(options = {}) {
   };
   const config = resolveRuntimeConfig(options.rawConfig, { defaultRoot: host.defaultRoot });
   const logger = resolveLogger(host.logger);
-  const moduleLogger = host.logger;
+  // 各模块的 logger 校验只接受对象；统一传归一化后的安全 logger（宿主 callable logger 不能原样下传）。
+  const moduleLogger = logger;
   const clock = host.clock ?? systemClock;
 
   if (!config.enabled) {
@@ -178,7 +220,14 @@ export async function createRuntime(options = {}) {
    * @returns {Promise<void>}
    */
   async function cleanup() {
-    for (const { name, resource } of [...resources].reverse()) {
+    // 先停定时器，避免清理其它资源时它继续往 inbox 投递回调。
+    const ordered = [...resources].reverse();
+    const timerIndex = ordered.findIndex((item) => item.name === 'timer');
+    if (timerIndex > 0) {
+      const [timerResource] = ordered.splice(timerIndex, 1);
+      ordered.unshift(timerResource);
+    }
+    for (const { name, resource } of ordered) {
       if (typeof resource.close !== 'function') {
         continue;
       }
@@ -416,11 +465,11 @@ export async function createRuntime(options = {}) {
 
         // 1. 先停源：不再产生新触发消息。
         await step('timer.close', () => timer.close?.());
-        await step('lifecycle.close', () => lifecycle.close?.());
-        // 2. drain 已入队消息（在途分发跑完）。
+        // 2. drain 已入队消息（在途分发跑完；drain 期间 lifecycle/dispatcher 仍可用）。
         await step('inbox.close', () => inbox.close?.());
-        // 3. 停执行入口。
+        // 3. 停执行入口与生命周期（拒绝新命令/退订宿主事件）。
         await step('dispatcher.close', () => dispatcher.close?.());
+        await step('lifecycle.close', () => lifecycle.close?.());
         // 4. 释放触发器/授权/工具。
         await step('triggerManager.close', () => triggerManager.close?.());
         await step('authorizer.close', () => authorizer.close?.());

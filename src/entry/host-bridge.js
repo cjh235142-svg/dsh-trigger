@@ -30,7 +30,8 @@ function resolveLogger(logger) {
   if (logger === undefined || logger === null) {
     return { warn: NOOP, error: NOOP };
   }
-  if (typeof logger !== 'object' || Array.isArray(logger)) {
+  // Cordis 的 ctx.logger 是 callable object（typeof === 'function'），function 与 object 都接受。
+  if (typeof logger !== 'function' && (typeof logger !== 'object' || Array.isArray(logger))) {
     throw new StoreError('invalid-input', 'createHostEvents: logger 必须是对象或省略');
   }
   const pick = (level) =>

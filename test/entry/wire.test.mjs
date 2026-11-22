@@ -6,7 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
-import { createRuntime } from '../../src/entry/wire.js'
+import { applyRuntime, createRuntime } from '../../src/entry/wire.js'
 import { PLUGIN_VERSION } from '../../src/entry/version.js'
 import { StoreError } from '../../src/core/errors.js'
 import { systemClock } from '../../src/core/clock.js'
@@ -32,6 +32,9 @@ const WIRE_ORDER = [
   'createTimeTriggers',
   'triggerManager.register',
   'triggerManager.register',
+  'triggerManager.register',
+  'triggerManager.register',
+  'triggerManager.register',
   'createEventTriggers',
   'triggerManager.register',
   'triggerManager.register',
@@ -54,10 +57,20 @@ test('§12-5: 按 §5 顺序装配并注册三组触发器，start 后注册工�
 
   assert.equal(runtime.enabled, true)
   assert.deepEqual(f.log, WIRE_ORDER)
-  assert.equal(f.registeredTriggers.length, 6)
+  assert.equal(f.registeredTriggers.length, 9)
   assert.deepEqual(
     f.registeredTriggers.map((trigger) => trigger.__type),
-    ['time-1', 'time-2', 'event', 'variable', 'shell', 'web'],
+    [
+      'time-1',
+      'time-2',
+      'time-3',
+      'time-4',
+      'time-5',
+      'event',
+      'variable',
+      'shell',
+      'web',
+    ],
   )
 })
 
@@ -71,7 +84,9 @@ test('§12-5: 依赖注入正确（stores/taskStorage/executor/manager/lifecycle
   // 根、时钟、版本、日志
   assert.equal(options.createCalendarStore.root, host.defaultRoot)
   assert.equal(options.createCalendarStore.clock, host.clock)
-  assert.equal(options.createCalendarStore.logger, host.logger)
+  // 宿主 callable logger 会被归一化成安全对象再下传（不能原样传，模块要求对象）。
+  assert.equal(typeof options.createCalendarStore.logger.debug, 'function')
+  assert.notEqual(options.createCalendarStore.logger, host.logger)
   assert.equal(options.createSecurity.root, host.defaultRoot)
   assert.equal(options.createConfigStore.root, host.defaultRoot)
   assert.equal(options.createConfigStore.clock, host.clock)
@@ -102,7 +117,7 @@ test('§12-5: 依赖注入正确（stores/taskStorage/executor/manager/lifecycle
 
   // 触发器子类注入
   assert.equal(options.createEventTriggers.hostEvents.subscribe instanceof Function, true)
-  assert.equal(options.createEventTriggers.logger, host.logger)
+  assert.equal(typeof options.createEventTriggers.logger.warn, 'function')
   assert.equal(options.createProbeTriggers.security, f.fakes.security)
   assert.equal(options.createProbeTriggers.expression, f.fakes.expressionEngine)
   assert.deepEqual(options.createProbeTriggers.resolveTimeSnapshot(123), { timestamp: 123 })
@@ -291,10 +306,10 @@ test('§12-5: lifecycle.start 失败 → 清理全部已创建资源、不注册
     () => createRuntime({ host, rawConfig: {}, modules: f.modules }),
     (error) => error === boom,
   )
-  assert.equal(f.closes[0], 'tools.close')
+  assert.equal(f.closes[0], 'timer.close')
+  assert.equal(f.closes[1], 'tools.close')
   assert.ok(f.closes.includes('lifecycle.close'))
   assert.ok(f.closes.includes('inbox.close'))
-  assert.ok(f.closes.includes('timer.close'))
   assert.ok(f.closes.includes('configStore.close'))
   assert.ok(f.closes.includes('calendar.close'))
   assert.equal(f.log.includes('tools.register'), false)
@@ -312,7 +327,8 @@ test('§12-5: tools.register 失败 → 清理资源并按原错误拒绝', asyn
     () => createRuntime({ host, rawConfig: {}, modules: f.modules }),
     (error) => error === boom,
   )
-  assert.equal(f.closes[0], 'tools.close')
+  assert.equal(f.closes[0], 'timer.close')
+  assert.equal(f.closes[1], 'tools.close')
   assert.ok(f.closes.includes('lifecycle.close'))
   assert.ok(f.closes.includes('security.close'))
 })
@@ -348,9 +364,9 @@ test('§10: 关闭按固定顺序（先停源、drain、停执行、释放、flu
   await runtime.close()
   assert.deepEqual(f.closes, [
     'timer.close',
-    'lifecycle.close',
     'inbox.close',
     'dispatcher.close',
+    'lifecycle.close',
     'triggerManager.close',
     'authorizer.close',
     'tools.close',
@@ -385,6 +401,66 @@ test('§10: 单步关闭抛错只 log，后续步骤继续执行', async () => {
   assert.ok(f.closes.includes('dispatcher.close'))
   assert.equal(f.closes.at(-1), 'security.close')
   assert.ok(errors().length >= 1)
+})
+
+test('§2: 宿主 callable logger 被归一化后下传，日志仍能落到宿主', async () => {
+  const f = makeFakeModules()
+  const h = makeHost()
+  assert.equal(typeof h.host.logger, 'function')
+  const runtime = await createRuntime({ host: h.host, rawConfig: {}, modules: f.modules })
+  const moduleLogger = f.factoryOptions.createCalendarStore.logger
+  moduleLogger.warn('hello from module')
+  moduleLogger.error('boom')
+  assert.ok(h.warnings().some((entry) => String(entry.args[0]).includes('hello from module')))
+  assert.ok(h.errors().some((entry) => String(entry.args[0]).includes('boom')))
+  await runtime.close()
+})
+
+test('§2/§5: applyRuntime 用 ctx.effect 语义注册 disposer，挂载时不关闭运行时', async () => {
+  const f = makeFakeModules()
+  const h = makeHost()
+  /** @type {Function | undefined} */
+  let disposer
+  const ctx = {
+    effect(execute) {
+      disposer = execute()
+      return disposer
+    },
+  }
+
+  const runtime = await applyRuntime(ctx, { host: h.host, rawConfig: {}, modules: f.modules })
+  assert.equal(runtime.enabled, true)
+  assert.equal(typeof disposer, 'function')
+  // 挂载阶段不得关闭（旧实现把 close() 当 body 返回会立刻关闭）。
+  assert.deepEqual(f.closes, [])
+
+  await disposer()
+  assert.ok(f.closes.length > 0)
+  assert.equal(f.closes[0], 'timer.close')
+})
+
+test('§2/§5: applyRuntime 装配失败时仍注册了 disposer，且卸载不抛', async () => {
+  const f = makeFakeModules()
+  const h = makeHost()
+  const boom = new Error('pool open failed')
+  f.fakes.poolStore.open = async () => {
+    throw boom
+  }
+  /** @type {Function | undefined} */
+  let disposer
+  const ctx = {
+    effect(execute) {
+      disposer = execute()
+      return disposer
+    },
+  }
+
+  await assert.rejects(
+    () => applyRuntime(ctx, { host: h.host, rawConfig: {}, modules: f.modules }),
+    (error) => error === boom,
+  )
+  assert.equal(typeof disposer, 'function')
+  await assert.doesNotReject(() => disposer())
 })
 
 test('§12-7: PLUGIN_VERSION 与 package.json.version 一致', async () => {
