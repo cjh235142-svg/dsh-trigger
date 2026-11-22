@@ -53,7 +53,7 @@ test('B16 §14-1: task.create 落盘 → 内存 → 排期，返回 TaskView（v
       actionConfig: null,
       delayConfig: null,
       limitConfig: null,
-      state: undefined,
+      state: null,
     },
   })
 })

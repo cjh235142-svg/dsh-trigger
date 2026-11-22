@@ -187,7 +187,8 @@ export function toTaskView(task) {
     actionConfig: config.actionConfig ?? null,
     delayConfig: config.delayConfig ?? null,
     limitConfig: config.limitConfig ?? null,
-    state: task.state,
+    // 无状态记录时用 null：TaskView 要可无损 JSON 化（工具返回值不能含 undefined）。
+    state: task.state ?? null,
   }
   if (config.name !== undefined) {
     view.name = config.name

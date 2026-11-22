@@ -687,7 +687,7 @@ export function isOpt(value) {
  * @property {number} version U32；启动加载 = 0，配置修改 +1，回绕跳过 0
  * @property {Readonly<object>} compiled B16 的编译结果，B09 不解释
  * @property {boolean} available
- * @property {Readonly<TaskState> | undefined} state 实时只读视图（B05）
+ * @property {Readonly<TaskState> | null} [state] 任务状态视图（无记录为 null；工具输出要求无损 JSON）
  */
 
 /**

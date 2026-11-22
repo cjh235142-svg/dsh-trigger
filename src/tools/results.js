@@ -29,13 +29,39 @@ export function notFound(message) {
 }
 
 /**
- * 成功返回：统一带 `ok: true`（《工具层设计》§4.3）。
+ * 把返回值规整成*无损 JSON*（宿主校验 canonical value 时必须能 JSON 化）：
+ * - 丢弃对象里的 `undefined` 属性（等价 JSON.stringify 语义）；
+ * - 数组里的 `undefined` → `null`；
+ * - 遇到 BigInt/循环引用等不可序列化值 → `internal-error`。
+ *
+ * @param {unknown} value
+ * @returns {unknown}
+ */
+export function toLosslessJson(value) {
+  if (value === undefined) {
+    return null
+  }
+  let text
+  try {
+    text = JSON.stringify(value)
+  } catch (error) {
+    throw new StoreError(ERROR_CODE.INTERNAL, '工具返回值无法序列化为 JSON', { cause: error })
+  }
+  if (text === undefined) {
+    return null
+  }
+  return JSON.parse(text)
+}
+
+/**
+ * 成功返回：统一带 `ok: true`（《工具层设计》§4.3），并保证返回值是无损 JSON。
  *
  * @param {object} [fields]
  * @returns {{ ok: true } & object}
  */
 export function success(fields = {}) {
-  return { ok: true, ...fields }
+  const sanitized = toLosslessJson(fields)
+  return { ok: true, ...(isPlainObject(sanitized) ? sanitized : {}) }
 }
 
 /**
