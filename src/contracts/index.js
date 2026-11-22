@@ -189,6 +189,28 @@ export function isOpt(value) {
  */
 
 /**
+ * 分发结果（B15）。
+ *
+ * `status` 是根任务终态；事件分发（无根任务）恒为 `ok`。
+ *
+ * @typedef {object} DispatchResult
+ * @property {'ok' | 'skipped' | 'delayed' | 'error'} status 根任务终态
+ * @property {{ executed: number, skipped: number, delayed: number, errors: number }} stats
+ * @property {number} rounds 实际执行轮次
+ * @property {boolean} truncated 是否触发轮次上限
+ */
+
+/**
+ * 分发引擎（B15）。
+ *
+ * @typedef {object} Dispatcher
+ * @property {(message: TriggerMessage) => Promise<TriggerResult>} handleTrigger inbox trigger handler 入口
+ * @property {(options: object) => Promise<DispatchResult>} executeTask 分发主循环（测试/内部）
+ * @property {(taskId: string) => void} cancelDelay 取消任务的 delay 槽
+ * @property {() => void} close 关闭入口；之后 handleTrigger 返回 ERROR
+ */
+
+/**
  * 定时器到期回调。
  *
  * `at` 是排期时间，不是实际触发时间；实际触发时间用 Clock.now() 取。
@@ -369,7 +391,7 @@ export function isOpt(value) {
 /**
  * 存储模块错误码（B04/B05/B06）。
  *
- * @typedef {'storage-error' | 'invalid-input' | 'not-found' | 'format-version'} StoreErrorCode
+ * @typedef {'storage-error' | 'invalid-input' | 'invalid-config' | 'not-found' | 'format-version'} StoreErrorCode
  */
 
 /**
@@ -519,8 +541,8 @@ export function isOpt(value) {
  * @property {string[]} triggerEvents 作用域完整事件名数组（可为空）
  * @property {string | null} [filterConfig] 表达式源码，B16 编译
  * @property {string | null} [actionConfig] 表达式源码，B16 编译
- * @property {object | null} [delayConfig] B15 解释
- * @property {object | null} [limitConfig] B15 解释
+ * @property {object | null} [delayConfig] B15 解释；形状见《分发引擎设计.md》§3.1
+ * @property {object | null} [limitConfig] B15 解释；形状见《分发引擎设计.md》§3.2
  */
 
 /**

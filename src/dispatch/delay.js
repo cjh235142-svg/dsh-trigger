@@ -1,0 +1,75 @@
+/**
+ * B15 delay 槽：排期延时唤醒、构造唤醒消息、取消。
+ *
+ * delay 槽归 B15 独占；触发器子类不碰 `(taskId, 'delay')`。
+ */
+
+import { OPT, SLOT } from '../contracts/index.js'
+
+/**
+ * @param {unknown} error
+ * @returns {string}
+ */
+function errorMessage(error) {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * 排一次延时唤醒；`timer.insert` 的错误交给调用方（runTask 记 error）。
+ *
+ * 唤醒消息是一次新的分发：快照用唤醒时刻，`isSingleTask` 从原触发透传，
+ * 任务在延时期间被改/删时由入口的版本校验丢弃。
+ *
+ * @param {{
+ *   timer: import('../contracts/index.js').Timer,
+ *   clock: import('../contracts/index.js').Clock,
+ *   sendTrigger: (message: import('../contracts/index.js').TriggerMessage) => void,
+ *   logger: import('../contracts/index.js').Logger,
+ * }} deps
+ * @param {import('../contracts/index.js').Task} task
+ * @param {{ delayMs: number, isSingleTask: boolean }} options
+ * @returns {void}
+ */
+export function scheduleDelayWake(deps, task, { delayMs, isSingleTask }) {
+  const { timer, clock, sendTrigger, logger } = deps
+  const at = clock.now() + delayMs
+
+  timer.insert(task.taskId, SLOT.DELAY, at, () => {
+    try {
+      sendTrigger({
+        opt: OPT.TRIGGER,
+        taskId: task.taskId,
+        sessionId: task.sessionId,
+        taskVersion: task.version,
+        triggerUtcTime: clock.now(),
+        isSingleTask,
+        isDelayWake: true,
+      })
+    } catch (error) {
+      logger.error(
+        `dispatch: 延时唤醒消息投递失败（taskId=${task.taskId}，${errorMessage(error)}）`,
+      )
+    }
+  })
+}
+
+/**
+ * 取消 delay 槽：只有存在才 delete；timer 抛错只 log。
+ *
+ * @param {{
+ *   timer: import('../contracts/index.js').Timer,
+ *   logger: import('../contracts/index.js').Logger,
+ * }} deps
+ * @param {string} taskId
+ * @returns {void}
+ */
+export function cancelDelay(deps, taskId) {
+  const { timer, logger } = deps
+  try {
+    if (timer.hasTask(taskId, SLOT.DELAY)) {
+      timer.delete(taskId, SLOT.DELAY)
+    }
+  } catch (error) {
+    logger.error(`dispatch: 取消 delay 槽失败（taskId=${taskId}，${errorMessage(error)}）`)
+  }
+}
