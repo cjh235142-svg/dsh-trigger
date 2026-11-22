@@ -217,7 +217,7 @@ export function isOpt(value) {
  * @property {string | null} actionConfig
  * @property {object | null} delayConfig
  * @property {object | null} limitConfig
- * @property {TaskState | undefined} state
+ * @property {TaskState | null} state 无状态记录为 null（工具输出要求无损 JSON）
  */
 
 /**

@@ -46,7 +46,7 @@ test('B18 §10-11: register 幂等（重复调用不重复注册）', () => {
   assert.equal(h.authorizer.rules.size, 9)
 })
 
-test('B18 §10-11: 7 个任务类工具使用 currentSessionTask（当前 allow，跨会话/global ask）', () => {
+test('B18 §10-11: 6 个任务类工具使用 currentSessionTask（当前 allow，跨会话/global ask）', () => {
   const h = makeHarness()
   h.tools.register()
 
@@ -57,7 +57,6 @@ test('B18 §10-11: 7 个任务类工具使用 currentSessionTask（当前 allow�
     'trigger_delete',
     'trigger_get',
     'trigger_record_list',
-    'trigger_var',
   ]
   for (const name of taskTools) {
     const rule = h.authorizer.rules.get(name)
@@ -77,6 +76,42 @@ test('B18 §10-11: 7 个任务类工具使用 currentSessionTask（当前 allow�
       'ask',
       name,
     )
+  }
+})
+
+test('B18 §10-11: trigger_var 自定义规则（list/跨作用域 get ask；裸名读与写 allow）', () => {
+  const h = makeHarness()
+  h.tools.register()
+  const rule = h.authorizer.rules.get('trigger_var')
+
+  assert.equal(rule.evaluate({ args: { op: 'list' }, callerSessionId: 'sess-1' }), 'ask')
+  assert.equal(
+    rule.evaluate({ args: { op: 'get', name: 'global/x' }, callerSessionId: 'sess-1' }),
+    'ask',
+  )
+  assert.equal(
+    rule.evaluate({ args: { op: 'get', name: 'sess-2/x' }, callerSessionId: 'sess-1' }),
+    'ask',
+  )
+  assert.equal(
+    rule.evaluate({ args: { op: 'get', name: 'sess-1/x' }, callerSessionId: 'sess-1' }),
+    'allow',
+  )
+  assert.equal(
+    rule.evaluate({ args: { op: 'get', name: 'bare' }, callerSessionId: 'sess-1' }),
+    'allow',
+  )
+  assert.equal(
+    rule.evaluate({ args: { op: 'set', name: 'global/x' }, callerSessionId: 'sess-1' }),
+    'allow',
+    '写目标由 B09 权限矩阵兜底',
+  )
+
+  for (const args of [{ op: 'list' }, { op: 'get', name: 'global/x' }]) {
+    const reason = rule.reason(args)
+    const display = rule.displayReason(args)
+    assert.ok(reason.length > 0)
+    assert.ok(display.en.length > 0 && display.zh.length > 0)
   }
 })
 

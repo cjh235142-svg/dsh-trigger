@@ -55,8 +55,14 @@ const RUN_RESULTS = new Set(['executed', 'skipped', 'delayed', 'error'])
 /** preview 抽取数量上限。 */
 const PREVIEW_MAX = 100
 
+/** `after` 延迟上限（B11 排期时的 clamp 上界：365 天）。 */
+const AFTER_MAX_MS = 365 * 24 * 60 * 60 * 1000
+
+/** `after` 延迟下限（B11 排期时的 clamp 下界：1 秒）。 */
+const AFTER_MIN_MS = 1000
+
 /**
- * 必填正整数（delay 参数；B16 负责 clamp 到 [1s, 24h]）。
+ * 必填正整数（delay 参数；B11 排期时 clamp 到 [1s, 365d]）。
  *
  * @param {object} args
  * @param {string} name
@@ -127,6 +133,61 @@ function poolRule() {
       return {
         en: `dsh-trigger needs approval to perform pool op "${op}" (prompt/event pool)`,
         zh: `dsh-trigger 需要授权对提示词池/事件池执行 ${op} 操作`,
+      }
+    },
+  }
+}
+
+/**
+ * trigger_var 的授权规则：读/写按"目标变量名的显式作用域前缀"判定（《授权设计》§3/§5）。
+ *
+ * - `op=list`：列表会合并 global 与当前会话的读视图 → ask；
+ * - `op=get`：`global/x` 或 `<otherSid>/x` → ask；裸名/本会话前缀 → allow；
+ * - `op=set`：写目标由 B09 权限矩阵兜底（会话任务只能写本会话，越权会 invalid-input）→ allow。
+ *
+ * @returns {import('../contracts/index.js').ToolAuthRule}
+ */
+function varRule() {
+  const targetOf = (args) => {
+    const name = args?.name
+    return typeof name === 'string' && name !== '' ? name : '<未知变量>'
+  }
+  return {
+    evaluate({ args, callerSessionId }) {
+      const op = args?.op
+      if (op === 'list') {
+        return 'ask'
+      }
+      if (op === 'get') {
+        const name = args?.name
+        if (typeof name !== 'string' || !name.includes('/')) {
+          return 'allow'
+        }
+        if (name.startsWith('global/')) {
+          return 'ask'
+        }
+        const sid = name.slice(0, name.indexOf('/'))
+        return sid === callerSessionId ? 'allow' : 'ask'
+      }
+      return 'allow'
+    },
+    reason(args) {
+      if (args?.op === 'list') {
+        return 'dsh-trigger 需要用户授权：列出变量（包含全局作用域变量）'
+      }
+      return `dsh-trigger 需要用户授权：读取变量 ${targetOf(args)}（跨作用域）`
+    },
+    displayReason(args) {
+      if (args?.op === 'list') {
+        return {
+          en: 'dsh-trigger needs approval to list variables (includes global scope)',
+          zh: 'dsh-trigger 需要授权列出变量（包含全局作用域变量）',
+        }
+      }
+      const target = targetOf(args)
+      return {
+        en: `dsh-trigger needs approval to read variable "${target}" from another scope`,
+        zh: `dsh-trigger 需要授权读取其他作用域的变量 ${target}`,
       }
     },
   }
@@ -258,12 +319,12 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_delay',
         description:
-          '创建一个"延迟唤醒"任务（会话级单例）：delayMs 后给当前会话发送提示词。没有 scope 参数；全局任务没有会话可唤醒。第二次创建会被 B16 拒绝。',
+          '创建一个"延迟唤醒"任务（会话级单例）：delayMs 后给当前会话发送提示词（排期按 [1 秒, 365 天] clamp）。没有 scope 参数；全局任务没有会话可唤醒。第二次创建会被 B16 拒绝。',
         parameters: {
           delayMs: {
             type: 'integer',
             required: true,
-            description: '延迟毫秒数（B16 clamp 到 1 秒–24 小时）',
+            description: '延迟毫秒数；排期时按 [1 秒, 365 天] clamp（B11）',
           },
           prompt: { type: 'string', description: '唤醒提示词；缺省使用内置文案' },
           name: { type: 'string', description: '任务显示名' },
@@ -275,7 +336,8 @@ export function createDefinitions(options) {
           const delayMs = requirePositiveInteger(args, 'delayMs', 'delayMs 必须是正整数毫秒')
           const spec = createDelaySpec(args)
           const result = await postCommand(inbox, { kind: 'task.create', sessionId, spec })
-          const fireAtHint = epochToLocal(clock.now() + delayMs, undefined)
+          const clamped = Math.min(AFTER_MAX_MS, Math.max(AFTER_MIN_MS, delayMs))
+          const fireAtHint = epochToLocal(clock.now() + clamped, undefined)
           return { ok: true, task: result?.task, fireAtHint }
         },
       }),
@@ -523,7 +585,7 @@ export function createDefinitions(options) {
           return success({ name: result?.name, value: result?.value })
         },
       }),
-      rule: taskRule(),
+      rule: varRule(),
     },
     {
       definition: defineTool({

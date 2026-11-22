@@ -91,3 +91,13 @@ test('B18 §10-3: 命令失败时原样 reject（fireAtHint 不产生）', async
     (error) => error === failure,
   )
 })
+
+test('B18 §10-3: fireAtHint 按 B11 的 365 天上限 clamp', async () => {
+  const h = makeHarness()
+  const result = await h.get('trigger_delay').execute(
+    { delayMs: 400 * 24 * 60 * 60 * 1000, prompt: '上限测试' },
+    { agent: { session: { id: 'sess-1' } }, signal: AbortSignal.timeout(5000) },
+  )
+  const maxMs = 365 * 24 * 60 * 60 * 1000
+  assert.equal(result.fireAtHint, epochToLocal(h.clock.now() + maxMs, undefined))
+})
