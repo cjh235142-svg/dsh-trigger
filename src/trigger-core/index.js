@@ -453,6 +453,17 @@ export function createTriggerManager(options = {}) {
       return;
     }
     closed = true;
+    // 先让子类释放资源（如 B12 的宿主事件订阅），再清注册表。
+    for (const trigger of new Set(registry.values())) {
+      if (typeof trigger.close !== 'function') {
+        continue;
+      }
+      try {
+        trigger.close(ctx);
+      } catch (error) {
+        logSafely(logger, 'warn', 'trigger-core: 触发器 close 失败', error);
+      }
+    }
     registry.clear();
     listened.clear();
   }

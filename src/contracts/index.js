@@ -265,6 +265,7 @@ export function isOpt(value) {
  * @property {(ctx: TriggerContext, task: Task) => void} listen 同步
  * @property {(ctx: TriggerContext, task: Task) => void} remove
  * @property {(ctx: TriggerContext, task: Task) => number | null} nextAt 测试/诊断
+ * @property {(ctx: TriggerContext) => void} [close] 可选：管理器关闭时释放订阅等资源
  */
 
 /**

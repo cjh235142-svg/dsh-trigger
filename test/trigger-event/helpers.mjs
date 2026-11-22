@@ -212,6 +212,7 @@ export function makeTask(options = {}) {
     triggerConfig = { kind: triggerType },
     version = 1,
     available = true,
+    triggerEvents = [],
   } = options;
 
   const config = Object.freeze({
@@ -219,7 +220,7 @@ export function makeTask(options = {}) {
     available,
     triggerType,
     triggerConfig,
-    triggerEvents: [],
+    triggerEvents, 
     filterConfig: null,
     actionConfig: null,
     delayConfig: null,

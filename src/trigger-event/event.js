@@ -119,9 +119,11 @@ function taskLabel(task) {
 /**
  * 创建 `event` 触发器。
  *
+ * @param {{ hub?: { addTask: Function, removeTask: Function, close: Function } }} [options]
  * @returns {import('../contracts/index.js').Trigger}
  */
-export function createEventTrigger() {
+export function createEventTrigger(options = {}) {
+  const hub = options?.hub ?? null;
   function getSupportTriggerType() {
     return ['event'];
   }
@@ -136,7 +138,7 @@ export function createEventTrigger() {
 
   function listen(ctx, task) {
     const logger = asLogger(isPlainObject(ctx) ? ctx.logger : undefined);
-    // 没有 timer 槽：只确认任务当前可用，不排期、不查询任务表、不发信号。
+    // 没有 timer 槽：只确认任务当前可用 + 登记系统事件订阅引用。
     if (!isPlainObject(task) || task.available !== true) {
       logSafely(
         logger,
@@ -145,10 +147,28 @@ export function createEventTrigger() {
       );
       return;
     }
+    try {
+      hub?.addTask(ctx, task);
+    } catch (error) {
+      logSafely(logger, 'error', 'trigger-event: 登记系统事件订阅失败', error);
+    }
   }
 
-  function remove() {
-    // 空操作：事件索引随 B09 任务删除自动消失，没有 timer 槽可清。
+  function remove(ctx, task) {
+    // 事件索引由 B09 随任务删除自动消失；这里只释放系统事件引用计数。
+    try {
+      hub?.removeTask(task);
+    } catch (error) {
+      logSafely(asLogger(isPlainObject(ctx) ? ctx.logger : undefined), 'warn', 'trigger-event: 释放系统事件订阅失败', error);
+    }
+  }
+
+  function close(ctx) {
+    try {
+      hub?.close();
+    } catch (error) {
+      logSafely(asLogger(isPlainObject(ctx) ? ctx.logger : undefined), 'warn', 'trigger-event: 关闭系统事件订阅失败', error);
+    }
   }
 
   function nextAt() {
@@ -162,5 +182,6 @@ export function createEventTrigger() {
     listen,
     remove,
     nextAt,
+    close,
   });
 }

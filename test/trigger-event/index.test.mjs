@@ -5,14 +5,14 @@ import { createTriggerManager } from '../../src/trigger-core/index.js';
 import {
   createEventTrigger,
   createEventTriggers,
-  createSystemEventBridge,
+  createHostEventHub,
   createVariableTrigger,
   validateEventConfig,
   validateVariableConfig,
   variableTriggerEventName,
 } from '../../src/trigger-event/index.js';
 import { createEventTrigger as fromEventModule } from '../../src/trigger-event/event.js';
-import { createSystemEventBridge as fromBridgeModule } from '../../src/trigger-event/system-bridge.js';
+import { createHostEventHub as fromSystemEventsModule } from '../../src/trigger-event/system-events.js';
 import { createVariableTrigger as fromVariableModule } from '../../src/trigger-event/variable.js';
 import {
   makeClock,
@@ -72,7 +72,7 @@ test('B12 index: createEventTriggers 返回冻结的 [event, variable] 两个实
 test('B12 index: 再导出触发工厂与纯函数，且与各自模块一致', () => {
   assert.equal(createEventTrigger, fromEventModule);
   assert.equal(createVariableTrigger, fromVariableModule);
-  assert.equal(createSystemEventBridge, fromBridgeModule);
+  assert.equal(createHostEventHub, fromSystemEventsModule);
   assert.equal(typeof variableTriggerEventName, 'function');
   assert.equal(typeof validateEventConfig, 'function');
   assert.equal(typeof validateVariableConfig, 'function');
