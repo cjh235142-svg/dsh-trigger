@@ -9,6 +9,7 @@ import z from '@deepseek-ai/schemastery';
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { defineTool } from '@deepseek-ai/dsh-tools';
+import { RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 
 import { applyRuntime } from './wire.js';
 
@@ -36,8 +37,18 @@ export const Config = z.object({
  * @returns {Promise<void>}
  */
 export async function apply(ctx, rawConfig) {
+  // 独服务读取：不加入 inject，避免 headless 环境因缺少 typert 而久挂/不挂（P2 §6.5）。
+  const typert = typeof ctx.get === 'function' ? ctx.get('typert') : undefined;
   const host = {
     logger: ctx.logger,
+    ctx,
+    typert: typert
+      ? {
+          TypertRemoteService,
+          RemoteError,
+          register: (manifest) => typert.register(manifest),
+        }
+      : null,
     defaultRoot: dshHomePath('storages', 'dsh-trigger'),
     sessions: ctx.sessions,
     agents: ctx.agents,

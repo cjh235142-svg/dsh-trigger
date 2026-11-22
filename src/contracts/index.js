@@ -233,7 +233,7 @@ export function isOpt(value) {
  * @property {(command: LifecycleCommand) => Promise<object>} handleCommand 处理 `opt:'command'` 的载荷
  * @property {(sessionId: string | null, taskId: string) => Promise<void>} deleteTask 供 B15 一次性收尾回调（走完整删除管线）
  * @property {(options?: TaskQueryOptions) => TaskViewWithNextAt[]} listTasks 只读任务列表（不 openScope）
- * @property {(options: { sessionId?: string | null, taskId: string }) => TaskViewWithNextAt | null} taskDetail 单任务详情（不跨作用域回退）
+ * @property {(options: { sessionId?: string | null, taskId: string }) => TaskDetailView | null} taskDetail 单任务详情（不跨作用域回退；含 triggerConfig）
  * @property {(taskId: string) => number | null} nextAt 任务的下次排期（真实 trigger 槽）
  * @property {(options: OccurrencesQuery) => Occurrence[]} occurrences 日历排点（只读、有硬上限）
  * @property {(listener: (change: ChangeEvent) => void) => (() => void)} onChanged 订阅变更事件；返回退订函数
@@ -252,9 +252,22 @@ export function isOpt(value) {
 /**
  * 带下次排期的任务只读视图（B16 查询）；不可排期/事件型任务 nextAt 为 null。
  *
+ * `nextApproximate` 只由 trigger 类型决定（random/探针/带随机或抖动的 periodic 为 true），
+ * 与 nextAt 是否为 null 无关：看板对"约"的标注不因当前无排期而消失。
+ *
  * @typedef {object} TaskViewWithNextAt
  * @property {number | null} nextAt 下次排期（epoch ms）；无排期/不可用/事件型 → null
+ * @property {boolean} nextApproximate true = nextAt 不可精确预测（日历/看板标注"约"）
  * （其余字段同 TaskView）
+ */
+
+/**
+ * 任务详情视图（B16 `taskDetail`，P2 B20 编辑器用）。
+ *
+ * `triggerConfig` 是 canonical 配置的只读浅拷贝（无配置的旧数据为 `{}`）；
+ * 列表 `listTasks` 不返回该字段，避免列表变重。
+ *
+ * @typedef {TaskViewWithNextAt & { triggerConfig: object }} TaskDetailView
  */
 
 /**
@@ -968,10 +981,62 @@ export function isOpt(value) {
 /**
  * 授权决策器（B17）。B19 用 `(handler) => ctx.on('tools/pre-execute', handler)` 注入。
  *
+ * 工具规则与动作规则互不影响：工具 `handle` 只走 `#rules`，动作 `evaluateAction`
+ * 只走 `#actionRules`（P2 B20 的 Remote 写方法使用后者）。
+ *
  * @typedef {object} Authorizer
  * @property {(toolName: string, rule: ToolAuthRule) => (() => void)} registerRule
  *   返回幂等注销函数；重复注册同名 → 覆盖并 warn
+ * @property {(action: string, rule: ActionAuthRule) => (() => void)} registerActionRule
+ *   P2 新增：动作级规则；返回幂等注销函数；重复注册同名 → 覆盖并 warn
  * @property {(exec: object, next: () => Promise<ToolAuthDecision>) => Promise<ToolAuthDecision>} handle
  *   测试/直调入口；监听器内部也走它
+ * @property {(request: ActionAuthRequest) => ActionAuthDecision} evaluateAction
+ *   计算一次动作授权；参数非法/未注册/规则抛错/关闭 → deny（fail closed）
  * @property {() => void} close 注销监听器并清空规则；幂等
+ */
+
+/**
+ * 动作作用域（B20 Remote 的 scope 翻译结果）。
+ *
+ * @typedef {object} ActionScope
+ * @property {'session' | 'global'} kind
+ * @property {string | null} sessionId session 时非空；global 时 null
+ */
+
+/**
+ * 动作授权规则（B17，P2 B20 注册）。
+ *
+ * `evaluate` 返回 allow/ask/deny；抛错或返回未知值由 B17 兜底为 deny（fail closed）。
+ * `reason` 只接收同一份上下文，文案只带 scope 标识，不包含任务名/变量值。
+ *
+ * @typedef {object} ActionAuthRule
+ * @property {(context: ActionAuthContext) => 'allow' | 'ask' | 'deny'} evaluate
+ * @property {(context: ActionAuthContext) => string} [reason] ask/deny 原因（透传给客户端）
+ */
+
+/**
+ * 动作规则求值上下文。
+ *
+ * @typedef {object} ActionAuthContext
+ * @property {string} action 动作名（如 `task.update`）
+ * @property {ActionScope} scope 目标作用域
+ * @property {string | null} callerSessionId 调用方会话（仅用于确认语义，不参与安全判断）
+ */
+
+/**
+ * `evaluateAction` 入参。
+ *
+ * @typedef {object} ActionAuthRequest
+ * @property {string} action
+ * @property {ActionScope} scope
+ * @property {string | null} [callerSessionId]
+ */
+
+/**
+ * 动作授权决策（B17 产出）。
+ *
+ * @typedef {{ kind: 'allow' }
+ *   | { kind: 'ask', reason: string }
+ *   | { kind: 'deny', reason: string }} ActionAuthDecision
  */

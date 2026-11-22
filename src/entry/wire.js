@@ -27,8 +27,10 @@ import { createSecurity } from '../security/index.js';
 import { createStateStore } from '../state-store/index.js';
 import { createTaskStorage } from '../task-model/index.js';
 import { createTimer } from '../timer/index.js';
+import { applyPatch, assertPatch, specFromTask } from '../tools/task-spec.js';
 import { createTools } from '../tools/index.js';
 import { createTriggerManager } from '../trigger-core/index.js';
+import { createUiApi } from '../ui-api/index.js';
 import { createEventTriggers } from '../trigger-event/index.js';
 import { createProbeTriggers } from '../trigger-probe/index.js';
 import { createTimeTriggers } from '../trigger-time/index.js';
@@ -63,6 +65,7 @@ const DEFAULT_MODULES = Object.freeze({
   createLifecycle,
   createDispatcher,
   createAuthorizer,
+  createUiApi,
   createTools,
 });
 
@@ -155,6 +158,40 @@ function resolveLogger(logger) {
 }
 
 /**
+ * 解析宿主 typert 端口（P2 §6.5）。
+ *
+ * 只有 `TypertRemoteService`/`RemoteError`/`register` 三者都是函数才装配 B20；
+ * 缺失/形状不完整 → log error 并跳过，不让整个插件装配失败（审计 P1）。
+ *
+ * @param {{ typert?: unknown }} host
+ * @param {import('../contracts/index.js').Logger} logger
+ * @returns {{ TypertRemoteService: Function, RemoteError: Function, register: Function } | null}
+ */
+function resolveTypert(host, logger) {
+  const typert = host.typert;
+  if (typert === undefined || typert === null) {
+    logger.info('dsh-trigger: 宿主未提供 typert 服务，跳过 B20 Remote（ui-api）装配');
+    return null;
+  }
+  if (
+    typeof typert !== 'object'
+    || typeof typert.TypertRemoteService !== 'function'
+    || typeof typert.RemoteError !== 'function'
+    || typeof typert.register !== 'function'
+  ) {
+    logger.error(
+      'dsh-trigger: host.typert 形状不完整（需要 TypertRemoteService/RemoteError/register），跳过 B20 Remote（ui-api）装配',
+    );
+    return null;
+  }
+  return {
+    TypertRemoteService: typert.TypertRemoteService,
+    RemoteError: typert.RemoteError,
+    register: typert.register,
+  };
+}
+
+/**
  * 把运行时挂到 Cordis 插件的 effect 生命周期上（《入口装配设计》§2/§5）。
  *
  * Cordis 的 `ctx.effect(execute)` 会**立即调用** execute，并把它的返回值当 disposer；
@@ -195,6 +232,12 @@ export async function applyRuntime(ctx, options = {}) {
  * @param {{
  *   host: {
  *     logger?: import('../contracts/index.js').Logger,
+ *     ctx?: object,
+ *     typert?: {
+ *       TypertRemoteService: Function,
+ *       RemoteError: Function,
+ *       register: (manifest: object) => (() => unknown) | undefined,
+ *     } | null,
  *     defaultRoot: string,
  *     sessions: { list: () => unknown[], flush?: (session: unknown) => unknown },
  *     agents: { get: (sessionId: string) => unknown },
@@ -212,6 +255,7 @@ export async function applyRuntime(ctx, options = {}) {
  *   enabled: boolean,
  *   config: object,
  *   close: () => Promise<void>,
+ *   uiApi: object | null,
  *   [key: string]: unknown,
  * }>}
  */
@@ -482,6 +526,13 @@ export async function createRuntime(options = {}) {
       modules.createAuthorizer({ onPreExecute, logger: moduleLogger }),
     );
 
+    // B20 Remote（ui-api）：宿主提供完整 typert 端口时才装配；headless/形状不完整 →
+    // 跳过并 log error，其余功能（工具/触发）不受影响（P2 §6.5）。
+    // 必须在 `lifecycle.start()` 之后创建/注册 manifest：启动恢复完成前 store 仍在恢复，
+    // 提前暴露的视图会读到半恢复状态（审计 P1）。
+    /** @type {any} */
+    let uiApi = null;
+
     // B18 工具：先创建，start 成功后再注册。
     const tools = track(
       'tools',
@@ -500,8 +551,39 @@ export async function createRuntime(options = {}) {
       }),
     );
 
-    // 启动恢复 + 工具注册（注册失败视为装配失败）。
+    // 启动恢复（注册失败视为装配失败）。
     await lifecycle.start();
+
+    const typert = resolveTypert(host, logger);
+    if (typert !== null) {
+      uiApi = track(
+        'uiApi',
+        modules.createUiApi({
+          ctx: host.ctx,
+          TypertRemoteService: typert.TypertRemoteService,
+          createRemoteError: (code, message, details) => new typert.RemoteError(code, message, details),
+          registerManifest: typert.register,
+          deps: {
+            lifecycle,
+            taskStorage,
+            runStore,
+            poolStore,
+            security,
+            inbox,
+            authorizer,
+            changes,
+            taskSpec: { specFromTask, assertPatch, applyPatch },
+            config,
+            pluginVersion: PLUGIN_VERSION,
+            clock,
+            timeZone: config.timeZone,
+            logger: moduleLogger,
+          },
+        }),
+      );
+      logger.info('dsh-trigger: B20 Remote（ui-api）已装配');
+    }
+
     tools.register();
     logger.info('dsh-trigger: 装配完成');
 
@@ -538,6 +620,7 @@ export async function createRuntime(options = {}) {
         // 4. 释放触发器/授权/工具。
         await step('triggerManager.close', () => triggerManager.close?.());
         await step('authorizer.close', () => authorizer.close?.());
+        await step('uiApi.close', () => uiApi?.close?.());
         await step('tools.close', () => tools.close?.());
         // 5. flush/close stores，最后日历与安全。
         await step('poolStore.flush', () => poolStore.flush?.());
@@ -579,6 +662,7 @@ export async function createRuntime(options = {}) {
       lifecycle,
       dispatcher,
       authorizer,
+      uiApi,
       delivery,
       tools,
     });

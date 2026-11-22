@@ -1,6 +1,6 @@
 # P2：B20 Host Remote（ui-api）详细设计
 
-> 状态：详细设计（待实现）｜前置：P1 已完成（`c025e1b`）｜上游框架：`../frontend/前端设计.md`
+> 状态：**已实现（TDD + 独立审计修复后，1438/1438 全绿）**｜前置：P1 已完成（`c025e1b`）｜上游框架：`../frontend/前端设计.md`
 >
 > P2 只做 **Host 侧 B20 Remote**（Typert 服务 + 鉴权代理 + 读视图 + 写命令）与 B17 动作级规则；不做客户端（P3 起）、不拆版本、不加存储格式。
 
@@ -12,7 +12,7 @@
 
 1. 新增 `src/ui-api/`：手写 Typert manifest + `TriggerService extends TypertRemoteService`，暴露浏览器可调用的 `trigger` 命名空间（读/写/轮询）。
 2. B17 增**动作级规则**（与工具规则并列）：`registerActionRule` / `evaluateAction`；B20 用它在写操作前决策 `allow/ask/deny`。
-3. 读方法直接组装 B09/B05/B06/B07/B03/B16 快照；写方法一律经 `LifecycleCommand`（inbox 串行）或 B07/B03 自己的串行写。
+3. 读方法直接组装 B09/B05/B06/B07/B03/B16 快照；**任务/变量写命令一律经 B08 inbox 命令通道**（与 B18 的 `postCommand` 相同，`inbox.post({opt:'command',command,cb})` 并等 cb），池/安全写走 B07/B03 自己的串行。
 4. owner 的 `ask` 由 UI 确认 + `confirmed:true` 重试承担；**不是安全边界**（owner 可信），非 owner 由宿主 Gateway 直接拒绝。
 5. 变更通知用**轮询**（宿主转发事件白名单是硬编码的，插件无法注册自定义 forwarded event；见 §2.6）：B20 暴露 `changes({since})`，客户端按 revision 轮询。
 6. 合约测试锁 manifest ↔ service 方法 ↔ 共享 invocation 表；`npm test`/check/bench/stress 全绿。
@@ -77,8 +77,8 @@
 
 ### 1.4 owner / 非 owner
 
-- Remote 方法通过 `this.ctx.invocation` 能拿到 Peer principal；但**非 owner 在进入方法前就被 Gateway 拒绝**：`callResources` 读不到我们的资源声明 → `resources === undefined` → 直接 `remote-access/denied`。
-- 因此 B20 **不需要、也无法**在方法里做 principal 判定；文档写明"非 owner 一律拒绝（宿主 Gateway）"，客户端对 `remote-access/denied` 显示无权限。
+- Remote 方法通过 `this.ctx.invocation` 能拿到 Peer principal；但**非 owner 在进入方法前就被 Gateway 拒绝**：手写服务没有资源 reader，Gateway 的 `callResources` 返回内置 `GLOBAL` 资源，再由 `ctx.remoteAccess.decide({principal, action, resources:[GLOBAL]})` 决策；本插件未注册任何 non-owner policy → 默认 `NO_ALLOW` → `remote-access/denied`（details.action=`trigger/<method>`）。
+- 因此 B20 **不需要、也无法**在方法里做 principal 判定；文档写明"非 owner 一律拒绝（宿主 Gateway 默认策略）"，客户端对 `remote-access/denied` 显示无权限。
 - 未来若要支持非 owner 只读当前会话，需要给方法加 `@Remote({ resources })` 资源元数据 + `remoteAccess.registerPolicy`，不在 P2。
 
 ### 1.5 `this.ctx.invocation` 没有 sessionId
@@ -179,6 +179,9 @@ evaluateAction({ action, scope, callerSessionId }) // => { kind:'allow' } | { ki
 
 所有方法第一参都是 `request`（plain object，可省略则 `{}`）；返回值必须无损 JSON；错误见 §8。
 
+- **读方法也走 `evaluateAction`**（`task.read/record.read/variable.read/pool.read/security.read/runtime.read`，当前矩阵全 allow）：统一 fail-closed 与未来策略扩展；对当前行为无影响。
+- 写方法必须先 `evaluateAction`，任务/变量命令再经 `postCommand(inbox, command)` 等待 cb；池/安全写直接调 B07/B03。
+
 ### 4.1 读
 
 | 方法 | 参数 | 返回 | 说明 |
@@ -187,7 +190,7 @@ evaluateAction({ action, scope, callerSessionId }) // => { kind:'allow' } | { ki
 | `catalog` | `{ sessionId?, includeGlobal? }` | `{ items: TaskViewWithNextAt[] }` | 会话 + 全局（默认含全局） |
 | `catalogSessions` | `{}` | `{ items: [{ sessionId, total, active, nextAt }], global: {total,active,nextAt} }` | 全局看板/会话选择 |
 | `task` | `{ scope?, sessionId?, taskId }` | `TaskDetailView` | 详情/编辑器 |
-| `occurrences` | `{ scope?, sessionId?, from, to, taskIds? }` | `{ items: Occurrence[] }` | 日历 |
+| `occurrences` | `{ scope?, sessionId?, from, to, taskIds?, includeGlobal? }` | `{ items: Occurrence[] }` | 日历；session scope 默认只看本会话，`includeGlobal:true` 合并全局 |
 | `history` | `{ scope?, sessionId?, taskId?, result?, from?, to?, limit?, offset? }` | `{ records: RunRecord[], hasMore }` | B06 `read` |
 | `variables` | `{ scope?, sessionId?, prefix? }` | `{ items: [{ name, value, scope }], sessionId }` | session 时合并 global（session 优先） |
 | `pools` | `{}` | `{ prompts: PoolSummary[], events: PoolSummary[], revisions: {prompts, events} }` | 池列表 |
@@ -199,9 +202,10 @@ evaluateAction({ action, scope, callerSessionId }) // => { kind:'allow' } | { ki
 
 - `scope` 省略 = `'session'`；`scope:'session'` 必须给非空 `sessionId`；`scope:'global'` 忽略 `sessionId`。
 - `dashboard`/`catalogSessions` 的全局视图 = 全局作用域 + **所有已加载会话**（`taskStorage.listSessions()`）；单会话查询不遍历其他会话。
+- `dashboard.limit` 默认 20，clamp **1..200**（非法 → invalid-input；客户端传更大值静默截断到 200）。
 - `history` 的 `sessionId` 用目标 scope；全局任务记录在 `null` scope。
 - `variables` 的 `name` 返回**裸名**，`value` 为标量；`prefix` 过滤裸名（不匹配 fullName）。
-- `poolPreview` 的 `count` 默认 1，clamp 1..20。
+- `poolPreview` 的 `count` 默认 1，clamp 1..20；池不存在 → `trigger/not-found`（与 poolView 一致，不静默返回空）。
 - `runtimeInfo` 只读 config，不暴露文件路径以外信息；不新增 timer/inbox 内部字段（需要时后续加）。
 
 ### 4.2 写
@@ -213,7 +217,7 @@ evaluateAction({ action, scope, callerSessionId }) // => { kind:'allow' } | { ki
 | `deleteTask` | `{ scope?, sessionId?, taskId, confirmed? }` | `{ taskId, deleted: true }` | `task.delete`；必确认 |
 | `setTaskAvailable` | `{ scope?, sessionId?, taskId, available, confirmed? }` | `{ task: TaskDetailView }` | `task.toggle`；等价 update `{available}` |
 | `runTaskNow` | `{ scope?, sessionId?, taskId, confirmed? }` | `{ queued: true, taskId }` | `task.run`；投 trigger 消息（§5.3）；不绕过 filter/delay/limit |
-| `setVariable` | `{ scope?, sessionId?, name, value, confirmed? }` | `{ name, value }` | `variable.write`；`value:null` = 删除 |
+| `setVariable` | `{ scope?, sessionId?, name, value, confirmed? }` | `{ name, value }` | `variable.write`；`value:null` = 删除；**返回裸名**（不含 `session/`、`global/` 前缀，与 `variables` 一致） |
 | `createPool` / `deletePool` | `{ kind, name, confirmed? }` | `{ kind, name, deleted? }` | `pool.write` |
 | `poolEntrySet` | `{ kind, name, id?, value, weight?, confirmed? }` | `{ entry: PoolEntry }` | `pool.write`；无 id 新建 |
 | `poolEntryDelete` | `{ kind, name, id, confirmed? }` | `{ deleted: true, id }` | `pool.write` |
@@ -222,7 +226,8 @@ evaluateAction({ action, scope, callerSessionId }) // => { kind:'allow' } | { ki
 - 写方法返回的 `task` 统一走 `taskDetail` 视图（含 `nextAt/nextApproximate/triggerConfig`）。
 - `patch` 允许字段与 `trigger_update` 相同（`task-spec.js` 的 `assertPatch`）：`name/available/trigger/events/filter/actions/delayMs/maxPerDay/maxTotal`；空 patch → invalid-input。
 - `confirmed` 只对 `ask` 生效；`deny`/校验失败不受影响。
-- 所有写方法先 `evaluateAction` 再执行业务；`pool/security` 写直接调 B07/B03（其内部已串行）；任务写走 `lifecycle.handleCommand`，与模型工具/分发串行。
+- 所有写方法先 `evaluateAction` 再执行业务；任务/变量写用 `postCommand(inbox, command)`（与 B18 完全同语义：`{opt:'command',command,cb}`，等 cb），**与分发/其他命令严格互斥**；`pool/security` 写直接调 B07/B03（其内部已串行）。
+- 写后回读：create/update/setTaskAvailable 成功后用 `lifecycle.taskDetail` 返回详情；若回读失败（极端情况），**降级返回命令结果里的 TaskView + `nextAt:null/nextApproximate:false/triggerConfig:{}`**，不把已成功的写入报成 internal-error。
 
 ### 4.3 错误码映射
 
@@ -265,7 +270,7 @@ dashboard({ scope='session', sessionId?, from, to, limit=20 })
     total, active, paused,
     executedToday, executedTotal,       // 累加 Task.state（缺省 0）
     byTriggerType: { at: n, ... },      // 只含出现的类型
-    sessions: scopes 中非空会话数
+    sessions: scopes 中非 null 会话数（session scope 恒为 1；global 为 listSessions().length，含零任务会话）
   }
   ```
 - 不调用 `history`（今日执行从 state 读，避免扫日志）。
@@ -284,7 +289,7 @@ dashboard({ scope='session', sessionId?, from, to, limit=20 })
 
 ### 5.4 history / variables / pools / security / runtimeInfo
 
-- `history`：`runStore.openScope(sessionId).read({taskId,result,from,to,limit,offset})`；`result` 只允许四个稳定值（非法 → invalid-input）；返回记录原样 + hasMore。
+- `history`：`runStore.openScope(sessionId).read({taskId,result,from,to,limit,offset})`（**会打开/创建 scope 目录并触发 B06 保留清理**，其余读方法只读内存）；`result` 只允许四个稳定值（非法 → invalid-input）；返回记录原样 + hasMore。
 - `variables`：`taskStorage.getVarIterator(scopeSessionId)`；session 时再合并 `getVarIterator(null)`（同名 session 覆盖 global），按裸名排序；`prefix` 过滤；`scope` 字段标记来源。
 - `pools`：`poolStore.listPools(kind).map(name => summary)`；summary `{name, entries: pool.entries.length, weightSum, revision}`；`revisions` 用 `getRevision(kind)`。
 - `poolView`：`getPool`；不存在 → `trigger/not-found`。
@@ -378,7 +383,7 @@ createUiApi({ ctx, TypertRemoteService, createRemoteError, registerManifest, dep
 - 校验 `ctx`、`registerManifest`（函数）、`deps`。
 - `const ServiceClass = createTriggerServiceClass({ TypertRemoteService, createRemoteError })`；`new ServiceClass(ctx, deps)`。
 - `const disposeManifest = registerManifest(TYPERT_MANIFEST)`；close 时调用一次（幂等，异常只 log）。
-- `close()`：先标记 closed（方法返回 `trigger/internal-error` 或直接 RemoteError('trigger/forbidden','ui-api 已关闭')），再 `disposeManifest()`。
+- `close()`：先标记 closed（直调服务方法时返回 `trigger/forbidden`），再 `disposeManifest()`。**经 Gateway 调用时**，manifest 撤销后端点先消失，客户端实际看到 `gateway/definition-unavailable`（宿主层错误，不是 `trigger/forbidden`）。
 - 不在 createUiApi 里 import 宿主包。
 
 ### 6.5 B19 entry/wire 接线
@@ -399,7 +404,10 @@ createUiApi({ ctx, TypertRemoteService, createRemoteError, registerManifest, dep
 - `src/entry/wire.js`：
   - `DEFAULT_MODULES` 增 `createUiApi`。
   - 在 dispatcher/authorizer/changes 之后、`lifecycle.start()` 之前/之后均可（建议 `authorizer` 之后、start 之前创建；B20 方法在 start 完成后才有完整数据，但页面在插件加载完成后才可调用）。
-  - `const uiApi = host.typert ? track('uiApi', modules.createUiApi({ ctx: host.ctx, TypertRemoteService: host.typert.TypertRemoteService, createRemoteError: (c,m,d)=>new host.typert.RemoteError(c,m,d), registerManifest: host.typert.register, deps: {...} })) : null;`
+  - `const typertReady = host.typert && typeof host.typert.TypertRemoteService === 'function' && typeof host.typert.RemoteError === 'function' && typeof host.typert.register === 'function'`。
+  - `host.typert` 缺失或**不完整**（缺任一成员）→ 不创建 uiApi，`logger.error` 说明跳过（**不**让插件装配失败；tools/触发继续可用）。
+  - `const uiApi = typertReady ? track('uiApi', modules.createUiApi({ ctx: host.ctx, TypertRemoteService: typert.TypertRemoteService, createRemoteError: (c,m,d)=>new typert.RemoteError(c,m,d), registerManifest: typert.register, deps: {...} })) : null;`
+  - **注册时机**：uiApi 必须在 `await lifecycle.start()` **之后**创建/注册（避免端点先可见、启动恢复未完成时写请求交错）；[tools.register] 前后均可，建议 start 后、tools.register 前。
   - 关闭顺序：`... → lifecycle.close → changes.close → triggerManager.close → authorizer.close → uiApi.close → tools.close → stores...`；uiApi 在 authorizer 之后关（不再需要授权），工具之后无所谓。
   - `createRuntime` 返回 `uiApi`（调试/测试）；`enabled:false` 不创建。
 - 失败：`registerManifest` 抛错（重复 package 等）→ 装配失败，cleanup 逆序关闭已建资源（uiApi track 后会自动 close；manifest 可能未注册，close 幂等）。
@@ -408,7 +416,7 @@ createUiApi({ ctx, TypertRemoteService, createRemoteError, registerManifest, dep
 
 ## 7. 权限与安全
 
-1. **非 owner 一律拒绝**：宿主 Gateway 在方法执行前用 `remote-access/denied` 拒绝（我们的手写服务没有资源声明）；B20 不处理。
+1. **非 owner 一律拒绝**：宿主 Gateway 在方法执行前用 `remote-access/denied` 拒绝——手写服务无资源 reader → `callResources` 返回内置 `GLOBAL`，`remoteAccess.decide` 因本插件未注册 non-owner policy 而默认 `NO_ALLOW`；B20 不处理。
 2. **owner 可信**：浏览器操作视同用户本人；`ask → confirmed:true` 只是 UI 确认，**不是安全边界**；B16 业务校验（scope/单例/AST/回滚）仍是最终防线。
 3. **不新增秘密通道**：Remote 方法不接受文件路径/任意命令；shell/web 探针仍走 B03 白名单；`saveSecurity` 只改白名单数组（B03 `updatePolicy` 校验）。
 4. **日志**：只打 method/scope/耗时/错误码；不打印 spec、提示词、变量值、池条目文本。错误 message 透传但来自 B16/B03 的既有文案。
@@ -490,6 +498,10 @@ createUiApi({ ctx, TypertRemoteService, createRemoteError, registerManifest, dep
 | D-P2-8 | `setTaskAvailable` 用 update patch `{available}` 实现，不新增 B16 命令 | 现有 update 已完整覆盖；避免扩生命周期命令面 |
 | D-P2-9 | B16 `listTasks` 增 `nextApproximate`、`taskDetail` 增 `triggerConfig` | 看板需要"约"标注，编辑器需要 canonical trigger 配置；列表保持轻量 |
 | D-P2-10 | 全局看板聚合"全局 + 所有已加载会话" | 用户切到全局时应看到整体；`catalogSessions` 提供按会话摘要 |
+| D-P2-11 | 任务/变量写必须 `postCommand(inbox, command)`，不能直接 `lifecycle.handleCommand` | `handleCommand` 无锁，串行只由 inbox handler 提供；直接调用会绕过"写与分发互斥"（审计 P0） |
+| D-P2-12 | 读方法也走 `evaluateAction`（当前全 allow） | 统一 fail-closed 与未来策略扩展；行为无变化 |
+| D-P2-13 | manifest 在 `lifecycle.start()` 之后注册；host.typert 不完整时跳过 B20 而非装配失败 | 避免端点先于启动恢复可见；headless/不完整环境不影响插件其余功能 |
+| D-P2-14 | `-0` 在 Remote 返回前归一为 `0`（深拷贝） | JSON 线上 `-0` 会变 `0`；归一后既无损又不会把合法变量值报成 internal-error |
 
 ---
 
@@ -497,6 +509,7 @@ createUiApi({ ctx, TypertRemoteService, createRemoteError, registerManifest, dep
 
 - 已加载 scope 限制同 P1：插件启动后新建且从未写过任务的会话不在 `listSessions()` 中；B20 的会话视图首写后出现。
 - `catalogSessions` 不返回会话标题（Remote 无宿主会话信息；客户端用自己的 sessions store 关联）。
+- `dashboard.stats.sessions` = 参与 scope 的会话数（session scope 恒 1；global 含零任务会话）。
 - `runtimeInfo` 不含 timer/inbox 内部水位（不扩 B02/B08 只读接口）；设置页只展示配置与沙箱状态。
 - 非 owner 全部拒绝（含只读）；未来需要 `remoteAccess.registerPolicy` + 资源元数据。
 - 轮询延迟最多 2s（P3 决定）；写操作成功后客户端应立即重取一次作为补偿。

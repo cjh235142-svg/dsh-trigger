@@ -210,3 +210,53 @@ test('changes: 自定义 intervalMs 透传给定时器', () => {
   h.notifier.notify({ sessionId: null, kind: 'tasks' })
   assert.equal(h.timers.scheduled[0].delayMs, 250)
 })
+
+test('P2 §3.2: revision 初始 0，每次真正 emit +1，空 pending 不变', () => {
+  const h = makeHarness()
+  assert.equal(h.notifier.revision, 0)
+
+  h.notifier.flush()
+  assert.equal(h.notifier.revision, 0, '空 pending 不 emit 也不递增')
+
+  h.notifier.notify({ sessionId: 'sess-1', kind: 'tasks' })
+  h.notifier.flush()
+  assert.equal(h.notifier.revision, 1)
+
+  h.notifier.notify({ sessionId: 'sess-2', kind: 'records' })
+  h.notifier.notify({ sessionId: 'sess-2', kind: 'variables' })
+  h.timers.fire(h.timers.scheduled.at(-1).id)
+  assert.equal(h.notifier.revision, 2, '同一合并批次只 +1')
+
+  h.notifier.flush()
+  assert.equal(h.notifier.revision, 2)
+  assert.equal(h.emitted.length, 2)
+})
+
+test('P2 §3.2: emit 抛错时 revision 不递增（只在真正 emit 成功后 +1）', () => {
+  const timers = makeTimers()
+  const logger = makeLogger()
+  const notifier = createChangeNotifier({
+    emit: () => {
+      throw new Error('宿主 emit 爆炸')
+    },
+    setTimeoutFn: timers.setTimeoutFn,
+    clearTimeoutFn: timers.clearTimeoutFn,
+    logger: logger.logger,
+  })
+  notifier.notify({ sessionId: null, kind: 'tasks' })
+  notifier.flush()
+  assert.equal(notifier.revision, 0)
+})
+
+test('P2 §3.2: close 后 revision 不再变化', () => {
+  const h = makeHarness()
+  h.notifier.notify({ sessionId: null, kind: 'tasks' })
+  h.notifier.flush()
+  assert.equal(h.notifier.revision, 1)
+
+  h.notifier.close()
+  h.notifier.notify({ sessionId: 'sess-1', kind: 'tasks' })
+  h.notifier.flush()
+  assert.equal(h.notifier.revision, 1)
+  assert.equal(h.emitted.length, 1)
+})

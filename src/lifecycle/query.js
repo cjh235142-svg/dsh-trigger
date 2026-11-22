@@ -189,6 +189,48 @@ function compareViews(a, b) {
 }
 
 /**
+ * 任务的下次排期是否只是"约值"（P2 §3.1）。
+ *
+ * 只看 trigger 类型与配置，不看 nextAt：random、shell/web 探针、带 random/jitterMs
+ * 的 periodic 不可精确预测；at/after/cron/event/variable 与固定间隔 periodic 为 false。
+ *
+ * @param {Readonly<Record<string, any>>} task
+ * @returns {boolean}
+ */
+function isApproximateTrigger(task) {
+  const config = task.config ?? {}
+  switch (config.triggerType) {
+    case 'random':
+    case 'shell':
+    case 'web':
+      return true
+    case 'periodic': {
+      const triggerConfig = config.triggerConfig
+      if (!isPlainObject(triggerConfig)) {
+        return false
+      }
+      if (triggerConfig.random !== undefined) {
+        return true
+      }
+      return typeof triggerConfig.jitterMs === 'number' && triggerConfig.jitterMs > 0
+    }
+    default:
+      return false
+  }
+}
+
+/**
+ * canonical `triggerConfig` 的只读浅拷贝；缺失/非对象 → `{}`（P2 §3.1）。
+ *
+ * @param {Readonly<Record<string, any>>} config
+ * @returns {Record<string, any>}
+ */
+function shallowTriggerConfig(config) {
+  const triggerConfig = config?.triggerConfig
+  return isPlainObject(triggerConfig) ? { ...triggerConfig } : {}
+}
+
+/**
  * 排点排序：at 升序；同 at 按 taskId；再按 kind。
  *
  * @param {import('../contracts/index.js').Occurrence} a
@@ -255,7 +297,11 @@ export function createTaskQueries(options = {}) {
    */
   function withNextAt(task) {
     const view = toTaskView(task)
-    return { ...view, nextAt: safeNextAt(triggerManager, task.taskId, logger) }
+    return {
+      ...view,
+      nextAt: safeNextAt(triggerManager, task.taskId, logger),
+      nextApproximate: isApproximateTrigger(task),
+    }
   }
 
   /**
@@ -306,7 +352,7 @@ export function createTaskQueries(options = {}) {
 
   /**
    * @param {unknown} rawOptions
-   * @returns {import('../contracts/index.js').TaskViewWithNextAt | null}
+   * @returns {import('../contracts/index.js').TaskDetailView | null}
    */
   function taskDetail(rawOptions) {
     if (!isPlainObject(rawOptions)) {
@@ -321,7 +367,7 @@ export function createTaskQueries(options = {}) {
     if (task === undefined || task === null) {
       return null
     }
-    return withNextAt(task)
+    return { ...withNextAt(task), triggerConfig: shallowTriggerConfig(task.config) }
   }
 
   /**

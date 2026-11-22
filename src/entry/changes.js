@@ -108,6 +108,8 @@ export function createChangeNotifier(options = {}) {
   /** @type {unknown | null} */
   let handle = null;
   let closed = false;
+  /** 成功 emit 的批次数（P2 §3.2）：只读 revision 供 Remote 轮询。 */
+  let revision = 0;
 
   /** 立即发送当前 pending；空集合不 emit。 */
   function flushPending() {
@@ -124,7 +126,9 @@ export function createChangeNotifier(options = {}) {
       emit(CHANGE_EVENT_NAME, payload);
     } catch (error) {
       logger.warn('entry: trigger/changed emit 失败（已忽略）', error);
+      return;
     }
+    revision += 1;
   }
 
   // 定时器到点：清句柄后统一走 flushPending。
@@ -213,5 +217,13 @@ export function createChangeNotifier(options = {}) {
     pendingKinds.clear();
   }
 
-  return { notify, flush, close };
+  return {
+    notify,
+    flush,
+    close,
+    /** 成功 emit 的批次数；初始 0，close 后不变（P2 §3.2）。 */
+    get revision() {
+      return revision;
+    },
+  };
 }

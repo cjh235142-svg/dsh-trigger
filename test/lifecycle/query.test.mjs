@@ -245,3 +245,71 @@ test('列表/详情/排期：非法参数一律 invalid-input', () => {
   assertInvalidInput(() => h.queries.taskDetail({ taskId: 42 }))
   assertInvalidInput(() => h.queries.taskDetail({ taskId: 'x', sessionId: 42 }))
 })
+
+test('P2 §3.1: nextApproximate 按 trigger 类型判定（与 nextAt 是否为 null 无关）', async () => {
+  const h = makeQueryHarness()
+  const cases = [
+    ['t-at', 'at', { kind: 'at', at: '2026-01-01T09:00:00' }, false],
+    ['t-after', 'after', { kind: 'after', delayMs: 1_000 }, false],
+    ['t-cron', 'cron', { kind: 'cron', expression: '0 9 * * *' }, false],
+    ['t-event', 'event', { kind: 'event', events: ['x'] }, false],
+    ['t-variable', 'variable', { kind: 'variable', name: 'x' }, false],
+    ['t-periodic', 'periodic', { kind: 'periodic', intervalMs: 60_000 }, false],
+    ['t-periodic-jitter', 'periodic', { kind: 'periodic', intervalMs: 60_000, jitterMs: 5_000 }, true],
+    [
+      't-periodic-random',
+      'periodic',
+      { kind: 'periodic', intervalMs: 60_000, random: { kind: 'uniform', minMs: 1, maxMs: 2 } },
+      true,
+    ],
+    [
+      't-random',
+      'random',
+      { kind: 'random', intervalMs: 60_000, random: { kind: 'uniform', minMs: 1, maxMs: 2 } },
+      true,
+    ],
+    ['t-shell', 'shell', { kind: 'shell', command: 'true', intervalMs: 60_000 }, true],
+    ['t-web', 'web', { kind: 'web', url: 'https://example.com', intervalMs: 60_000 }, true],
+  ]
+
+  for (const [taskId, triggerType, triggerConfig, expected] of cases) {
+    await h.seed(null, makeTaskConfig({ taskId, triggerType, triggerConfig }), {
+      nextAt: T0 + 1_000,
+    })
+  }
+
+  const views = h.queries.listTasks({ sessionId: null })
+  const actual = Object.fromEntries(views.map((view) => [view.taskId, view.nextApproximate]))
+  for (const [taskId, , , expected] of cases) {
+    assert.equal(actual[taskId], expected, taskId)
+  }
+
+  // 无排期时 nextApproximate 仍按类型给出（日历/看板标注"约"不因暂无排期丢失）。
+  h.nextAtValues.clear()
+  const noNext = h.queries.listTasks({ sessionId: null })
+  assert.equal(noNext.find((view) => view.taskId === 't-random').nextAt, null)
+  assert.equal(noNext.find((view) => view.taskId === 't-random').nextApproximate, true)
+  assert.equal(noNext.find((view) => view.taskId === 't-after').nextApproximate, false)
+})
+
+test('P2 §3.1: taskDetail 返回 triggerConfig 浅拷贝；列表不含该字段', async () => {
+  const h = makeQueryHarness()
+  const triggerConfig = { kind: 'after', delayMs: 60_000 }
+  await h.seed('sess-1', makeTaskConfig({ taskId: 'task-a', triggerType: 'after', triggerConfig }), {
+    nextAt: T0 + 60_000,
+  })
+  await h.seed(null, makeTaskConfig({ taskId: 'legacy', triggerType: 'event', triggerConfig: {} }))
+
+  const detail = h.queries.taskDetail({ sessionId: 'sess-1', taskId: 'task-a' })
+  assert.deepEqual(detail.triggerConfig, triggerConfig)
+  assert.notEqual(detail.triggerConfig, triggerConfig, '必须是浅拷贝，不能直接暴露内部对象')
+  assert.equal(detail.nextApproximate, false)
+  assert.deepEqual(JSON.parse(JSON.stringify(detail)), detail)
+
+  // 无 triggerConfig 的旧数据 → {}。
+  assert.deepEqual(h.queries.taskDetail({ sessionId: null, taskId: 'legacy' }).triggerConfig, {})
+
+  for (const view of h.queries.listTasks({ sessionId: 'sess-1' })) {
+    assert.equal(Object.hasOwn(view, 'triggerConfig'), false, '列表不返回 triggerConfig')
+  }
+})
