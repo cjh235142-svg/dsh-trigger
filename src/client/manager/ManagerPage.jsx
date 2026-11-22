@@ -2,7 +2,9 @@
  * Manager page (`main` slot, key `triggers`).
  *
  * Header: title, scope switch, refresh, "~" legend.
- * Tabs: dashboard (default) + tasks (P4); the rest are P5/P6 placeholders.
+ * Tabs: dashboard (default), tasks (P4), records (P5), variables/pools/security
+ * (P6). The `PlaceholderTab` branch is kept as a defensive fallback for any
+ * future tab key that has no component yet.
  */
 
 import { useEffect, useState } from 'react'
@@ -11,10 +13,13 @@ import { formatDateTime } from '../shared/format.js'
 import { useCatalog, useLocale } from '../shared/hooks.js'
 import { Button, Card, Chip, RefreshIcon, Tabs } from '../shared/ui.jsx'
 import { Dashboard } from '../dashboard/Dashboard.jsx'
+import { PoolsTab } from '../pools/PoolsTab.jsx'
 import { RecordsTab } from '../records/RecordsTab.jsx'
+import { SecurityTab } from '../security/SecurityTab.jsx'
 import { TaskForm } from '../tasks/TaskForm.jsx'
 import { openFailureKey } from '../tasks/model.js'
 import { TasksTab } from '../tasks/TasksTab.jsx'
+import { VariablesTab } from '../variables/VariablesTab.jsx'
 import { readCurrentSessionId, scopeForSessionId } from './scope.js'
 import {
   DEFAULT_TAB,
@@ -199,6 +204,17 @@ export function ManagerPage({
             sessionId={sessionId}
             openTaskDetail={openTaskDetail}
           />
+        ) : tab === 'variables' ? (
+          <VariablesTab
+            remote={remote}
+            snapshot={snapshot}
+            t={t}
+            sessionId={sessionId}
+          />
+        ) : tab === 'pools' ? (
+          <PoolsTab remote={remote} t={t} />
+        ) : tab === 'security' ? (
+          <SecurityTab remote={remote} t={t} />
         ) : (
           <PlaceholderTab tabKey={tab} t={t} />
         )}

@@ -14,6 +14,9 @@ import { MANAGER_NS, NS } from '../../src/client/i18n/index.js'
 import { en } from '../../src/client/i18n/en.js'
 import { zh } from '../../src/client/i18n/zh.js'
 import { RECORD_I18N_KEYS } from '../../src/client/records/model.js'
+import { POOL_I18N_KEYS } from '../../src/client/pools/model.js'
+import { SECURITY_I18N_KEYS } from '../../src/client/security/model.js'
+import { VARIABLE_I18N_KEYS } from '../../src/client/variables/model.js'
 
 const CLIENT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'client')
 
@@ -180,6 +183,45 @@ test('dynamic records i18n keys exist in zh and en and are all exported', () => 
       && !RECORD_I18N_KEYS.includes(key),
   )
   assert.deepEqual(unexported, [], 'dynamic records keys missing from RECORD_I18N_KEYS')
+})
+
+test('dynamic variables/pools/security i18n keys exist and are all exported', () => {
+  const groups = [
+    {
+      name: 'variables',
+      keys: VARIABLE_I18N_KEYS,
+      prefixes: [
+        'variables.scope.', 'variables.type.', 'variables.invalid',
+        'variables.nullValue', 'variables.valueTrue', 'variables.valueFalse',
+        'variables.readOnlyHint', 'confirm.variable',
+      ],
+    },
+    {
+      name: 'pools',
+      keys: POOL_I18N_KEYS,
+      prefixes: ['pools.kind.', 'pools.invalidWeight', 'pools.valueRequired', 'confirm.pool'],
+    },
+    {
+      name: 'security',
+      keys: SECURITY_I18N_KEYS,
+      prefixes: [
+        'security.sandbox.', 'security.shell', 'security.web',
+        'security.fakeIp', 'confirm.securityWrite',
+      ],
+    },
+  ]
+  for (const group of groups) {
+    assert.ok(group.keys.length > 0, `${group.name} keys must not be empty`)
+    for (const key of group.keys) {
+      assert.equal(typeof zh[key], 'string', `missing zh ${key}`)
+      assert.equal(typeof en[key], 'string', `missing en ${key}`)
+    }
+    const unexported = Object.keys(zh).filter(
+      (key) => group.prefixes.some((prefix) => key.startsWith(prefix))
+        && !group.keys.includes(key),
+    )
+    assert.deepEqual(unexported, [], `${group.name}: dynamic keys missing from the exported list`)
+  }
 })
 
 test('UI modules contain no hard-coded CJK copy', () => {
