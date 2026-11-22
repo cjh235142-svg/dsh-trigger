@@ -704,7 +704,7 @@ export function Switch({ checked, onChange, label, disabled = false }) {
 }
 
 /**
- * @param {{ children?: any, tone?: 'default' | 'accent' | 'muted' | 'danger', title?: string, className?: string }} props
+ * @param {{ children?: any, tone?: 'default' | 'accent' | 'muted' | 'danger' | 'success', title?: string, className?: string }} props
  */
 export function Chip({ children, tone = 'default', title = undefined, className = '' }) {
   const toneClass = tone === 'default' ? '' : ` is-${tone}`

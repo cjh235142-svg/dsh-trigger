@@ -11,6 +11,7 @@ import { formatDateTime } from '../shared/format.js'
 import { useCatalog, useLocale } from '../shared/hooks.js'
 import { Button, Card, Chip, RefreshIcon, Tabs } from '../shared/ui.jsx'
 import { Dashboard } from '../dashboard/Dashboard.jsx'
+import { RecordsTab } from '../records/RecordsTab.jsx'
 import { TaskForm } from '../tasks/TaskForm.jsx'
 import { openFailureKey } from '../tasks/model.js'
 import { TasksTab } from '../tasks/TasksTab.jsx'
@@ -187,6 +188,15 @@ export function ManagerPage({
             locale={locale}
             sessionId={sessionId}
             onCreateTask={remote === undefined ? undefined : () => setCreateOpen(true)}
+            openTaskDetail={openTaskDetail}
+          />
+        ) : tab === 'records' ? (
+          <RecordsTab
+            remote={remote}
+            snapshot={snapshot}
+            t={t}
+            locale={locale}
+            sessionId={sessionId}
             openTaskDetail={openTaskDetail}
           />
         ) : (

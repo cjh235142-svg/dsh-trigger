@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { MANAGER_NS, NS } from '../../src/client/i18n/index.js'
 import { en } from '../../src/client/i18n/en.js'
 import { zh } from '../../src/client/i18n/zh.js'
+import { RECORD_I18N_KEYS } from '../../src/client/records/model.js'
 
 const CLIENT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'client')
 
@@ -161,6 +162,24 @@ test('every literal t() key used by UI modules exists', () => {
     }
   }
   assert.deepEqual(missing, [])
+})
+
+test('dynamic records i18n keys exist in zh and en and are all exported', () => {
+  assert.ok(RECORD_I18N_KEYS.length > 0)
+  // Result chips, row summaries, skip reasons and time ranges are selected
+  // with computed keys at runtime, so the literal t('key') scan above cannot
+  // see them. `RECORD_I18N_KEYS` is the single source of truth; check both
+  // directions so neither a missing translation nor a drifted list slips by.
+  for (const key of RECORD_I18N_KEYS) {
+    assert.equal(typeof zh[key], 'string', `missing zh ${key}`)
+    assert.equal(typeof en[key], 'string', `missing en ${key}`)
+  }
+  const dynamicPrefixes = ['result.', 'records.summary.', 'records.reason.']
+  const unexported = Object.keys(zh).filter(
+    (key) => dynamicPrefixes.some((prefix) => key.startsWith(prefix))
+      && !RECORD_I18N_KEYS.includes(key),
+  )
+  assert.deepEqual(unexported, [], 'dynamic records keys missing from RECORD_I18N_KEYS')
 })
 
 test('UI modules contain no hard-coded CJK copy', () => {

@@ -639,6 +639,57 @@ export const STYLE_TEXT = `
 .dsh-trigger-kv-row dt { color: var(--dsw-alias-label-tertiary, #8a9099); }
 .dsh-trigger-kv-row dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
+/* ---------------------------------------------------------- P5 records */
+
+.dsh-trigger-chip.is-success {
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #22c55e) 14%, transparent);
+  color: var(--dsw-alias-state-success-primary, #1a9c5b);
+}
+.dsh-trigger-records { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dsh-trigger-records .dsh-trigger-select { width: auto; max-width: 220px; }
+.dsh-trigger-records-dates { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dsh-trigger-records-dates .dsh-trigger-input { width: auto; }
+.dsh-trigger-records-time {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-trigger-records-summary {
+  display: block;
+  max-width: 44ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-trigger-records-loadmore { display: flex; justify-content: center; padding: 4px 0; }
+.dsh-trigger-dialog-records { width: min(680px, 100%); max-height: min(86vh, 880px); }
+.dsh-trigger-records-detail { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dsh-trigger-records-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dsh-trigger-records-detail-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dsh-trigger-records-detail-title h4 { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.dsh-trigger-records-detail .dsh-trigger-kv-row { align-items: flex-start; }
+.dsh-trigger-records-detail .dsh-trigger-kv-row dt { flex: 0 0 auto; }
+.dsh-trigger-records-detail .dsh-trigger-kv-row dd {
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.dsh-trigger-records-list { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.dsh-trigger-records-json-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dsh-trigger-records-json { max-height: 260px; }
+
 @media (max-width: 720px) {
   .dsh-trigger-page { padding: 16px 12px 32px; }
   .dsh-trigger-dashboard { grid-template-columns: minmax(0, 1fr); }
