@@ -1,0 +1,478 @@
+/**
+ * B19 装配层（《入口装配设计》§4/§5/§10/§11）。
+ *
+ * `createRuntime` 只做 wiring：
+ * - 按依赖顺序创建 B00–B18 实例；
+ * - 用闭包解决 lifecycle ↔ dispatcher 的构造顺序环；
+ * - 启动失败时逆序清理已创建资源并抛原错误；
+ * - 关闭固定顺序、幂等、单步失败只 log。
+ *
+ * 不 import 任何宿主包；宿主能力全部来自 `host` 端口，模块实现由 `modules` 注入
+ * （默认值即真实实现）。测试可整体/部分覆盖 `modules`。
+ */
+
+import { createActionExecutor, createEvalFunctions } from '../action-exec/index.js';
+import { createAuthorizer } from '../auth/index.js';
+import { createConfigStore } from '../config-store/index.js';
+import { createCalendarStore } from '../core/calendar-sync.js';
+import { systemClock } from '../core/clock.js';
+import { StoreError } from '../core/errors.js';
+import { createDispatcher } from '../dispatch/index.js';
+import { createExpressionEngine } from '../expression/index.js';
+import { createInbox } from '../inbox/index.js';
+import { createLifecycle } from '../lifecycle/index.js';
+import { createPoolStore } from '../pool-store/index.js';
+import { createRunStore } from '../run-store/index.js';
+import { createSecurity } from '../security/index.js';
+import { createStateStore } from '../state-store/index.js';
+import { createTaskStorage } from '../task-model/index.js';
+import { createTimer } from '../timer/index.js';
+import { createTools } from '../tools/index.js';
+import { createTriggerManager } from '../trigger-core/index.js';
+import { createEventTriggers } from '../trigger-event/index.js';
+import { createProbeTriggers } from '../trigger-probe/index.js';
+import { createTimeTriggers } from '../trigger-time/index.js';
+import { resolveRuntimeConfig } from './config.js';
+import { createSessionDelivery } from './delivery.js';
+import {
+  createHostEvents,
+  createListHostSessions,
+  createPreExecuteRegistrar,
+} from './host-bridge.js';
+import { PLUGIN_VERSION } from './version.js';
+
+/** 真实模块工厂表；测试按工厂名覆盖。 */
+const DEFAULT_MODULES = Object.freeze({
+  createCalendarStore,
+  createSecurity,
+  createConfigStore,
+  createStateStore,
+  createRunStore,
+  createPoolStore,
+  createTaskStorage,
+  createTimer,
+  createEvalFunctions,
+  createExpressionEngine,
+  createActionExecutor,
+  createTriggerManager,
+  createTimeTriggers,
+  createEventTriggers,
+  createProbeTriggers,
+  createInbox,
+  createLifecycle,
+  createDispatcher,
+  createAuthorizer,
+  createTools,
+});
+
+/**
+ * calendarRefresh=false 时注入的 fetch：所有源都返回 404，B00 只会跳过，不会发网络请求，
+ * 也不会产生 warn（周期刷新同时由 refreshIntervalMs=0 关闭）。
+ *
+ * @returns {Promise<{ ok: boolean, status: number, text: () => Promise<string> }>}
+ */
+async function disabledCalendarFetch() {
+  return { ok: false, status: 404, text: async () => '' };
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, any>}
+ */
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * @param {unknown} logger
+ * @returns {import('../contracts/index.js').Logger}
+ */
+function resolveLogger(logger) {
+  const noop = () => {};
+  if (typeof logger !== 'object' || logger === null || Array.isArray(logger)) {
+    return { debug: noop, info: noop, warn: noop, error: noop };
+  }
+  const pick = (level) =>
+    typeof logger[level] === 'function'
+      ? (...args) => {
+          try {
+            logger[level](...args);
+          } catch {
+            // 日志实现自身异常不影响装配。
+          }
+        }
+      : noop;
+  return { debug: pick('debug'), info: pick('info'), warn: pick('warn'), error: pick('error') };
+}
+
+/**
+ * 创建插件运行时。
+ *
+ * @param {{
+ *   host: {
+ *     logger?: import('../contracts/index.js').Logger,
+ *     defaultRoot: string,
+ *     sessions: { list: () => unknown[], flush?: (session: unknown) => unknown },
+ *     agents: { get: (sessionId: string) => unknown },
+ *     createUserMessage: Function,
+ *     defineTool: Function,
+ *     tools: { register: Function },
+ *     on: (event: string, handler: Function) => unknown,
+ *     clock?: import('../contracts/index.js').Clock,
+ *   },
+ *   rawConfig?: unknown,
+ *   modules?: Record<string, Function>,
+ * }} options
+ * @returns {Promise<{
+ *   enabled: boolean,
+ *   config: object,
+ *   close: () => Promise<void>,
+ *   [key: string]: unknown,
+ * }>}
+ */
+export async function createRuntime(options = {}) {
+  if (!isPlainObject(options)) {
+    throw new StoreError('invalid-input', 'createRuntime: options 必须是对象');
+  }
+  const { host } = options;
+  if (host === null || typeof host !== 'object' || Array.isArray(host)) {
+    throw new StoreError('invalid-input', 'createRuntime: host 必须是对象');
+  }
+  const modules = {
+    ...DEFAULT_MODULES,
+    ...(options.modules === undefined || options.modules === null ? {} : options.modules),
+  };
+  const config = resolveRuntimeConfig(options.rawConfig, { defaultRoot: host.defaultRoot });
+  const logger = resolveLogger(host.logger);
+  const moduleLogger = host.logger;
+  const clock = host.clock ?? systemClock;
+
+  if (!config.enabled) {
+    logger.info('dsh-trigger: 配置已禁用，不装配任何资源');
+    return Object.freeze({
+      enabled: false,
+      config,
+      close: async () => {},
+    });
+  }
+
+  /** @type {{ name: string, resource: any }[]} */
+  const resources = [];
+  /**
+   * @template T
+   * @param {string} name
+   * @param {T} resource
+   * @returns {T}
+   */
+  function track(name, resource) {
+    if (resource === undefined || resource === null) {
+      throw new StoreError('invalid-input', `createRuntime: 模块 ${name} 返回空实例`);
+    }
+    resources.push({ name, resource });
+    return resource;
+  }
+
+  /**
+   * 装配失败时逆序清理；单个 close 失败只 log。
+   *
+   * @returns {Promise<void>}
+   */
+  async function cleanup() {
+    for (const { name, resource } of [...resources].reverse()) {
+      if (typeof resource.close !== 'function') {
+        continue;
+      }
+      try {
+        await resource.close();
+      } catch (error) {
+        logger.warn(`dsh-trigger: 装配失败清理 ${name}.close 出错（已忽略）`, error);
+      }
+    }
+  }
+
+  logger.info(`dsh-trigger: 装配开始（root=${config.root}）`);
+
+  try {
+    // B00 日历：失败只降级（无运行时节假日数据）。
+    const calendar = track(
+      'calendar',
+      modules.createCalendarStore({
+        root: config.root,
+        clock,
+        logger: moduleLogger,
+        fetchImpl: config.calendarRefresh ? undefined : disabledCalendarFetch,
+        refreshIntervalMs: config.calendarRefresh ? undefined : 0,
+      }),
+    );
+    try {
+      await calendar.open();
+    } catch (error) {
+      logger.warn('dsh-trigger: 日历打开失败，降级为仅使用内置节假日数据', error);
+    }
+
+    // B03 安全：失败是装配失败（探针不可静默降级）。
+    const security = track(
+      'security',
+      modules.createSecurity({ root: config.root, clock, logger: moduleLogger }),
+    );
+    await security.open();
+
+    // B04/B05/B06/B07 存储。
+    const configStore = track(
+      'configStore',
+      modules.createConfigStore({
+        root: config.root,
+        clock,
+        pluginVersion: PLUGIN_VERSION,
+        logger: moduleLogger,
+      }),
+    );
+    const stateStore = track(
+      'stateStore',
+      modules.createStateStore({
+        root: config.root,
+        clock,
+        pluginVersion: PLUGIN_VERSION,
+        logger: moduleLogger,
+      }),
+    );
+    const runStore = track(
+      'runStore',
+      modules.createRunStore({
+        root: config.root,
+        clock,
+        pluginVersion: PLUGIN_VERSION,
+        logger: moduleLogger,
+      }),
+    );
+    const poolStore = track(
+      'poolStore',
+      modules.createPoolStore({ root: config.root, clock, logger: moduleLogger }),
+    );
+    await poolStore.open();
+
+    // B09 任务模型。
+    const taskStorage = track(
+      'taskStorage',
+      modules.createTaskStorage({ configStore, stateStore, logger: moduleLogger }),
+    );
+
+    // B02 定时器。
+    const timer = track(
+      'timer',
+      modules.createTimer({
+        clock,
+        onError: (error, info) => {
+          logger.error('dsh-trigger: 定时器回调失败', error, info);
+        },
+      }),
+    );
+
+    // B01/B14 表达式与动作执行。
+    const evalFunctions = modules.createEvalFunctions({ poolStore });
+    const expressionEngine = modules.createExpressionEngine({ functions: evalFunctions });
+    const actionExecutor = modules.createActionExecutor({
+      taskStorage,
+      poolStore,
+      expressionEngine,
+      clock,
+      timeZone: config.timeZone,
+      calendar,
+      logger: moduleLogger,
+    });
+
+    // B10 触发器管理器 + B11/B12/B13 触发器子类。
+    /** @type {any} */
+    let inbox;
+    const triggerManager = track(
+      'triggerManager',
+      modules.createTriggerManager({
+        timer,
+        taskStorage,
+        clock,
+        timeZone: config.timeZone,
+        logger: moduleLogger,
+        sendTrigger: (message) => inbox.post(message),
+      }),
+    );
+    for (const trigger of modules.createTimeTriggers()) {
+      triggerManager.register(trigger);
+    }
+
+    const hostEvents = createHostEvents(host);
+    for (const trigger of modules.createEventTriggers({ hostEvents, logger: moduleLogger })) {
+      triggerManager.register(trigger);
+    }
+    for (const trigger of modules.createProbeTriggers({
+      security,
+      expression: expressionEngine,
+      resolveTimeSnapshot: (ms) => actionExecutor.createTimeSnapshot(ms),
+      logger: moduleLogger,
+    })) {
+      triggerManager.register(trigger);
+    }
+
+    // B08 串行消息队列。
+    inbox = track('inbox', modules.createInbox({ logger: moduleLogger, maxQueueSize: config.inboxQueueSize }));
+
+    // B16 lifecycle 先于 B15 dispatcher 创建（构造顺序环），dispatcher 在下方赋值。
+    /** @type {any} */
+    let dispatcher;
+    const listHostSessions = createListHostSessions(host);
+    const lifecycle = track(
+      'lifecycle',
+      modules.createLifecycle({
+        inbox,
+        configStore,
+        stateStore,
+        taskStorage,
+        triggerManager,
+        cancelDelay: (taskId) => dispatcher.cancelDelay(taskId),
+        expressionEngine,
+        clock,
+        timeZone: config.timeZone,
+        logger: moduleLogger,
+        hostEvents,
+        listHostSessions,
+        getDispatcher: () => dispatcher,
+      }),
+    );
+
+    // B15 分发引擎。
+    const delivery = createSessionDelivery({
+      agents: host.agents,
+      sessions: host.sessions,
+      createUserMessage: host.createUserMessage,
+      logger: moduleLogger,
+    });
+    dispatcher = track(
+      'dispatcher',
+      modules.createDispatcher({
+        taskStorage,
+        actionExecutor,
+        timer,
+        stateStore,
+        runStore,
+        clock,
+        sendTrigger: (message) => inbox.post(message),
+        deleteTask: (sessionId, taskId) => lifecycle.deleteTask(sessionId, taskId),
+        delivery,
+        logger: moduleLogger,
+        maxRounds: config.maxRounds,
+      }),
+    );
+
+    // B17 授权。
+    const onPreExecute = createPreExecuteRegistrar(host);
+    const authorizer = track(
+      'authorizer',
+      modules.createAuthorizer({ onPreExecute, logger: moduleLogger }),
+    );
+
+    // B18 工具：先创建，start 成功后再注册。
+    const tools = track(
+      'tools',
+      modules.createTools({
+        defineTool: host.defineTool,
+        tools: host.tools,
+        inbox,
+        lifecycle,
+        taskStorage,
+        runStore,
+        poolStore,
+        security,
+        authorizer,
+        clock,
+        logger: moduleLogger,
+      }),
+    );
+
+    // 启动恢复 + 工具注册（注册失败视为装配失败）。
+    await lifecycle.start();
+    tools.register();
+    logger.info('dsh-trigger: 装配完成');
+
+    /** @type {Promise<void> | undefined} */
+    let closePromise;
+
+    /** @returns {Promise<void>} */
+    function close() {
+      if (closePromise) {
+        return closePromise;
+      }
+      closePromise = (async () => {
+        /**
+         * @param {string} label
+         * @param {() => unknown} action
+         * @returns {Promise<void>}
+         */
+        async function step(label, action) {
+          try {
+            await action();
+          } catch (error) {
+            logger.error(`dsh-trigger: 关闭 ${label} 失败（继续）`, error);
+          }
+        }
+
+        // 1. 先停源：不再产生新触发消息。
+        await step('timer.close', () => timer.close?.());
+        await step('lifecycle.close', () => lifecycle.close?.());
+        // 2. drain 已入队消息（在途分发跑完）。
+        await step('inbox.close', () => inbox.close?.());
+        // 3. 停执行入口。
+        await step('dispatcher.close', () => dispatcher.close?.());
+        // 4. 释放触发器/授权/工具。
+        await step('triggerManager.close', () => triggerManager.close?.());
+        await step('authorizer.close', () => authorizer.close?.());
+        await step('tools.close', () => tools.close?.());
+        // 5. flush/close stores，最后日历与安全。
+        await step('poolStore.flush', () => poolStore.flush?.());
+        await step('poolStore.close', () => poolStore.close?.());
+        await step('stateStore.flush', () => stateStore.flush?.());
+        await step('stateStore.close', () => stateStore.close?.());
+        await step('runStore.flush', () => runStore.flush?.());
+        await step('runStore.close', () => runStore.close?.());
+        await step('configStore.close', () => configStore.close?.());
+        await step('taskStorage.close', () => taskStorage.close?.());
+        await step('calendar.close', () => calendar.close?.());
+        await step('security.close', () => security.close?.());
+        logger.info('dsh-trigger: 已关闭');
+      })();
+      return closePromise;
+    }
+
+    return Object.freeze({
+      enabled: true,
+      config,
+      close,
+      // 调试句柄：便于测试与诊断，不参与外部契约。
+      calendar,
+      security,
+      configStore,
+      stateStore,
+      runStore,
+      poolStore,
+      taskStorage,
+      timer,
+      evalFunctions,
+      expressionEngine,
+      actionExecutor,
+      triggerManager,
+      hostEvents,
+      listHostSessions,
+      inbox,
+      lifecycle,
+      dispatcher,
+      authorizer,
+      delivery,
+      tools,
+    });
+  } catch (error) {
+    logger.error(
+      `dsh-trigger: 装配失败（root=${config.root}），开始清理已创建资源`,
+      error,
+    );
+    await cleanup();
+    throw error;
+  }
+}

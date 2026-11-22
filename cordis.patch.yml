@@ -1,0 +1,9 @@
+# dsh-trigger bundle patch — Host composition layer.
+#
+# 一行 Host 插件挂载整个能力：存储根（~/.dsh/storages/dsh-trigger，可由 config.root 覆盖）、
+# B00–B18 装配、触发器恢复、9 个 trigger_* 工具与宿主会话事件桥。
+# 这是 Host 装配行；浏览器端不在本版本范围内。
+- insert:
+    - id: dsh-trigger
+      name: 'dsh-trigger'
+      config: {}
