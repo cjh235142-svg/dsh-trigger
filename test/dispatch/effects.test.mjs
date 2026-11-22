@@ -111,7 +111,9 @@ test('B15 §14-19/§9: setState reject → 任务仍 ok、内存已变、记录�
   })
   assert.equal(deps.runStore.recordsFor('sess-1')[0].result, 'executed')
   assert.deepEqual(deps.delivery.calls, [{ sessionId: 'sess-1', prompt: 'hi' }])
-  assert.equal(deps.log.errors().length > 0, true)
+  const logText = deps.log.text('error')
+  assert.match(logText, /状态写入失败/)
+  assert.match(logText, /state-store 追加失败/)
 })
 
 test('B15 §14-19/§9: append reject → 任务仍 ok、状态已写、log 有记录', async () => {
@@ -138,7 +140,9 @@ test('B15 §14-19/§9: append reject → 任务仍 ok、状态已写、log 有�
     executedTotal: 1,
     lastActionTime: 1_000_000,
   })
-  assert.equal(deps.log.errors().length > 0, true)
+  const logText = deps.log.text('error')
+  assert.match(logText, /执行记录写入失败/)
+  assert.match(logText, /run-store 追加失败/)
 })
 
 test('B15 §11.6/§9: openScope 失败 → 跳过状态/记录写入并 log，任务本身继续', async () => {
@@ -166,7 +170,9 @@ test('B15 §11.6/§9: openScope 失败 → 跳过状态/记录写入并 log，�
 
   assert.equal(deps.taskStorage.vars.get('sess-1/x'), 1)
   assert.deepEqual(deps.delivery.calls, [{ sessionId: 'sess-1', prompt: 'still delivered' }])
-  assert.equal(deps.log.errors().length >= 2, true)
+  const logText = deps.log.text('error')
+  assert.match(logText, /state-store openScope 失败/)
+  assert.match(logText, /run-store openScope 失败/)
 })
 
 test('B15 §14-20/§9: 提示词按序交付；单条失败继续、不回滚状态', async () => {
@@ -201,7 +207,9 @@ test('B15 §14-20/§9: 提示词按序交付；单条失败继续、不回滚状
     lastActionTime: 1_000_000,
   })
   assert.equal(deps.runStore.recordsFor('sess-1')[0].detail.prompts, 3)
-  assert.equal(deps.log.errors().length > 0, true)
+  const logText = deps.log.text('error')
+  assert.match(logText, /提示词交付失败/)
+  assert.match(logText, /delivery failed/)
 })
 
 test('B15 §14-1: 状态累加保留额外字段，记录写入任务 scope（global 任务用 null scope）', async () => {
@@ -267,4 +275,55 @@ test('B15 §10: changes detail 包含删除（null）的完整变量名', async 
   assert.deepEqual(detail.changes.sort(), ['sess-1/x', 'sess-1/y'])
   assert.equal(deps.taskStorage.vars.has('sess-1/x'), false)
   assert.equal(deps.taskStorage.vars.get('sess-1/y'), 2)
+})
+
+test('F19/§9: 副作用顺序 writeState → record → deliverPrompts', async () => {
+  const order = []
+  const stateStore = makeStateStore()
+  const openState = stateStore.openScope.bind(stateStore)
+  stateStore.openScope = async (sessionId) => {
+    const scope = await openState(sessionId)
+    const setState = scope.setState.bind(scope)
+    scope.setState = (...args) => {
+      order.push('state')
+      return setState(...args)
+    }
+    return scope
+  }
+
+  const runStore = makeRunStore()
+  const openRuns = runStore.openScope.bind(runStore)
+  runStore.openScope = async (sessionId) => {
+    const scope = await openRuns(sessionId)
+    const append = scope.append.bind(scope)
+    scope.append = (...args) => {
+      order.push('record')
+      return append(...args)
+    }
+    return scope
+  }
+
+  const delivery = makeDelivery()
+  const sendPrompt = delivery.sendPrompt.bind(delivery)
+  delivery.sendPrompt = async (...args) => {
+    order.push('deliver')
+    return sendPrompt(...args)
+  }
+
+  const deps = makeDispatcher({ stateStore, runStore, delivery })
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'task-1',
+      action: () => ({ changes: new Map(), events: [], prompts: ['p'] }),
+    }),
+  )
+
+  assert.equal(
+    await deps.dispatcher.handleTrigger(
+      makeTriggerMessage({ taskId: 'task-1', taskVersion: 1 }),
+    ),
+    RESULT.OK,
+  )
+
+  assert.deepEqual(order, ['state', 'record', 'deliver'])
 })

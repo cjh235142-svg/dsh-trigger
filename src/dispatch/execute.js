@@ -26,14 +26,7 @@ import { runTask } from './run-task.js'
  *     deliverPrompts: (task: import('../contracts/index.js').Task, prompts: unknown) => Promise<void>,
  *   },
  * }} deps
- * @param {{
- *   rootTask?: import('../contracts/index.js').Task | null,
- *   rootEvent?: string | null,
- *   isDelayWake?: boolean,
- *   isSingleTask?: boolean,
- *   triggerUtcTime?: number,
- *   probe?: import('../contracts/index.js').ProbeInfo | null,
- * }} [options]
+ * @param {import('../contracts/index.js').ExecuteTaskOptions} [options]
  * @returns {Promise<import('../contracts/index.js').DispatchResult>}
  */
 export async function executeTask(deps, options = {}) {
@@ -137,6 +130,8 @@ export async function executeTask(deps, options = {}) {
           probe: task === rootTask ? probe : null,
           isDelayWake: isDelayWake && task === rootTask,
           isSingleTask: task === rootTask ? isSingleTask : false,
+          // 事件派生任务已在候选预检查（步骤④）求值过 filter；根任务没有预检查。
+          filterPrechecked: task !== rootTask,
           round: rounds,
           trigger,
           changes: varsChangeLog,
@@ -167,16 +162,21 @@ export async function executeTask(deps, options = {}) {
 
     // ② 应用本轮变量修改 + 派生变量变更事件（每轮只 updateVars 一次）。
     if (varsChangeLog.size > 0) {
+      let applied = true
       try {
         taskStorage.updateVars(varsChangeLog)
       } catch (error) {
-        logger.error('dispatch: 批量应用变量失败', error)
+        // 整调用失败：本轮变量没有应用，不能派生变更事件（否则监听者读到旧值）。
+        applied = false
+        logger.error('dispatch: 批量应用变量失败，跳过本轮变量变更事件', error)
       }
-      for (const fullName of varsChangeLog.keys()) {
-        try {
-          pushEvent(taskStorage.getVarEventFullName(fullName))
-        } catch (error) {
-          logger.error(`dispatch: 派生变量变更事件失败（name=${fullName}）`, error)
+      if (applied) {
+        for (const fullName of varsChangeLog.keys()) {
+          try {
+            pushEvent(taskStorage.getVarEventFullName(fullName))
+          } catch (error) {
+            logger.error(`dispatch: 派生变量变更事件失败（name=${fullName}）`, error)
+          }
         }
       }
       varsChangeLog.clear()

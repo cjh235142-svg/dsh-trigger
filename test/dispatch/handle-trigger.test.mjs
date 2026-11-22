@@ -6,8 +6,10 @@ import { createDispatcher } from '../../src/dispatch/index.js'
 import {
   assertInvalidInput,
   flushAsync,
+  invalidInput,
   makeDispatcher,
   makeTask,
+  makeTaskStorage,
   makeTimer,
   makeTriggerMessage,
 } from './helpers.mjs'
@@ -151,6 +153,7 @@ test('B15 §14-16/§8: available=false → skipped(unavailable) + 一次性收�
   assert.equal(records[0].taskId, 'task-1')
   assert.equal(records[0].result, 'skipped')
   assert.equal(records[0].detail.reason, 'unavailable')
+  assert.equal(records[0].detail.round, 0)
   assert.equal(records[0].detail.trigger.isDelayWake, true)
   assert.equal(records[0].detail.trigger.triggerUtcTime, 555)
 
@@ -314,4 +317,71 @@ test('B15 §7.5/§14-21: cancelDelay 有槽删除、无槽静默、timer 抛错�
   })
   assert.doesNotThrow(() => throwing.dispatcher.cancelDelay('task-1'))
   assert.match(throwing.log.text('error'), /timer exploded/)
+})
+
+test('F9/§8: 入口根事件名先交给 B09 校验 —— 裸名 → INVALID、无分发', async () => {
+  const base = makeTaskStorage()
+  const lookups = []
+  const taskStorage = {
+    ...base,
+    findTaskByEvent(fullEventNames) {
+      lookups.push([...fullEventNames])
+      if (!fullEventNames[0].includes('/')) {
+        throw invalidInput(`事件名必须带作用域前缀: ${fullEventNames[0]}`)
+      }
+      return base.findTaskByEvent(fullEventNames)
+    },
+  }
+  const deps = makeDispatcher({ taskStorage })
+  let runs = 0
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'listener',
+      triggerEvents: ['sess-1/e1'],
+      action: () => {
+        runs += 1
+        return { changes: new Map(), events: [], prompts: [] }
+      },
+    }),
+  )
+
+  for (const eventName of ['e1', 'bad name']) {
+    assert.equal(
+      await deps.dispatcher.handleTrigger({ opt: 'trigger', eventName }),
+      RESULT.INVALID,
+      eventName,
+    )
+  }
+
+  assert.equal(lookups.length, 2)
+  assert.equal(deps.actionExecutor.snapshotCalls.length, 0)
+  assert.equal(deps.runStore.allRecords().length, 0)
+  assert.equal(runs, 0)
+
+  // 合法完整名照常分发。
+  assert.equal(
+    await deps.dispatcher.handleTrigger({ opt: 'trigger', eventName: 'sess-1/e1' }),
+    RESULT.OK,
+  )
+  assert.equal(runs, 1)
+})
+
+test('F11/§11.7: close() 后 executeTask 也拒绝并返回 error 终态', async () => {
+  const deps = makeDispatcher()
+  deps.taskStorage.add(makeTask({ taskId: 'task-1' }))
+  deps.dispatcher.close()
+
+  const result = await deps.dispatcher.executeTask({
+    rootTask: deps.taskStorage.getTaskById('task-1'),
+  })
+
+  assert.deepEqual(result, {
+    status: 'error',
+    stats: { executed: 0, skipped: 0, delayed: 0, errors: 0 },
+    rounds: 0,
+    truncated: false,
+  })
+  assert.match(deps.log.text('error'), /已关闭/)
+  assert.equal(deps.actionExecutor.snapshotCalls.length, 0)
+  assert.equal(deps.runStore.allRecords().length, 0)
 })

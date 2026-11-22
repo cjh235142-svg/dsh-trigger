@@ -4,25 +4,11 @@
  * 本文件只负责一个任务的一次尝试；轮次推进、事件去重、变量批量应用在 execute.js。
  */
 
-import { ERROR_CODE, SLOT } from '../contracts/index.js'
+import { SLOT } from '../contracts/index.js'
 import { cancelDelay, scheduleDelayWake } from './delay.js'
 import { filterDecision } from './filter.js'
 import { readDelayMs } from './config.js'
-
-/**
- * @param {unknown} error
- * @returns {{ code: string, message: string }}
- */
-function errorInfo(error) {
-  const code =
-    error !== null
-    && typeof error === 'object'
-    && typeof (/** @type {Record<string, unknown>} */ (error).code) === 'string'
-      ? /** @type {Record<string, unknown>} */ (error).code
-      : ERROR_CODE.INTERNAL
-  const message = error instanceof Error ? error.message : String(error)
-  return { code: /** @type {string} */ (code), message }
-}
+import { errorInfo } from './log.js'
 
 /**
  * 记录 detail 的公共部分（§10）。
@@ -87,6 +73,7 @@ function asArray(value) {
  *   probe: import('../contracts/index.js').ProbeInfo | null,
  *   isDelayWake: boolean,
  *   isSingleTask: boolean,
+ *   filterPrechecked: boolean,
  *   round: number,
  *   trigger: object,
  *   changes: Map<string, import('../contracts/index.js').VarValue>,
@@ -102,20 +89,10 @@ export async function runTask(deps, task, context) {
       cancelDelay({ timer, logger }, task.taskId)
     }
 
-    const decision = filterDecision(task, {
-      actionExecutor,
-      snapshot: context.snapshot,
-      triggerEvent: context.triggerEvent,
-      probe: context.probe,
-    })
-    if (!decision.passed) {
-      const detail = { ...baseDetail(context), reason: decision.reason }
-      await effects.record(task, 'skipped', detail)
-      return { status: 'skipped', events: [] }
-    }
-
+    // delay 槽在途优先于 filter：已排在途的重复触发直接丢弃，不写记录、不求值 filter
+    // （否则 filter 可能在两次触发之间变化，导致"在途却记 skipped"的错位；见 §7.3）。
     const delayMs = readDelayMs(task, logger)
-    if (delayMs !== null && !context.isDelayWake) {
+    if (!context.isDelayWake && delayMs !== null) {
       let hasSlot = false
       try {
         hasSlot = timer.hasTask(task.taskId, SLOT.DELAY)
@@ -127,12 +104,29 @@ export async function runTask(deps, task, context) {
         // 已排在途：丢弃本次触发，不重复插槽、不重复写记录。
         return { status: 'delayed', events: [] }
       }
+    }
 
-      scheduleDelayWake(
-        { timer, clock, sendTrigger, logger },
-        task,
-        { delayMs, isSingleTask: context.isSingleTask },
-      )
+    // 候选任务在事件反查后已预检查过 filter（execute.js 步骤④），这里不重复求值。
+    if (context.filterPrechecked !== true) {
+      const decision = filterDecision(task, {
+        actionExecutor,
+        snapshot: context.snapshot,
+        triggerEvent: context.triggerEvent,
+        probe: context.probe,
+      })
+      if (!decision.passed) {
+        const detail = { ...baseDetail(context), reason: decision.reason }
+        await effects.record(task, 'skipped', detail)
+        return { status: 'skipped', events: [] }
+      }
+    }
+
+    if (delayMs !== null && !context.isDelayWake) {
+      scheduleDelayWake({ timer, clock, sendTrigger, logger }, task, {
+        delayMs,
+        isSingleTask: context.isSingleTask,
+        probe: context.probe,
+      })
       const detail = { ...baseDetail(context), delayMs }
       await effects.record(task, 'delayed', detail)
       return { status: 'delayed', events: [] }

@@ -5,6 +5,7 @@ import { RESULT } from '../../src/contracts/index.js'
 import {
   flushAsync,
   makeDispatcher,
+  makeSendTrigger,
   makeTask,
   makeTimer,
   makeTriggerMessage,
@@ -296,4 +297,123 @@ test('B15 §3.3: 运行期 delayMs 非法 → 无延时 + warn，按正常任务
   assert.equal(deps.runStore.recordsFor('sess-1')[0].result, 'executed')
   assert.match(deps.log.text('warn'), /delayConfig/)
   assert.match(deps.log.text('warn'), /task-1/)
+})
+
+test('F1/§7.2: 唤醒消息携带原触发 probe，唤醒复查 filter 可读 probe.ok 并执行', async () => {
+  const deps = makeDispatcher()
+  const probe = {
+    kind: 'shell',
+    ok: true,
+    stdout: 'up',
+    truncated: false,
+    timedOut: false,
+    durationMs: 3,
+  }
+  const filterProbes = []
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'task-1',
+      delayConfig: { delayMs: 1000 },
+      filter: (options) => {
+        filterProbes.push(options.probe)
+        return options.probe?.ok === true
+      },
+      action: () => ({ changes: new Map([['sess-1/ran', true]]), events: [], prompts: [] }),
+    }),
+  )
+
+  assert.equal(
+    await deps.dispatcher.handleTrigger(
+      makeTriggerMessage({ taskId: 'task-1', taskVersion: 1, probe }),
+    ),
+    RESULT.DELAYED,
+  )
+
+  deps.clock.advance(1000)
+  deps.timer.fire('task-1', 'delay')
+  await flushAsync()
+
+  const wakeMessage = deps.sendTrigger.messages[0]
+  assert.deepEqual(wakeMessage.probe, probe)
+
+  assert.equal(await deps.dispatcher.handleTrigger(wakeMessage), RESULT.OK)
+
+  // 延时前 filter 一次、唤醒复查一次，两次都能读到原触发的 probe。
+  assert.deepEqual(filterProbes, [probe, probe])
+  assert.equal(deps.taskStorage.vars.get('sess-1/ran'), true)
+  assert.deepEqual(
+    deps.runStore.recordsFor('sess-1').map((record) => record.result),
+    ['delayed', 'executed'],
+  )
+})
+
+test('F1/§7.2: 无 probe 时唤醒消息不带 probe 字段', async () => {
+  const deps = makeDispatcher()
+  deps.taskStorage.add(makeTask({ taskId: 'task-1', delayConfig: { delayMs: 1000 } }))
+
+  assert.equal(
+    await deps.dispatcher.handleTrigger(
+      makeTriggerMessage({ taskId: 'task-1', taskVersion: 1 }),
+    ),
+    RESULT.DELAYED,
+  )
+
+  deps.timer.fire('task-1', 'delay')
+  await flushAsync()
+
+  assert.equal('probe' in deps.sendTrigger.messages[0], false)
+})
+
+test('F3/§7.3: delay 在途优先于 filter —— 二次触发即使 filter 会失败也仍 delayed、不写记录、不收尾', async () => {
+  const deps = makeDispatcher()
+  let filterPass = true
+  let filterCalls = 0
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'task-1',
+      delayConfig: { delayMs: 5000 },
+      filter: () => {
+        filterCalls += 1
+        return filterPass
+      },
+      action: () => ({ changes: new Map(), events: [], prompts: [] }),
+    }),
+  )
+  const message = makeTriggerMessage({
+    taskId: 'task-1',
+    taskVersion: 1,
+    isSingleTask: true,
+  })
+
+  assert.equal(await deps.dispatcher.handleTrigger(message), RESULT.DELAYED)
+  assert.equal(filterCalls, 1)
+
+  // 第二次触发时 filter 求值会失败；在途检查在 filter 之前，所以结果仍是 delayed。
+  filterPass = false
+  assert.equal(await deps.dispatcher.handleTrigger(message), RESULT.DELAYED)
+
+  assert.equal(filterCalls, 1, '在途丢弃不应求值 filter')
+  assert.equal(deps.timer.inserts().length, 1)
+  assert.equal(deps.runStore.recordsFor('sess-1').length, 1)
+  assert.equal(deps.deleteTask.calls.length, 0, 'delayed 终态不提前收尾')
+})
+
+test('F6/§7.2/§9: 延时唤醒 sendTrigger 抛错 → 不抛、log 保留（一次性任务可能滞留）', async () => {
+  const sendTrigger = makeSendTrigger({ fail: true, error: new Error('inbox closed') })
+  const deps = makeDispatcher({ sendTrigger: sendTrigger.sendTrigger })
+  deps.taskStorage.add(makeTask({ taskId: 'task-1', delayConfig: { delayMs: 1000 } }))
+
+  assert.equal(
+    await deps.dispatcher.handleTrigger(
+      makeTriggerMessage({ taskId: 'task-1', taskVersion: 1, isSingleTask: true }),
+    ),
+    RESULT.DELAYED,
+  )
+
+  assert.doesNotThrow(() => deps.timer.fire('task-1', 'delay'))
+  const logText = deps.log.text('error')
+  assert.match(logText, /延时唤醒消息投递失败/)
+  assert.match(logText, /task-1/)
+  assert.match(logText, /inbox closed/)
+  assert.equal(sendTrigger.messages.length, 1, '投递尝试已记录后才抛错')
 })

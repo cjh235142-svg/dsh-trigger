@@ -378,12 +378,20 @@ export function makeTaskStorage() {
  *
  * 只用于集成测试：验证 B15 传给 B14 的 contextOptions / 返回值形状正确。
  *
- * @param {{ taskStorage: object, clock: object, logger: object, timeZone?: string }} options
+ * @param {{ taskStorage: object, clock: object, logger: object, timeZone?: string, functions?: object }} options
  * @returns {{ executor: object, engine: object }}
  */
-export function makeRealExecutor({ taskStorage, clock, logger, timeZone = 'Asia/Shanghai' }) {
+export function makeRealExecutor({
+  taskStorage,
+  clock,
+  logger,
+  timeZone = 'Asia/Shanghai',
+  functions = {},
+}) {
   const poolStore = { draw: () => [] }
-  const engine = createExpressionEngine({ functions: createEvalFunctions({ poolStore }) })
+  const engine = createExpressionEngine({
+    functions: { ...createEvalFunctions({ poolStore }), ...functions },
+  })
   const executor = createActionExecutor({
     taskStorage,
     poolStore,

@@ -16,6 +16,7 @@ import {
 import { cancelDelay as cancelDelaySlot } from './delay.js'
 import { createEffects } from './effects.js'
 import { executeTask as runDispatch } from './execute.js'
+import { createSafeLogger, errorInfo } from './log.js'
 
 /**
  * 单次分发轮次上限的当前默认值。
@@ -208,7 +209,7 @@ export function createDispatcher(options = {}) {
     throw invalidInput('createDispatcher: deleteTask 必须是函数')
   }
 
-  const logger = resolveLogger(options.logger)
+  const logger = createSafeLogger(resolveLogger(options.logger))
   const maxRounds = resolveMaxRounds(options.maxRounds)
   const effects = createEffects({ stateStore, runStore, delivery, clock, logger })
 
@@ -289,6 +290,16 @@ export function createDispatcher(options = {}) {
       }
 
       if (parsed.eventName !== null) {
+        // 事件名合法性交给 B09 的真实校验（不在这里重写名字规则）：
+        // 反查会先解析完整名，裸名/非法名直接抛 invalid-input。
+        try {
+          taskStorage.findTaskByEvent([parsed.eventName])
+        } catch (error) {
+          logger.warn(
+            `dispatch: 忽略非法事件名（eventName=${parsed.eventName}，code=${errorInfo(error).code}）`,
+          )
+          return RESULT.INVALID
+        }
         await runDispatch(deps, {
           rootEvent: parsed.eventName,
           triggerUtcTime: resolveTriggerTime(message.triggerUtcTime, clock),
@@ -333,7 +344,11 @@ export function createDispatcher(options = {}) {
       }
       return result.status === 'skipped' ? RESULT.SKIPPED : RESULT.OK
     } catch (error) {
-      logger.error('dispatch: 处理触发消息失败', error)
+      // 只打 code/message：错误对象可能携带表达式/提示词原文（§12）。
+      const info = errorInfo(error)
+      logger.error(
+        `dispatch: 处理触发消息失败（code=${info.code}，message=${info.message}）`,
+      )
       return RESULT.ERROR
     }
   }
@@ -357,9 +372,28 @@ export function createDispatcher(options = {}) {
     closed = true
   }
 
+  /**
+   * 分发主循环入口（测试/内部）；关闭后同样拒绝并返回空结果的 error 终态。
+   *
+   * @param {import('../contracts/index.js').ExecuteTaskOptions} [taskOptions]
+   * @returns {Promise<import('../contracts/index.js').DispatchResult>}
+   */
+  async function executeTask(taskOptions = {}) {
+    if (closed) {
+      logger.error('dispatch: 已关闭，忽略 executeTask')
+      return {
+        status: 'error',
+        stats: { executed: 0, skipped: 0, delayed: 0, errors: 0 },
+        rounds: 0,
+        truncated: false,
+      }
+    }
+    return runDispatch(deps, taskOptions)
+  }
+
   return {
     handleTrigger,
-    executeTask: (taskOptions) => runDispatch(deps, taskOptions),
+    executeTask,
     cancelDelay,
     close,
   }

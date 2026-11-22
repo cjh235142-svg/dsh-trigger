@@ -201,11 +201,25 @@ export function isOpt(value) {
  */
 
 /**
+ * 分发主循环入参（B15）。
+ *
+ * `rootTask` 与 `rootEvent` 互斥：taskId 触发传前者，事件触发传后者。
+ *
+ * @typedef {object} ExecuteTaskOptions
+ * @property {Task | null} [rootTask] 由 taskId 触发的根任务（B09 当前对象）
+ * @property {string | null} [rootEvent] 由事件触发的根事件（完整名）
+ * @property {boolean} [isDelayWake] 本次是否 delay 唤醒
+ * @property {boolean} [isSingleTask] 根任务是否一次性（仅决定收尾，不影响循环）
+ * @property {number} [triggerUtcTime] 触发时刻（缺省用 clock.now()）
+ * @property {ProbeInfo | null} [probe] 探针输出，只给根任务
+ */
+
+/**
  * 分发引擎（B15）。
  *
  * @typedef {object} Dispatcher
  * @property {(message: TriggerMessage) => Promise<TriggerResult>} handleTrigger inbox trigger handler 入口
- * @property {(options: object) => Promise<DispatchResult>} executeTask 分发主循环（测试/内部）
+ * @property {(options: ExecuteTaskOptions) => Promise<DispatchResult>} executeTask 分发主循环（测试/内部）
  * @property {(taskId: string) => void} cancelDelay 取消任务的 delay 槽
  * @property {() => void} close 关闭入口；之后 handleTrigger 返回 ERROR
  */

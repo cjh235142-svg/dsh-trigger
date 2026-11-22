@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 
 import { RESULT } from '../../src/contracts/index.js'
 import {
-  flushAsync,
   makeDispatcher,
   makeTask,
+  makeTaskStorage,
   makeTriggerMessage,
 } from './helpers.mjs'
 
@@ -554,14 +554,199 @@ test('B15 §14-17: 动作抛错 → error 记录，其它任务继续，stats.er
   assert.match(deps.log.text('error'), /bad/)
 })
 
-test('B15 §11.1: runTask 失败/记录写入是异步副作用，测试用 flushAsync 保证确定性', async () => {
+test('B15 §9: executeTask resolve 时状态/记录/交付副作用已完成（不依赖 flushAsync）', async () => {
   const deps = makeDispatcher()
-  deps.taskStorage.add(makeTask({ taskId: 'task-1' }))
-
-  await deps.dispatcher.handleTrigger(
-    makeTriggerMessage({ taskId: 'task-1', taskVersion: 1 }),
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'task-1',
+      action: () => ({ changes: new Map(), events: [], prompts: ['p'] }),
+    }),
   )
-  await flushAsync()
 
-  assert.equal(deps.runStore.allRecords().length, 1)
+  const result = await deps.dispatcher.executeTask({
+    rootTask: deps.taskStorage.getTaskById('task-1'),
+  })
+
+  assert.equal(result.status, 'ok')
+  assert.equal(deps.stateStore.getState('sess-1', 'task-1').executedTotal, 1)
+  assert.equal(deps.runStore.recordsFor('sess-1').length, 1)
+  assert.deepEqual(deps.delivery.calls, [{ sessionId: 'sess-1', prompt: 'p' }])
+})
+
+test('F2/§4: allTasks 跨轮去重 —— t 同轮被 e1/e2 命中只执行一次', async () => {
+  const deps = makeDispatcher()
+  const runs = []
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'a',
+      triggerEvents: ['sess-1/e0'],
+      action: () => {
+        runs.push('a')
+        return { changes: new Map(), events: ['sess-1/e1'], prompts: [] }
+      },
+    }),
+  )
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'b',
+      triggerEvents: ['sess-1/e1'],
+      action: () => {
+        runs.push('b')
+        return { changes: new Map(), events: ['sess-1/e2'], prompts: [] }
+      },
+    }),
+  )
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 't',
+      triggerEvents: ['sess-1/e1', 'sess-1/e2'],
+      action: () => {
+        runs.push('t')
+        return { changes: new Map(), events: [], prompts: [] }
+      },
+    }),
+  )
+
+  const result = await deps.dispatcher.executeTask({ rootEvent: 'sess-1/e0' })
+
+  assert.deepEqual(runs, ['a', 'b', 't'])
+  assert.equal(result.stats.executed, 3)
+  assert.equal(result.rounds, 3)
+  const tRecords = deps.runStore
+    .recordsFor('sess-1')
+    .filter((record) => record.taskId === 't')
+  assert.equal(tRecords.length, 1)
+  assert.equal(tRecords[0].detail.round, 3)
+  assert.equal(tRecords[0].detail.trigger.kind, 'event')
+  assert.equal(tRecords[0].detail.trigger.eventName, 'sess-1/e0')
+})
+
+test('F5/§9: updateVars 整调用失败 → 不派生变量变更事件、log 记录、分发继续', async () => {
+  const deps = makeDispatcher()
+  let watcherRuns = 0
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'writer',
+      action: () => ({
+        changes: new Map([['sess-1/x', 1]]),
+        events: [],
+        prompts: [],
+      }),
+    }),
+  )
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'watcher',
+      triggerEvents: ['sess-1/var:x'],
+      action: () => {
+        watcherRuns += 1
+        return { changes: new Map(), events: [], prompts: [] }
+      },
+    }),
+  )
+  deps.taskStorage.failNextUpdateVars(new Error('updateVars exploded'))
+
+  const result = await deps.dispatcher.executeTask({
+    rootTask: deps.taskStorage.getTaskById('writer'),
+  })
+
+  assert.equal(result.status, 'ok')
+  assert.deepEqual(result.stats, { executed: 1, skipped: 0, delayed: 0, errors: 0 })
+  assert.equal(watcherRuns, 0, '变量未应用时不能派生变更事件')
+  assert.equal(deps.taskStorage.updateVarsCalls.length, 1)
+  assert.equal(deps.taskStorage.vars.has('sess-1/x'), false)
+  const logText = deps.log.text('error')
+  assert.match(logText, /批量应用变量失败/)
+  assert.match(logText, /updateVars exploded/)
+})
+
+test('F8/§5.3.4/§6: 事件派生任务 filter 只在候选预检查求值一次', async () => {
+  const deps = makeDispatcher()
+  const filterResults = []
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'root',
+      action: () => ({ changes: new Map(), events: ['sess-1/e1'], prompts: [] }),
+    }),
+  )
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'child',
+      triggerEvents: ['sess-1/e1'],
+      filter: () => {
+        filterResults.push('call')
+        // 运行期结果会变化：若被二次求值，第二次会是 false。
+        return filterResults.length === 1
+      },
+    }),
+  )
+
+  const result = await deps.dispatcher.executeTask({
+    rootTask: deps.taskStorage.getTaskById('root'),
+  })
+
+  assert.deepEqual(filterResults, ['call'])
+  const childRecord = deps.runStore
+    .recordsFor('sess-1')
+    .find((record) => record.taskId === 'child')
+  assert.equal(childRecord.result, 'executed')
+  assert.equal(result.rounds, 2)
+})
+
+test('F18/§5.2: 候选预检查时 filter 能读到 triggerEvent（事件派生任务）', async () => {
+  const deps = makeDispatcher()
+  const precheckEvents = []
+  const actionEvents = []
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'root',
+      triggerEvents: ['sess-1/e0'],
+      action: () => ({ changes: new Map(), events: ['sess-1/e1'], prompts: [] }),
+    }),
+  )
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'child',
+      triggerEvents: ['sess-1/e1'],
+      filter: (options) => {
+        precheckEvents.push(options.triggerEvent)
+        return true
+      },
+      action: (options) => {
+        actionEvents.push(options.triggerEvent)
+        return { changes: new Map(), events: [], prompts: [] }
+      },
+    }),
+  )
+
+  await deps.dispatcher.executeTask({ rootEvent: 'sess-1/e0' })
+
+  assert.deepEqual(precheckEvents, ['sess-1/e1'])
+  assert.deepEqual(actionEvents, ['sess-1/e1'])
+})
+
+test('F15/§5.2: 事件级去重 —— 根事件被动作重发也只反查一次', async () => {
+  const base = makeTaskStorage()
+  const lookups = []
+  const taskStorage = {
+    ...base,
+    findTaskByEvent(fullEventNames) {
+      lookups.push([...fullEventNames])
+      return base.findTaskByEvent(fullEventNames)
+    },
+  }
+  const deps = makeDispatcher({ taskStorage })
+  deps.taskStorage.add(
+    makeTask({
+      taskId: 'echo',
+      triggerEvents: ['sess-1/e0'],
+      action: () => ({ changes: new Map(), events: ['sess-1/e0'], prompts: [] }),
+    }),
+  )
+
+  const result = await deps.dispatcher.executeTask({ rootEvent: 'sess-1/e0' })
+
+  assert.deepEqual(lookups, [['sess-1/e0']])
+  assert.equal(result.stats.executed, 1)
+  assert.equal(deps.runStore.recordsFor('sess-1').length, 1)
 })
