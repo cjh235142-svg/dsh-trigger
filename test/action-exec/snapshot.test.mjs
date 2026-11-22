@@ -217,3 +217,20 @@ test('B14 snapshot: calendar 提供的数据作为权威集合（不复活内置
   assert.equal(snapshot.isHoliday, false);
   assert.equal(snapshot.holiday, null);
 });
+
+test('B14 snapshot: calendar.getYears() 返回 undefined/null → 回退 holidayYears', async () => {
+  const { makeExecutor, shanghai } = await import('./helpers.mjs');
+  const extra = { 2030: { holidays: { '2030-06-05': '测试节' }, workdays: [] } };
+
+  for (const empty of [undefined, null]) {
+    const { executor } = makeExecutor({
+      calendar: { getYears: () => empty },
+      holidayYears: extra,
+    });
+    const snapshot = executor.createTimeSnapshot(shanghai(2030, 6, 5, 10, 0, 0));
+    assert.equal(snapshot.holidayKnown, true, String(empty));
+    assert.equal(snapshot.isHoliday, true, String(empty));
+    assert.equal(snapshot.holiday, '测试节', String(empty));
+    assert.equal(snapshot.isWorkday, false, String(empty));
+  }
+});

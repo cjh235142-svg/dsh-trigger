@@ -502,14 +502,19 @@ class TaskStorage {
   /**
    * 分发批量应用：非法项/越权/未加载目标只 logger.error 跳过，不抛。
    *
+   * 返回**实际应用**的完整名数组（顺序同输入；被跳过的项不出现），供 B15
+   * 只对真正落地的变量派生事件。
+   *
    * @param {Map<string, import('../contracts/index.js').VarValue>} changes
-   * @returns {void}
+   * @returns {string[]}
    */
   updateVars(changes) {
     this.#assertWritable();
     if (!(changes instanceof Map)) {
       throw invalidInput('updateVars: changes 必须是 Map');
     }
+    /** @type {string[]} */
+    const applied = [];
     for (const [key, value] of changes) {
       try {
         if (typeof key !== 'string') {
@@ -529,12 +534,14 @@ class TaskStorage {
           throw invalidInput(`写入目标作用域未加载: ${key}`);
         }
         list.setVar(parsed.name, value);
+        applied.push(key);
       } catch (error) {
         this.#logger.error(
           `task-model: updateVars 跳过非法项 ${String(key)}（${errorReason(error)}）`,
         );
       }
     }
+    return applied;
   }
 
   /**

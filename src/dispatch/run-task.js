@@ -97,7 +97,10 @@ export async function runTask(deps, task, context) {
       try {
         hasSlot = timer.hasTask(task.taskId, SLOT.DELAY)
       } catch (error) {
-        logger.error(`dispatch: 读取 delay 槽失败（taskId=${task.taskId}）`, error)
+        const info = errorInfo(error)
+        logger.error(
+          `dispatch: 读取 delay 槽失败（taskId=${task.taskId}，code=${info.code}）：${info.message}`,
+        )
       }
 
       if (hasSlot) {

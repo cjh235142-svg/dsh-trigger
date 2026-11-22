@@ -143,18 +143,9 @@ export function createActionExecutor(options = {}) {
   const warnState = new Set();
 
   /**
-   * 快照用的节假日数据：优先运行时 calendar（含缓存/覆盖），否则用静态 holidayYears/内置。
+   * 快照用的节假日数据：优先运行时 calendar（含缓存/覆盖）；calendar 未注入
+   * 或 `getYears()` 返回 undefined/null 时回退 holidayYears/内置（设计 §3 的承诺）。
    *
-   * @returns {Readonly<Record<string, object>> | undefined}
-   */
-  function holidayYearsForSnapshot() {
-    if (calendar !== undefined && calendar !== null) {
-      return calendar.getYears();
-    }
-    return holidayYears;
-  }
-
-  /**
    * @returns {{ holidayData?: Readonly<Record<string, object>>, holidayYears?: Readonly<Record<string, object>> }}
    */
   function holidaySnapshotOptions() {
@@ -163,7 +154,6 @@ export function createActionExecutor(options = {}) {
       if (data !== undefined && data !== null) {
         return { holidayData: data };
       }
-      return {};
     }
     return { holidayYears };
   }

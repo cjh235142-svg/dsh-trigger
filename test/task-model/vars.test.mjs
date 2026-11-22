@@ -235,7 +235,7 @@ test('B09 vars: getVarIterator 名字按字典序排序', async (t) => {
 
 test('B09 vars: updateVars 批量写不同 scope、null 删除', async (t) => {
   const { storage, log } = await makeStorage(t);
-  storage.updateVars(
+  const applied = storage.updateVars(
     new Map([
       ['global/u1', 1],
       ['s1/u2', 'two'],
@@ -244,6 +244,7 @@ test('B09 vars: updateVars 批量写不同 scope、null 删除', async (t) => {
     ]),
   );
 
+  assert.deepEqual(applied, ['global/u1', 's1/u2', 'global/globalOnly', 's1/shared']);
   assert.equal(storage.getVar(null, null, 'u1'), 1);
   assert.equal(storage.getVar('s1', null, 'u2'), 'two');
   assert.equal(storage.getVar(null, null, 'globalOnly'), undefined);
@@ -264,7 +265,11 @@ test('B09 vars: updateVars 非法项只 logger.error 跳过，不抛、不影响
     ['s1/u3', undefined],
   ]);
 
-  assert.doesNotThrow(() => storage.updateVars(changes));
+  let applied = [];
+  assert.doesNotThrow(() => {
+    applied = storage.updateVars(changes);
+  });
+  assert.deepEqual(applied, ['global/u1', 's1/u2'], '只返回实际应用的名字（顺序同输入）');
   assert.equal(storage.getVar(null, null, 'u1'), 1);
   assert.equal(storage.getVar('s1', null, 'u2'), 'two');
   assert.equal(storage.getVar(null, null, 'u3'), undefined);
@@ -379,7 +384,7 @@ test('B09 vars: resolveWriteTarget / validateWriteTarget 是纯函数（B16 创�
 test('B09 vars: updateVars 非字符串 key / 未加载作用域只 log 跳过', async (t) => {
   const { storage, log } = await makeStorage(t);
 
-  storage.updateVars(
+  const applied = storage.updateVars(
     new Map([
       [42, 'x'],
       ['s9/x', 1],
@@ -389,6 +394,7 @@ test('B09 vars: updateVars 非字符串 key / 未加载作用域只 log 跳过',
     ]),
   );
 
+  assert.deepEqual(applied, ['global/shared', 's1/shared']);
   assert.equal(storage.getVar(null, null, 'shared'), 'changed');
   assert.equal(storage.getVar('s1', 'task-1', 'shared'), 'changed-s');
   assert.equal(storage.getVar(null, null, 'x'), undefined, '非法 key 不落任何作用域');

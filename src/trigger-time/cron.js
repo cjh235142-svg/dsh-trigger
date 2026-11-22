@@ -118,7 +118,9 @@ function addPart(part, spec, values) {
  * @returns {{ values: Set<number>, star: boolean }}
  */
 function parseField(token, spec) {
-  const star = token.startsWith('*');
+  // Vixie 的 star flag 只认字面量 '*'（字段未限定）；`*/n`、`a-b/n` 都是限定字段，
+  // 必须保留已解析出的集合参与 DOM/DOW 的 star/OR 判定。
+  const star = token === '*';
   const parts = token.split(',');
 
   if (parts.length > 1 && parts.includes('*')) {

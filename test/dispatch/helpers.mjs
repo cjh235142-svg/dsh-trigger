@@ -354,13 +354,16 @@ export function makeTaskStorage() {
         failUpdateVars = null
         throw error
       }
+      const applied = []
       for (const [key, value] of changes) {
         if (value === null) {
           vars.delete(key)
         } else {
           vars.set(key, value)
         }
+        applied.push(key)
       }
+      return applied
     },
 
     getVarEventFullName(fullVarName) {

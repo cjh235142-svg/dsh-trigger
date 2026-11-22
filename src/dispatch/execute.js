@@ -9,6 +9,7 @@
  */
 
 import { checkFilter } from './filter.js'
+import { errorInfo } from './log.js'
 import { runTask } from './run-task.js'
 
 /**
@@ -138,7 +139,10 @@ export async function executeTask(deps, options = {}) {
         })
       } catch (error) {
         // runTask 内部已收口；这里是最后防线，单任务异常不能中断整次分发。
-        logger.error(`dispatch: 任务执行异常（taskId=${task.taskId}，round=${rounds}）`, error)
+        const info = errorInfo(error)
+        logger.error(
+          `dispatch: 任务执行异常（taskId=${task.taskId}，round=${rounds}，code=${info.code}）：${info.message}`,
+        )
         result = { status: 'error', events: [] }
       }
 
@@ -163,19 +167,28 @@ export async function executeTask(deps, options = {}) {
     // ② 应用本轮变量修改 + 派生变量变更事件（每轮只 updateVars 一次）。
     if (varsChangeLog.size > 0) {
       let applied = true
+      /** @type {string[]} */
+      let appliedNames = []
       try {
-        taskStorage.updateVars(varsChangeLog)
+        appliedNames = taskStorage.updateVars(varsChangeLog)
       } catch (error) {
         // 整调用失败：本轮变量没有应用，不能派生变更事件（否则监听者读到旧值）。
         applied = false
-        logger.error('dispatch: 批量应用变量失败，跳过本轮变量变更事件', error)
+        const info = errorInfo(error)
+        logger.error(
+          `dispatch: 批量应用变量失败，跳过本轮变量变更事件（code=${info.code}）：${info.message}`,
+        )
       }
       if (applied) {
-        for (const fullName of varsChangeLog.keys()) {
+        // 只对 B09 实际应用的名字派生事件：未加载作用域/非法项被跳过，不能派发。
+        for (const fullName of appliedNames) {
           try {
             pushEvent(taskStorage.getVarEventFullName(fullName))
           } catch (error) {
-            logger.error(`dispatch: 派生变量变更事件失败（name=${fullName}）`, error)
+            const info = errorInfo(error)
+            logger.error(
+              `dispatch: 派生变量变更事件失败（name=${fullName}，code=${info.code}）：${info.message}`,
+            )
           }
         }
       }
@@ -191,7 +204,10 @@ export async function executeTask(deps, options = {}) {
       try {
         candidates = taskStorage.findTaskByEvent([eventName])
       } catch (error) {
-        logger.error(`dispatch: 事件反查失败（eventName=${eventName}）`, error)
+        const info = errorInfo(error)
+        logger.error(
+          `dispatch: 事件反查失败（eventName=${eventName}，code=${info.code}）：${info.message}`,
+        )
         continue
       }
       for (const task of candidates) {
@@ -214,7 +230,10 @@ export async function executeTask(deps, options = {}) {
           probe: null,
         })
       } catch (error) {
-        logger.error(`dispatch: 候选任务预过滤失败（taskId=${taskId}）`, error)
+        const info = errorInfo(error)
+        logger.error(
+          `dispatch: 候选任务预过滤失败（taskId=${taskId}，code=${info.code}）：${info.message}`,
+        )
         passed = false
       }
       if (passed) {

@@ -220,7 +220,7 @@ test('B13: nextAt 对未知任务返回 null', () => {
 
 // ---- 单飞防御（§10-20） ----
 
-test('B13 §10-20: 执行中再次触发（防御路径）→ log warn，不重复执行、不 rearm', async () => {
+test('B13 §10-20: 执行中再次触发（防御路径）→ log warn、不重复执行、必须 rearm', async () => {
   const harness = startFlight();
   const requestsBefore = harness.security.shellRequests.length;
 
@@ -229,16 +229,59 @@ test('B13 §10-20: 执行中再次触发（防御路径）→ log warn，不重�
   harness.timer.fire(harness.task.taskId);
   await flush();
 
-  assert.equal(harness.security.shellRequests.length, requestsBefore);
-  assert.equal(harness.timer.size(), 0);
+  assert.equal(harness.security.shellRequests.length, requestsBefore, '不得启动第二个探针');
   assert.equal(harness.log.warnings().length, 1);
   assert.match(harness.log.text('warn'), /执行中|in-flight|单飞/);
 
-  // 旧探针 settle 后因 epoch 不匹配被丢弃，不会补一次 rearm。
+  // 在飞不能吞掉轮询：必须排下一次，否则永久停摆。
+  assert.equal(harness.timer.size(), 1);
+  assert.equal(
+    harness.timer.get(harness.task.taskId).at,
+    harness.clock.now() + 5_000,
+  );
+
+  // 旧探针 settle 后因 epoch 不匹配被丢弃，但新排期保留。
   harness.gate.resolve(shellResult());
   await flush();
   assert.equal(harness.send.messages.length, 0);
-  assert.equal(harness.timer.size(), 0);
+  assert.equal(harness.timer.has(harness.task.taskId), true);
+});
+
+test('B13 §7.2/§10-20: 在飞跨 remove+listen 仍单飞，新 tick warn 并 rearm，放行后继续轮询', async () => {
+  const harness = startFlight();
+  harness.trigger.remove(harness.ctx, harness.task);
+
+  // 新版本重新 listen：旧探针的 Promise 仍在飞。
+  const next = replaceTask(harness);
+  harness.trigger.listen(harness.ctx, next);
+  const requestsBefore = harness.security.shellRequests.length;
+
+  harness.timer.fire(next.taskId);
+  await flush();
+
+  assert.equal(
+    harness.security.shellRequests.length,
+    requestsBefore,
+    '旧探针未 settle 前不得启动第二个探针',
+  );
+  assert.equal(harness.log.warnings().length, 1);
+  assert.equal(harness.timer.has(next.taskId), true, '被单飞挡下的 tick 必须 rearm');
+  assert.equal(harness.timer.get(next.taskId).at, harness.clock.now() + 5_000);
+
+  // 旧探针 settle：按 epoch/版本丢弃，不影响新排期。
+  harness.gate.resolve(shellResult({ stdout: 'stale' }));
+  await flush();
+  assert.equal(harness.send.messages.length, 0);
+  assert.equal(harness.timer.get(next.taskId).at, harness.clock.now() + 5_000);
+
+  // 排期到点后新探针正常执行（gate 已放行），轮询继续。
+  harness.clock.advance(5_000);
+  harness.timer.fire(next.taskId);
+  await flush();
+  assert.equal(harness.security.shellRequests.length, requestsBefore + 1);
+  assert.equal(harness.send.messages.length, 1);
+  assert.equal(harness.send.messages[0].taskVersion, next.version);
+  assert.equal(harness.timer.has(next.taskId), true);
 });
 
 test('B13 §10-27: remove 后重新 listen（新版本）能正常开始新一轮轮询', async () => {

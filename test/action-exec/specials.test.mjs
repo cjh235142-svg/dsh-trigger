@@ -160,20 +160,21 @@ test('sendPrompt：渲染模板（可读变量与 pending changes）、收集并
   assert.deepEqual(ordered.prompts, ['a', 'b']);
 });
 
-test('sendPrompt：promptPool 两种写法 —— 一次渲染语义', () => {
+test('sendPrompt：promptPool 推荐写法渲染一次；{{promptPool(...)}} 不二次展开（已确认限制）', () => {
   const poolStore = makePoolStore({ prompts: { greet: ['{{taskName}} 你好'] } });
   const { executor, expressionEngine: engine } = makeExecutor({ poolStore });
   const task = makeTask({ name: '值班' });
 
-  // 写法 1：promptPool 作为 sendPrompt 的参数 → 原文作为模板渲染一次
-  const once = run(executor, engine, 'sendPrompt(promptPool("greet"))', task);
-  assert.equal(once.value, '值班 你好');
-  assert.deepEqual(once.prompts, ['值班 你好']);
+  // 推荐：promptPool 作为 sendPrompt 的参数 → 池原文作为模板渲染一次。
+  const recommended = run(executor, engine, 'sendPrompt(promptPool("greet"))', task);
+  assert.equal(recommended.value, '值班 你好');
+  assert.deepEqual(recommended.prompts, ['值班 你好']);
 
-  // 写法 2：模板里插值 promptPool → 只渲染一遍，输出原样花括号
-  const onceInTemplate = run(executor, engine, 'sendPrompt("{{promptPool(\\"greet\\")}}")', task);
-  assert.equal(onceInTemplate.value, '{{taskName}} 你好');
-  assert.deepEqual(onceInTemplate.prompts, ['{{taskName}} 你好']);
+  // 已确认限制：模板里插值 promptPool 只插入原文，B01 单遍渲染不会再展开一次。
+  const nested = run(executor, engine, 'sendPrompt("{{promptPool(\\"greet\\")}}")', task);
+  assert.equal(nested.value, '{{taskName}} 你好');
+  assert.deepEqual(nested.prompts, ['{{taskName}} 你好']);
+  assert.notEqual(nested.prompts[0], recommended.prompts[0], '两种写法不等价');
 });
 
 test('sendPrompt：空串返回 None 不收集；缺失 promptPool 池渲染为空串', () => {

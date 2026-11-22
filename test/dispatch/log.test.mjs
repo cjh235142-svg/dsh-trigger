@@ -68,6 +68,89 @@ test('F4/§8/§13: 注入抛错 logger，handleTrigger 不 reject、仍返回 RE
   )
 })
 
+/**
+ * 构造携带表达式原文的异常（实现若把 error 对象传给 logger，本测试会抓到）。
+ *
+ * @param {string} message
+ */
+function makeBoom(message) {
+  const error = new Error(message)
+  error.code = 'internal-error'
+  error.expression = 'SECRET_EXPRESSION'
+  return error
+}
+
+/** 日志参数只能是被提取/拼接后的字符串，且不能出现表达式原文。 */
+function assertStringOnlyLogs(log) {
+  for (const entry of log.entries) {
+    for (const arg of entry.args) {
+      assert.equal(typeof arg, 'string', `日志参数只能是字符串（level=${entry.level}）`)
+    }
+  }
+  const all = log.entries
+    .map((entry) => entry.args.map((arg) => String(arg)).join(' '))
+    .join('\n')
+  assert.doesNotMatch(all, /SECRET_EXPRESSION/)
+}
+
+test('F14/§9/§12: execute/runTask 的错误日志只传字符串（不携带 Error 对象/表达式原文）', async () => {
+  const message = (overrides = {}) =>
+    makeTriggerMessage({ taskId: 'task-1', taskVersion: 1, ...overrides })
+
+  // ① updateVars 抛错（execute.js ②）。
+  const d1 = makeDispatcher()
+  d1.taskStorage.add(
+    makeTask({
+      action: () => ({ changes: new Map([['sess-1/x', 1]]), events: [], prompts: [] }),
+    }),
+  )
+  d1.taskStorage.failNextUpdateVars(makeBoom('updateVars exploded'))
+  assert.equal(await d1.dispatcher.handleTrigger(message()), RESULT.OK)
+  assertStringOnlyLogs(d1.log)
+  assert.match(d1.log.text('error'), /updateVars exploded/)
+
+  // ② 事件反查抛错（execute.js ③）。
+  const d2 = makeDispatcher()
+  d2.taskStorage.add(
+    makeTask({
+      action: () => ({ changes: new Map(), events: ['sess-1/e1'], prompts: [] }),
+    }),
+  )
+  d2.taskStorage.findTaskByEvent = () => {
+    throw makeBoom('findTaskByEvent exploded')
+  }
+  assert.equal(await d2.dispatcher.handleTrigger(message()), RESULT.OK)
+  assertStringOnlyLogs(d2.log)
+  assert.match(d2.log.text('error'), /findTaskByEvent exploded/)
+
+  // ③ 候选预过滤抛错（execute.js ④）。
+  const d3 = makeDispatcher()
+  d3.taskStorage.add(
+    makeTask({
+      action: () => ({ changes: new Map(), events: ['sess-1/e1'], prompts: [] }),
+    }),
+  )
+  d3.taskStorage.add(
+    makeTask({ taskId: 'watcher', triggerEvents: ['sess-1/e1'], filter: true }),
+  )
+  d3.actionExecutor.runFilter = () => {
+    throw makeBoom('prefilter exploded')
+  }
+  assert.equal(await d3.dispatcher.handleTrigger(message()), RESULT.OK)
+  assertStringOnlyLogs(d3.log)
+  assert.match(d3.log.text('error'), /prefilter exploded/)
+
+  // ④ runTask 读取 delay 槽抛错（run-task.js）。
+  const d4 = makeDispatcher()
+  d4.taskStorage.add(makeTask({ delayConfig: { delayMs: 1_000 } }))
+  d4.timer.hasTask = () => {
+    throw makeBoom('delay slot exploded')
+  }
+  assert.equal(await d4.dispatcher.handleTrigger(message()), RESULT.DELAYED)
+  assertStringOnlyLogs(d4.log)
+  assert.match(d4.log.text('error'), /delay slot exploded/)
+})
+
 test('F4/§12: 异常路径返回 ERROR，且只记录 code/message（不打印 error 对象）', async () => {
   const deps = makeDispatcher()
   const boom = new Error('storage exploded')

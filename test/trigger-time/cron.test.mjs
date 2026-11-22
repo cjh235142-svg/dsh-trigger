@@ -57,8 +57,18 @@ test('B11 §10-11: cron 记录日/周的 * 标志（Vixie OR 语义用）', () =
   assert.equal(dowRestricted.dayOfMonthStar, true);
   assert.equal(dowRestricted.dayOfWeekStar, false);
 
-  // */n 仍以 * 开头，视为未限定日/周（避免 OR 语义把每天匹配掉）。
-  assert.equal(parseCronExpression('0 0 */2 * *').dayOfMonthStar, true);
+  // 只有字面量 * 才是未限定；*/n、a-b/n 都是限定字段。
+  const domStep = parseCronExpression('0 0 */2 * *');
+  assert.equal(domStep.dayOfMonthStar, false);
+  assert.equal(domStep.dayOfWeekStar, true);
+  assert.deepEqual(sorted(domStep.days), [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31]);
+
+  const dowStep = parseCronExpression('0 0 * * */2');
+  assert.equal(dowStep.dayOfMonthStar, true);
+  assert.equal(dowStep.dayOfWeekStar, false);
+  assert.deepEqual(sorted(dowStep.weekdays), [0, 2, 4, 6]);
+
+  assert.equal(parseCronExpression('0 0 1-31/2 * *').dayOfMonthStar, false);
 });
 
 test('B11 §10-11: parseCronExpression 直接拒绝非字符串', () => {
@@ -117,6 +127,37 @@ test('B11 §10-11: nextCron 步长/列表/范围/星期', () => {
   assert.equal(
     next('0 0 1 * 1', Date.UTC(2026, 0, 2, 0, 0, 0)),
     Date.UTC(2026, 0, 5, 0, 0, 0),
+  );
+});
+
+test('B11 §10-11: DOM/DOW 的 */n 是限定字段（star/OR 语义）', () => {
+  const SH = 'Asia/Shanghai';
+  // 2026-11-22 00:00 +08（周日）
+  const from = Date.UTC(2026, 10, 21, 16, 0, 0);
+
+  // DOM 的 */2 从字段下界 1 展开 → 奇数日；22 日不匹配，下一次是 23 日。
+  assert.equal(
+    nextCron('0 0 */2 * *', from, SH),
+    Date.UTC(2026, 10, 22, 16, 0, 0),
+    '*/2 不是未限定；22 日为偶数不匹配，下一次 23 日',
+  );
+  // DOW 的 */2 = {0,2,4,6}（周日/二/四/六）；从周日 00:00 起下一个是周二 24 日。
+  assert.equal(
+    nextCron('0 0 * * */2', from, SH),
+    Date.UTC(2026, 10, 23, 16, 0, 0),
+    'DOW */2 只匹配偶数星期',
+  );
+  // 两者都限定 → OR：周一或奇数日；23 日两者都命中。
+  assert.equal(
+    nextCron('0 0 */2 * 1', from, SH),
+    Date.UTC(2026, 10, 22, 16, 0, 0),
+    '两个字段都受限时取 OR',
+  );
+  // 若把 */2 误当成未限定，这里会退化成只看周日（下一次 11-29）；正确结果是 23 日（奇数日）。
+  assert.equal(
+    nextCron('0 0 */2 * 0', from, SH),
+    Date.UTC(2026, 10, 22, 16, 0, 0),
+    'DOM */2 已限定，与 DOW 取 OR',
   );
 });
 
@@ -255,9 +296,10 @@ test('B11: cron remove 删除已有槽，缺失时静默', () => {
   assert.equal(harness.timer.deletes().length, 1);
 });
 
-test('B11 §5.4: DOM/DOW 同时受限取 OR；*/n 视为未限定', () => {
+test('B11 §5.4: DOM/DOW 同时受限取 OR；*/n 是限定字段', () => {
   // 2026-01-31 之后：2/1 周日，DOM=1 命中；只有 DOW-only 实现会跳过。
   assert.equal(next('0 0 1 * 1', Date.UTC(2026, 0, 31, 12), UTC), Date.UTC(2026, 1, 1, 0));
-  // '0 0 */1 * 1' 的 */1 视为 star → 每周一；from 2026-01-01（周四）→ 1/5 周一。
-  assert.equal(next('0 0 */1 * 1', Date.UTC(2026, 0, 1, 12), UTC), Date.UTC(2026, 0, 5, 0));
+  // '0 0 */1 * 1' 的 DOM 集合是 1..31（限定但覆盖全部日期），与周一取 OR → 每天；
+  // 只有把 */1 当成未限定（bug）时才会退化成一星期一次。
+  assert.equal(next('0 0 */1 * 1', Date.UTC(2026, 0, 1, 12), UTC), Date.UTC(2026, 0, 2, 0));
 });

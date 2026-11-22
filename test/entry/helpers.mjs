@@ -192,7 +192,7 @@ export function makeFakeModules(overrides = {}) {
     getEventFullName: (name) => name,
     getTaskById: () => undefined,
     findTaskByEvent: () => [],
-    updateVars: () => {},
+    updateVars: () => [],
     getVarEventFullName: (name) => name,
     deleteTask: async () => {},
   })

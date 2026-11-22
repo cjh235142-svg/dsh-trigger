@@ -744,7 +744,7 @@ export function isOpt(value) {
  * @property {(sessionId: string | null, taskId: string | null, name: string, value: VarValue) => void} setVar
  *   null = 删除
  * @property {(sessionId: string | null) => ReadonlyArray<{ name: string, value: VarValue }>} getVarIterator
- * @property {(changes: Map<string, VarValue>) => void} updateVars 分发批量应用；单条非法只记 log 跳过
+ * @property {(changes: Map<string, VarValue>) => string[]} updateVars 分发批量应用；单条非法只记 log 跳过，返回实际应用的完整名（顺序同输入）
  * @property {(sessionId: string | null, name: string) => string} getEventFullName 裸名补全 / 已带前缀原样
  * @property {(fullVarName: string) => string} getVarEventFullName global/x → global/var:x
  * @property {(fullEventNames: readonly string[]) => Task[]} findTaskByEvent 去重、稳定顺序、不含 available=false

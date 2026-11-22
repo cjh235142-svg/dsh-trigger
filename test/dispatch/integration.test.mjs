@@ -74,7 +74,7 @@ async function makeRealStack({ clock, seeds, maxRounds, functions }) {
     ...(maxRounds === undefined ? {} : { maxRounds }),
   })
 
-  return { stub, configStore, stateStore, storage, real, dispatcher }
+  return { stub, storageLog, configStore, stateStore, storage, real, dispatcher }
 }
 
 test('B15 集成（真实 B14）：filter/action 求值、事件、变量与提示词走完整管线', async () => {
@@ -255,4 +255,57 @@ test('F9 集成（真实 B09）：裸名/非法完整名 → INVALID、无快照
 
   assert.equal(stub.actionExecutor.snapshotCalls.length, 0)
   assert.equal(stub.runStore.allRecords().length, 0)
+})
+
+test('F10 集成（真实 B09+B14）：全局任务写未加载会话的 <sid>/x → 不应用、不派发该 var 事件', async (t) => {
+  const clock = makeClock(1_000_000)
+  const seeds = new Map([
+    [
+      null,
+      [
+        makeConfig({
+          taskId: 'writer',
+          // 全局任务：写一个未加载会话的变量（B09 会跳过）+ 一个正常 global 变量。
+          actionConfig: '${sess-9/x} = 1; ${global/ok} = 2',
+        }),
+        makeConfig({
+          taskId: 'watch',
+          triggerType: 'event',
+          triggerConfig: { event: 'global/var:ok' },
+          triggerEvents: ['sess-9/var:x', 'global/var:ok'],
+          actionConfig: 'hits = hits + 1',
+        }),
+      ],
+    ],
+  ])
+  const { stub, storageLog, configStore, storage, dispatcher } = await makeRealStack({
+    clock,
+    seeds,
+  })
+  t.after(async () => {
+    await storage.close()
+    await configStore.close()
+  })
+
+  storage.setVar(null, null, 'hits', 0)
+
+  assert.equal(
+    await dispatcher.handleTrigger(
+      makeTriggerMessage({ taskId: 'writer', taskVersion: 0, triggerUtcTime: 1_000_000 }),
+    ),
+    RESULT.OK,
+  )
+
+  // 正常项已应用；未加载会话的项被跳过。
+  assert.equal(storage.getVar(null, null, 'ok'), 2)
+  assert.equal(storage.getVar('sess-9', null, 'x'), undefined)
+  assert.ok(
+    storageLog.errors().some((entry) => String(entry.args[0]).includes('sess-9/x')),
+    'B09 应记录跳过未加载作用域',
+  )
+
+  // 只有实际应用的 global/var:ok 派生了变量变更事件 → watch 执行一次并读到新值。
+  const watchRecords = stub.runStore.recordsFor(null).filter((record) => record.taskId === 'watch')
+  assert.equal(watchRecords.length, 1)
+  assert.equal(storage.getVar(null, null, 'hits'), 1)
 })

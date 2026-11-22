@@ -18,7 +18,7 @@ import { StoreError } from '../core/errors.js';
 import { TriggerCoreError } from '../trigger-core/errors.js';
 import { clampTimeout } from '../security/limits.js';
 import { compile, evaluate } from '../expression/index.js';
-import { resolveTimeSnapshot } from '../action-exec/snapshot.js';
+import { resolveTimeSnapshot } from '../core/snapshot.js';
 import { SLOT } from '../contracts/index.js';
 import { buildTriggerMessage, scheduleGuarded } from '../trigger-core/index.js';
 import {
@@ -245,11 +245,21 @@ function createProbeTrigger(options) {
    * @type {Map<string, {
    *   epoch: number,
    *   burstUntil: number,
-   *   inFlight: boolean,
    *   nextAt: number | null,
    * }>}
    */
   const states = new Map();
+
+  /**
+   * 跨 listen/remove 的单飞标记：taskId → 本次 in-flight token。
+   *
+   * 必须独立于 `states`：remove 会删除 state（并递增 epoch），但旧探针 Promise
+   * 仍在飞；若把标记放在 state 里，重新 listen 后的新 state 会以为没有在飞，
+   * 从而并发第二个探针。标记由 probe settle 时按 token 清理（避免误清新探针）。
+   *
+   * @type {Map<string, symbol>}
+   */
+  const inFlightTokens = new Map();
   const conditionCache = createConditionCache(expression);
 
   /**
@@ -257,17 +267,26 @@ function createProbeTrigger(options) {
    * @returns {{
    *   epoch: number,
    *   burstUntil: number,
-   *   inFlight: boolean,
    *   nextAt: number | null,
    * }}
    */
   function ensureState(taskId) {
     let state = states.get(taskId);
     if (state === undefined) {
-      state = { epoch: 0, burstUntil: 0, inFlight: false, nextAt: null };
+      state = { epoch: 0, burstUntil: 0, nextAt: null };
       states.set(taskId, state);
     }
     return state;
+  }
+
+  /**
+   * @param {string} taskId
+   * @param {symbol} token
+   */
+  function clearInFlight(taskId, token) {
+    if (inFlightTokens.get(taskId) === token) {
+      inFlightTokens.delete(taskId);
+    }
   }
 
   /**
@@ -400,16 +419,6 @@ function createProbeTrigger(options) {
 
     const epoch = state.epoch;
 
-    // 防御：正常模型下执行期间没有下一次排期；若异常时序命中，只 log 不重排。
-    if (state.inFlight) {
-      logSafely(
-        ctx.logger,
-        'warn',
-        `B13: 探针执行中，跳过重复触发（taskId=${taskId}）`,
-      );
-      return;
-    }
-
     let policy;
     try {
       policy = parseBaseConfig(kind, current.config?.triggerConfig);
@@ -423,14 +432,29 @@ function createProbeTrigger(options) {
       return;
     }
 
-    state.inFlight = true;
+    // 单飞按 taskId 跨 remove/listen 生效：正常模型下执行期间没有下一次排期；
+    // 但 update/re-listen 会插入新排期，若旧探针仍在飞，这里不能启动第二个，
+    // 也不能直接 return（否则轮询链永久停摆），必须重新排下一次。
+    if (inFlightTokens.has(taskId)) {
+      logSafely(
+        ctx.logger,
+        'warn',
+        `B13: 探针执行中，跳过重复触发并重新排期（taskId=${taskId}）`,
+      );
+      const now = ctx.clock.now();
+      scheduleNext(ctx, current, state, now + nextDelay(state, policy, now));
+      return;
+    }
+
     state.nextAt = null;
+    const token = Symbol(taskId);
+    inFlightTokens.set(taskId, token);
 
     let result;
     try {
       result = await execute(security, current.config.triggerConfig);
     } catch (error) {
-      state.inFlight = false;
+      clearInFlight(taskId, token);
       const fresh = readFreshTask(ctx, current, state, epoch);
       if (fresh === null) {
         return;
@@ -446,7 +470,7 @@ function createProbeTrigger(options) {
       return;
     }
 
-    state.inFlight = false;
+    clearInFlight(taskId, token);
 
     const fresh = readFreshTask(ctx, current, state, epoch);
     if (fresh === null) {
@@ -540,8 +564,8 @@ function createProbeTrigger(options) {
       const state = ensureState(task.taskId);
       state.epoch += 1;
       state.burstUntil = 0;
-      // 不重置 inFlight：旧 Promise 属于旧 epoch，settle 后自行丢弃；
-      // 保留标记可让"执行中"的防御路径在异常时序下生效。
+      // 不重置 inFlightTokens：旧探针属于旧 epoch，settle 后自行丢弃；
+      // 保留标记可让 re-listen 后的新排期在异常时序下仍保持单飞。
 
       const at = ctx.clock.now() + policy.intervalMs;
       scheduleNext(ctx, task, state, at);
@@ -574,11 +598,11 @@ function createProbeTrigger(options) {
       const state = states.get(taskId);
       if (state !== undefined) {
         state.epoch += 1;
-        state.inFlight = false;
         state.burstUntil = 0;
         state.nextAt = null;
         states.delete(taskId);
       }
+      // 不清理 inFlightTokens：旧探针可能仍在飞，其 settle 时按 token 自行清理。
       conditionCache.delete(taskId);
     },
 
