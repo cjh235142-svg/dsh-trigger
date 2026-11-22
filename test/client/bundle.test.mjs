@@ -74,5 +74,10 @@ test('committed lib/client.js registers a working CJS factory', () => {
   assert.equal(typeof exports.apply, 'function')
   assert.equal(typeof exports.resolveActiveSessionId, 'function')
   assert.ok(Array.isArray(exports.inject))
-  assert.deepEqual([...exports.inject].sort(), ['locale', 'remote', 'slots'])
+  assert.deepEqual(
+    [...exports.inject].sort(),
+    ['locale', 'remote', 'sidebarRight', 'sidebarRightTabs', 'slots'],
+  )
+  assert.equal(exports.TASK_TAB_ID, 'trigger-task')
+  assert.equal(exports.TASK_TAB_KIND, 'trigger-task')
 })

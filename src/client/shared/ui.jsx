@@ -6,9 +6,10 @@
  * `react/jsx-runtime`.
  */
 
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { focusableElements, nextFocusTarget } from './focus.js'
+import { tableRowProps } from './table-row.js'
 
 /* ------------------------------------------------------------------ icons */
 
@@ -213,11 +214,9 @@ export function Table({ columns, rows, rowKey, onRowClick = undefined, empty = n
       </thead>
       <tbody>
         {rows.map((row, index) => (
-          <tr
-            key={rowKey(row, index)}
-            onClick={onRowClick === undefined ? undefined : () => onRowClick(row)}
-            style={onRowClick === undefined ? undefined : { cursor: 'pointer' }}
-          >
+          // Clickable rows are keyboard-reachable (Tab to focus, Enter/Space to
+          // open); `tableRowProps` is a pure helper so this stays testable.
+          <tr key={rowKey(row, index)} {...tableRowProps(row, onRowClick)}>
             {columns.map((column) => (
               <td key={column.key}>{column.render === undefined ? row[column.key] : column.render(row)}</td>
             ))}
@@ -284,7 +283,7 @@ export function ErrorBar({ error, onRetry = undefined, retryLabel = undefined, l
 /**
  * @param {{ open: boolean, title: string, onClose: () => void, children?: any, footer?: any, closeLabel?: string }} props
  */
-export function Dialog({ open, title, onClose, children = null, footer = null, closeLabel = 'Close' }) {
+export function Dialog({ open, title, onClose, children = null, footer = null, closeLabel = 'Close', className = '', initialFocusSelector = undefined }) {
   const titleId = useId()
   const dialogRef = useRef(null)
   const restoreFocusRef = useRef(null)
@@ -304,9 +303,13 @@ export function Dialog({ open, title, onClose, children = null, footer = null, c
         ? active
         : null
 
-    // Focus the first focusable element, falling back to the dialog container
-    // itself (`tabIndex={-1}` makes it programmatically focusable).
-    const initial = focusableElements(dialog)[0] ?? dialog
+    // Focus the caller's preferred field when given, otherwise the first
+    // focusable element, falling back to the container itself
+    // (`tabIndex={-1}` makes it programmatically focusable).
+    const preferred = typeof initialFocusSelector === 'string' && initialFocusSelector !== ''
+      ? dialog.querySelector?.(initialFocusSelector)
+      : null
+    const initial = preferred ?? focusableElements(dialog)[0] ?? dialog
     if (typeof initial.focus === 'function') initial.focus()
 
     const onKeyDown = (event) => {
@@ -336,7 +339,7 @@ export function Dialog({ open, title, onClose, children = null, footer = null, c
       restoreFocusRef.current = null
       if (restore !== null && typeof restore.focus === 'function') restore.focus()
     }
-  }, [open])
+  }, [open, initialFocusSelector])
 
   if (!open) return null
   return (
@@ -345,7 +348,7 @@ export function Dialog({ open, title, onClose, children = null, footer = null, c
     }}>
       <div
         ref={dialogRef}
-        className="dsh-trigger-dialog"
+        className={`dsh-trigger-dialog${className === '' ? '' : ` ${className}`}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -361,6 +364,323 @@ export function Dialog({ open, title, onClose, children = null, footer = null, c
         {footer === null ? null : <div className="dsh-trigger-dialog-foot">{footer}</div>}
       </div>
     </div>
+  )
+}
+
+
+/* ----------------------------------------------------------- form fields */
+
+/**
+ * Labelled form row.
+ *
+ * @param {{
+ *   label?: string,
+ *   htmlFor?: string,
+ *   hint?: string,
+ *   error?: string,
+ *   required?: boolean,
+ *   className?: string,
+ *   children?: any,
+ * }} props
+ */
+export function Field({ label = undefined, htmlFor = undefined, hint = undefined, error = undefined, required = false, className = '', children }) {
+  return (
+    <div className={`dsh-trigger-field${className === '' ? '' : ` ${className}`}`}>
+      {label === undefined ? null : (
+        <label className="dsh-trigger-field-label" htmlFor={htmlFor}>
+          {label}
+          {required === true ? <span className="dsh-trigger-field-required" aria-hidden="true">*</span> : null}
+        </label>
+      )}
+      {children}
+      {hint === undefined ? null : <p className="dsh-trigger-field-hint">{hint}</p>}
+      {error === undefined || error === '' ? null : <p className="dsh-trigger-field-error" role="alert">{error}</p>}
+    </div>
+  )
+}
+
+/**
+ * @param {{ className?: string } & Record<string, any>} props
+ */
+export function Input({ className = '', ...rest }) {
+  return <input className={`dsh-trigger-input${className === '' ? '' : ` ${className}`}`} {...rest} />
+}
+
+/**
+ * @param {{ className?: string, rows?: number } & Record<string, any>} props
+ */
+export function Textarea({ className = '', rows = 3, ...rest }) {
+  return <textarea className={`dsh-trigger-textarea${className === '' ? '' : ` ${className}`}`} rows={rows} {...rest} />
+}
+
+/** Monospace textarea for expressions and commands. */
+export function CodeInput({ className = '', rows = 3, ...rest }) {
+  return (
+    <Textarea
+      className={`dsh-trigger-code-input${className === '' ? '' : ` ${className}`}`}
+      rows={rows}
+      spellCheck={false}
+      {...rest}
+    />
+  )
+}
+
+/**
+ * @param {{
+ *   options?: Array<{ value: string, label: string, disabled?: boolean }>,
+ *   className?: string,
+ *   children?: any,
+ * }} & Record<string, any>} props
+ */
+export function Select({ options = undefined, className = '', children = null, ...rest }) {
+  return (
+    <select className={`dsh-trigger-select${className === '' ? '' : ` ${className}`}`} {...rest}>
+      {Array.isArray(options)
+        ? options.map((option) => (
+            <option key={option.value} value={option.value} disabled={option.disabled === true}>
+              {option.label}
+            </option>
+          ))
+        : null}
+      {children}
+    </select>
+  )
+}
+
+/**
+ * @param {{ checked: boolean, onChange: (checked: boolean) => void, label: string, disabled?: boolean, className?: string }} props
+ */
+export function Checkbox({ checked, onChange, label, disabled = false, className = '' }) {
+  return (
+    <label className={`dsh-trigger-checkbox${className === '' ? '' : ` ${className}`}`}>
+      <input
+        type="checkbox"
+        checked={checked === true}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span>{label}</span>
+    </label>
+  )
+}
+
+/**
+ * @param {{ legend: string, children?: any, className?: string }} props
+ */
+export function Fieldset({ legend, children, className = '' }) {
+  return (
+    <fieldset className={`dsh-trigger-fieldset${className === '' ? '' : ` ${className}`}`}>
+      <legend className="dsh-trigger-fieldset-legend">{legend}</legend>
+      {children}
+    </fieldset>
+  )
+}
+
+/**
+ * @param {{ className?: string } & Record<string, any>} props
+ */
+export function NumberInput({ className = '', ...rest }) {
+  return <Input type="number" inputMode="numeric" className={`dsh-trigger-number${className === '' ? '' : ` ${className}`}`} {...rest} />
+}
+
+/**
+ * @param {{ className?: string } & Record<string, any>} props
+ */
+export function DateTimeInput({ className = '', step = 1, ...rest }) {
+  return <Input type="datetime-local" step={step} className={`dsh-trigger-datetime${className === '' ? '' : ` ${className}`}`} {...rest} />
+}
+
+/**
+ * P6 reserved: unused by P4 (kept for the P6 variable/pool editors).
+ *
+ * Generic list with an optional add button; removal is the caller's renderItem.
+ *
+ * @param {{
+ *   items?: any[],
+ *   onChange: (items: any[]) => void,
+ *   renderItem: (item: any, index: number) => any,
+ *   onAdd?: (items: any[]) => any[],
+ *   addLabel?: string,
+ *   className?: string,
+ *   empty?: any,
+ * }} props
+ */
+export function ListEditor({ items = [], onChange, renderItem, onAdd = undefined, addLabel = undefined, className = '', empty = null }) {
+  const list = Array.isArray(items) ? items : []
+  function add() {
+    if (typeof onAdd === 'function') onChange(onAdd(list))
+  }
+  return (
+    <div className={`dsh-trigger-list-editor${className === '' ? '' : ` ${className}`}`}>
+      {list.length === 0 ? empty : (
+        <ul className="dsh-trigger-list-editor-items">
+          {list.map((item, index) => (
+            <li key={index} className="dsh-trigger-list-editor-item">{renderItem(item, index)}</li>
+          ))}
+        </ul>
+      )}
+      {typeof onAdd !== 'function' ? null : (
+        <Button variant="quiet" onClick={add}>{addLabel}</Button>
+      )}
+    </div>
+  )
+}
+
+/**
+ * P6 reserved: unused by P4 (kept for the P6 variable/pool editors).
+ *
+ * Comma-free tag editor: Enter adds the draft, each tag has a remove button.
+ *
+ * @param {{
+ *   value?: string[],
+ *   onChange: (tags: string[]) => void,
+ *   placeholder?: string,
+ *   addLabel?: string,
+ *   removeLabel?: string,
+ *   disabled?: boolean,
+ *   className?: string,
+ * }} props
+ */
+export function TagInput({ value = [], onChange, placeholder = undefined, addLabel = 'Add', removeLabel = 'Remove', disabled = false, className = '' }) {
+  const [draft, setDraft] = useState('')
+  const tags = Array.isArray(value) ? value : []
+  function commit() {
+    const next = draft.trim()
+    if (next === '') return
+    onChange([...tags, next])
+    setDraft('')
+  }
+  return (
+    <div className={`dsh-trigger-taginput${className === '' ? '' : ` ${className}`}`}>
+      {tags.length === 0 ? null : (
+        <ul className="dsh-trigger-taginput-tags">
+          {tags.map((tag, index) => (
+            <li key={`${tag}:${index}`} className="dsh-trigger-tag">
+              <span>{tag}</span>
+              <button
+                type="button"
+                className="dsh-trigger-tag-remove"
+                aria-label={`${removeLabel}: ${tag}`}
+                disabled={disabled}
+                onClick={() => onChange(tags.filter((_, position) => position !== index))}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="dsh-trigger-taginput-row">
+        <Input
+          value={draft}
+          placeholder={placeholder}
+          disabled={disabled}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              commit()
+            }
+          }}
+        />
+        <Button onClick={commit} disabled={disabled || draft.trim() === ''}>{addLabel}</Button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * P6 reserved: unused by P4 (kept for the P6 variable/pool editors).
+ *
+ * Click-to-edit text. Enter commits, Escape cancels, blur commits.
+ *
+ * @param {{
+ *   value: string,
+ *   onCommit: (value: string) => void,
+ *   label: string,
+ *   placeholder?: string,
+ *   disabled?: boolean,
+ *   className?: string,
+ * }} props
+ */
+export function InlineEdit({ value, onCommit, label, placeholder = undefined, disabled = false, className = '' }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(value ?? '')
+  useEffect(() => {
+    if (!editing) setDraft(value ?? '')
+  }, [value, editing])
+
+  if (!editing || disabled) {
+    return (
+      <button
+        type="button"
+        className={`dsh-trigger-inline-edit${className === '' ? '' : ` ${className}`}`}
+        aria-label={label}
+        disabled={disabled}
+        onClick={() => setEditing(true)}
+      >
+        {value === '' || value === undefined ? placeholder : value}
+      </button>
+    )
+  }
+  return (
+    <Input
+      autoFocus
+      aria-label={label}
+      className={className}
+      value={draft}
+      placeholder={placeholder}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => {
+        setEditing(false)
+        if (draft !== (value ?? '')) onCommit(draft)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          setEditing(false)
+          if (draft !== (value ?? '')) onCommit(draft)
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          setEditing(false)
+          setDraft(value ?? '')
+        }
+      }}
+    />
+  )
+}
+
+/**
+ * Host-style confirmation dialog for `withConfirm` (§6).
+ *
+ * @param {{
+ *   open: boolean,
+ *   title: string,
+ *   message: any,
+ *   confirmLabel: string,
+ *   cancelLabel: string,
+ *   closeLabel: string,
+ *   onConfirm: () => void,
+ *   onCancel: () => void,
+ *   tone?: 'default' | 'danger',
+ * }} props
+ */
+export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel, closeLabel, onConfirm, onCancel, tone = 'default' }) {
+  return (
+    <Dialog
+      open={open}
+      title={title}
+      onClose={onCancel}
+      closeLabel={closeLabel}
+      footer={(
+        <>
+          <Button onClick={onCancel}>{cancelLabel}</Button>
+          <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={onConfirm}>{confirmLabel}</Button>
+        </>
+      )}
+    >
+      <div className="dsh-trigger-confirm-body">{message}</div>
+    </Dialog>
   )
 }
 

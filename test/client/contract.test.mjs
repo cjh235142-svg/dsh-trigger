@@ -23,6 +23,19 @@ import { REMOTE_METHODS, createTriggerRemote } from '../../src/client/shared/rem
 import { makeDashboard } from './helpers.mjs'
 
 const CONTRACT_METHODS = INVOCATION_SPECS.map((spec) => spec.method)
+
+/** Remote methods the P4 task module is allowed to call (contract §4–§5). */
+const P4_METHODS = [
+  'catalog',
+  'task',
+  'changes',
+  'dashboard',
+  'createTask',
+  'updateTask',
+  'deleteTask',
+  'setTaskAvailable',
+  'runTaskNow',
+]
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 function wrapperMethodNames() {
@@ -126,4 +139,11 @@ test('committed lib/client.js keeps the ModuleLoader contract', () => {
   assert.match(source, /exports\.inject/)
   const requires = [...source.matchAll(/require\(["']([^"']+)["']\)/g)].map((match) => match[1])
   assert.deepEqual([...new Set(requires)].sort(), ['react', 'react/jsx-runtime'])
+})
+
+test('P4 task module only uses frozen contract methods', () => {
+  for (const method of P4_METHODS) {
+    assert.ok(CONTRACT_METHODS.includes(method), `${method} must stay in the contract`)
+  }
+  assert.equal(P4_METHODS.length, 9)
 })

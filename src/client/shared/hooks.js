@@ -7,6 +7,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
+import { createRequestSequence } from './sequence.js'
+
 /** Stable fallbacks for `useLocale` when no locale service is injected. */
 const NOOP_SUBSCRIBE = () => () => {}
 const ZH_SNAPSHOT = () => 'zh'
@@ -64,6 +66,11 @@ export function useNow(intervalMs = 30000) {
 /**
  * Minimal async-state helper for on-demand reads (detail/history tabs in P4/P5).
  *
+ * Latest-run-wins: every invocation takes a monotonically increasing token and
+ * only the response belonging to the newest token may update state. A slower
+ * previous request (e.g. switching `taskId` quickly) is discarded instead of
+ * publishing stale data or leaving the pane on a forever-loading combination.
+ *
  * @template T
  * @param {() => Promise<T>} load
  * @param {ReadonlyArray<unknown>} deps
@@ -72,20 +79,27 @@ export function useNow(intervalMs = 30000) {
 export function useAsync(load, deps, options = {}) {
   const [state, setState] = useState({ status: 'idle', data: options.initial ?? null, error: null })
   const mounted = useRef(true)
+  const sequence = useRef(null)
+  if (sequence.current === null) sequence.current = createRequestSequence()
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
+      sequence.current?.cancel()
     }
   }, [])
   const run = useCallback(async () => {
+    const token = sequence.current.next()
     setState((previous) => ({ ...previous, status: 'loading', error: null }))
     try {
       const data = await load()
-      if (mounted.current) setState({ status: 'ready', data, error: null })
+      if (!mounted.current || !sequence.current.isCurrent(token)) return undefined
+      setState({ status: 'ready', data, error: null })
       return data
     } catch (error) {
-      if (mounted.current) setState((previous) => ({ ...previous, status: 'error', error }))
+      if (mounted.current && sequence.current.isCurrent(token)) {
+        setState((previous) => ({ ...previous, status: 'error', error }))
+      }
       return undefined
     }
   }, deps)
@@ -94,4 +108,38 @@ export function useAsync(load, deps, options = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run])
   return { ...state, reload: run }
+}
+
+/**
+ * Promise-based bridge between `withConfirm` and a rendered `ConfirmDialog`.
+ *
+ * `confirm(action, params)` resolves `true` when the user approves and `false`
+ * when the dialog is cancelled/closed; `pending` carries the Host action and
+ * the copy parameters while the dialog is open.
+ *
+ * @returns {{
+ *   pending: { action?: string, params: Record<string, unknown> } | null,
+ *   confirm: (action?: string, params?: Record<string, unknown>) => Promise<boolean>,
+ *   resolve: (approved: boolean) => void,
+ * }}
+ */
+export function useConfirm() {
+  const [pending, setPending] = useState(null)
+  const resolver = useRef(null)
+
+  const confirm = useCallback((action = undefined, params = {}) => new Promise((resolve) => {
+    // A newer prompt replaces an older one; the older promise is cancelled.
+    if (resolver.current !== null) resolver.current(false)
+    resolver.current = resolve
+    setPending({ action, params: params ?? {} })
+  }), [])
+
+  const resolve = useCallback((approved) => {
+    const finish = resolver.current
+    resolver.current = null
+    setPending(null)
+    if (finish !== null) finish(approved === true)
+  }, [])
+
+  return { pending, confirm, resolve }
 }

@@ -2,7 +2,7 @@
  * Manager page (`main` slot, key `triggers`).
  *
  * Header: title, scope switch, refresh, "~" legend.
- * Tabs: dashboard (default) + five placeholders for P4–P6.
+ * Tabs: dashboard (default) + tasks (P4); the rest are P5/P6 placeholders.
  */
 
 import { useEffect, useState } from 'react'
@@ -11,6 +11,9 @@ import { formatDateTime } from '../shared/format.js'
 import { useCatalog, useLocale } from '../shared/hooks.js'
 import { Button, Card, Chip, RefreshIcon, Tabs } from '../shared/ui.jsx'
 import { Dashboard } from '../dashboard/Dashboard.jsx'
+import { TaskForm } from '../tasks/TaskForm.jsx'
+import { openFailureKey } from '../tasks/model.js'
+import { TasksTab } from '../tasks/TasksTab.jsx'
 import { readCurrentSessionId, scopeForSessionId } from './scope.js'
 import {
   DEFAULT_TAB,
@@ -42,15 +45,26 @@ function PlaceholderTab({ tabKey, t }) {
 /**
  * @param {{
  *   store: any,
+ *   remote?: Record<string, (request?: any) => Promise<any>>,
  *   t: Function,
  *   getCurrentSessionId?: () => string | null | undefined,
  *   localeService?: { subscribe: Function, getSnapshot: Function },
+ *   openTaskDetail?: (options: { scope: string, sessionId: string | null, taskId: string }) => void,
  * }} props
  */
-export function ManagerPage({ store, t, getCurrentSessionId = undefined, localeService = undefined }) {
+export function ManagerPage({
+  store,
+  remote = undefined,
+  t,
+  getCurrentSessionId = undefined,
+  localeService = undefined,
+  openTaskDetail = undefined,
+}) {
   const snapshot = useCatalog(store)
   const [tab, setTab] = useState(DEFAULT_TAB)
+  const [createOpen, setCreateOpen] = useState(false)
   const [sessionId, setSessionId] = useState(() => readCurrentSessionId(getCurrentSessionId))
+  const [notice, setNotice] = useState(null)
 
   // The Shell has no session event for "main view switched", so re-read the
   // current session whenever the page mounts / becomes visible / is focused.
@@ -78,6 +92,12 @@ export function ManagerPage({ store, t, getCurrentSessionId = undefined, localeS
     store.start()
     return () => store.stop()
   }, [store, sessionId])
+
+  useEffect(() => {
+    if (notice === null) return undefined
+    const timer = setTimeout(() => setNotice(null), 4000)
+    return () => clearTimeout(timer)
+  }, [notice])
 
   const locale = useLocale(localeService)
   const tabs = TABS.map((definition) => ({
@@ -142,6 +162,7 @@ export function ManagerPage({ store, t, getCurrentSessionId = undefined, localeS
       </header>
 
       <Tabs tabs={tabs} value={tab} onChange={setTab} ariaLabel={t('tabs.aria')} />
+      {notice === null ? null : <p className="dsh-trigger-notice" role="status">{notice}</p>}
 
       <div
         className="dsh-trigger-tabpanel"
@@ -155,11 +176,49 @@ export function ManagerPage({ store, t, getCurrentSessionId = undefined, localeS
             snapshot={snapshot}
             t={t}
             locale={locale}
+            onCreateTask={remote === undefined ? undefined : () => setCreateOpen(true)}
+          />
+        ) : tab === 'tasks' ? (
+          <TasksTab
+            store={store}
+            remote={remote}
+            snapshot={snapshot}
+            t={t}
+            locale={locale}
+            sessionId={sessionId}
+            onCreateTask={remote === undefined ? undefined : () => setCreateOpen(true)}
+            openTaskDetail={openTaskDetail}
           />
         ) : (
           <PlaceholderTab tabKey={tab} t={t} />
         )}
       </div>
+
+      {createOpen && remote !== undefined ? (
+        <TaskForm
+          mode="create"
+          scope={snapshot.scope}
+          sessionId={snapshot.scope === 'session' ? snapshot.sessionId : null}
+          remote={remote}
+          store={store}
+          t={t}
+          onClose={() => setCreateOpen(false)}
+          onSaved={(task) => {
+            setCreateOpen(false)
+            if (task !== null && task !== undefined) {
+              const target = {
+                scope: task.sessionId === null || task.sessionId === undefined ? 'global' : 'session',
+                sessionId: task.sessionId ?? null,
+                taskId: task.taskId,
+              }
+              // Same feedback as the task list: a failed `openTab` (no on-screen
+              // session/sidebar) must not silently swallow the created task.
+              const failure = openFailureKey(openTaskDetail?.(target))
+              if (failure !== null) setNotice(t(failure))
+            }
+          }}
+        />
+      ) : null}
     </div>
   )
 }
