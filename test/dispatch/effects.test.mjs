@@ -110,7 +110,10 @@ test('B15 §14-19/§9: setState reject → 任务仍 ok、内存已变、记录�
     lastActionTime: 1_000_000,
   })
   assert.equal(deps.runStore.recordsFor('sess-1')[0].result, 'executed')
-  assert.deepEqual(deps.delivery.calls, [{ sessionId: 'sess-1', prompt: 'hi' }])
+  assert.deepEqual(
+    deps.delivery.calls.map(({ sessionId, prompt }) => ({ sessionId, prompt })),
+    [{ sessionId: 'sess-1', prompt: 'hi' }],
+  )
   const logText = deps.log.text('error')
   assert.match(logText, /状态写入失败/)
   assert.match(logText, /state-store 追加失败/)
@@ -169,7 +172,10 @@ test('B15 §11.6/§9: openScope 失败 → 跳过状态/记录写入并 log，�
   await flushAsync()
 
   assert.equal(deps.taskStorage.vars.get('sess-1/x'), 1)
-  assert.deepEqual(deps.delivery.calls, [{ sessionId: 'sess-1', prompt: 'still delivered' }])
+  assert.deepEqual(
+    deps.delivery.calls.map(({ sessionId, prompt }) => ({ sessionId, prompt })),
+    [{ sessionId: 'sess-1', prompt: 'still delivered' }],
+  )
   const logText = deps.log.text('error')
   assert.match(logText, /state-store openScope 失败/)
   assert.match(logText, /run-store openScope 失败/)
@@ -181,6 +187,8 @@ test('B15 §14-20/§9: 提示词按序交付；单条失败继续、不回滚状
   deps.taskStorage.add(
     makeTask({
       taskId: 'task-1',
+      name: '三条提示词',
+      triggerType: 'cron',
       action: () => ({
         changes: new Map(),
         events: [],
@@ -200,6 +208,19 @@ test('B15 §14-20/§9: 提示词按序交付；单条失败继续、不回滚状
   assert.deepEqual(
     delivery.calls.map((call) => call.prompt),
     ['a', 'b', 'c'],
+  )
+  // 完整 meta：即使中间一条投递失败，每条都是同一份白名单元数据。
+  const expectedMeta = {
+    taskId: 'task-1',
+    taskName: '三条提示词',
+    triggerType: 'cron',
+    firedAt: 1_000_000,
+    isDelayWake: false,
+  }
+  assert.deepEqual(delivery.calls[0].meta, expectedMeta)
+  assert.deepEqual(
+    delivery.calls.map((call) => call.meta),
+    [expectedMeta, expectedMeta, expectedMeta],
   )
   assert.deepEqual(deps.stateStore.getState('sess-1', 'task-1'), {
     executedToday: 1,

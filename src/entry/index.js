@@ -45,6 +45,7 @@ export async function apply(ctx, rawConfig) {
     defineTool,
     tools: ctx.tools,
     on: (event, handler) => ctx.on(event, handler),
+    emit: (event, payload) => ctx.emit(event, payload),
   };
 
   // ctx.effect 立即执行 body、把返回值当 disposer；把装配放进 applyRuntime 里处理，

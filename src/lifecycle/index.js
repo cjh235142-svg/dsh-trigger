@@ -15,6 +15,8 @@
 import { ERROR_CODE, OPT } from '../contracts/index.js'
 import { StoreError } from '../core/errors.js'
 import { createCommandPipeline, prepareTaskConfig } from './commands.js'
+import { createChangeBus } from './events.js'
+import { createTaskQueries } from './query.js'
 import { startLifecycle } from './startup.js'
 import { createSessionManager } from './session.js'
 
@@ -156,6 +158,7 @@ export function createLifecycle(options = {}) {
     'removeTask',
     'updateTask',
     'listenAll',
+    'getNextAt',
   ])
   if (typeof cancelDelay !== 'function') {
     throw invalidInput('createLifecycle: cancelDelay 必须是函数')
@@ -199,6 +202,9 @@ export function createLifecycle(options = {}) {
   }
 
   const logger = normalizeLogger(options.logger)
+
+  const bus = createChangeBus({ logger })
+  const queries = createTaskQueries({ taskStorage, triggerManager, clock, timeZone, logger })
 
   /** @type {null | (() => object) | undefined} */
   const dispatcherProvider =
@@ -268,20 +274,57 @@ export function createLifecycle(options = {}) {
       throw invalidInput('command 必须是 plain object')
     }
     switch (command.kind) {
-      case 'task.create':
-        return commands.createTask(command)
-      case 'task.update':
-        return commands.updateTask(command)
-      case 'task.delete':
-        return commands.deleteTaskCommand(command)
-      case 'var.set':
-        return commands.setVar(command)
-      case 'session.cleanup':
+      case 'task.create': {
+        const result = await commands.createTask(command)
+        bus.emit({
+          sessionId: command.sessionId ?? null,
+          taskId: result.task.taskId,
+          reason: 'created',
+          version: result.task.version,
+        })
+        return result
+      }
+      case 'task.update': {
+        const result = await commands.updateTask(command)
+        bus.emit({
+          sessionId: command.sessionId ?? null,
+          taskId: result.task.taskId,
+          reason: 'updated',
+          version: result.task.version,
+        })
+        return result
+      }
+      case 'task.delete': {
+        const result = await commands.deleteTaskCommand(command)
+        bus.emit({
+          sessionId: command.sessionId ?? null,
+          taskId: result.taskId,
+          reason: 'deleted',
+        })
+        return result
+      }
+      case 'var.set': {
+        const result = await commands.setVar(command)
+        bus.emit({
+          sessionId: command.sessionId ?? null,
+          taskId: null,
+          reason: 'var',
+        })
+        return result
+      }
+      case 'session.cleanup': {
         // 内部命令：只允许 B16 从宿主事件经 inbox 投递，不暴露给工具层。
         if (!isPlainObject(options) || options.internal !== true) {
           throw invalidInput('session.cleanup 是内部命令，不接受外部调用')
         }
-        return sessionManager.cleanupSession(command.sessionId)
+        const result = await sessionManager.cleanupSession(command.sessionId)
+        bus.emit({
+          sessionId: command.sessionId ?? null,
+          taskId: null,
+          reason: 'session',
+        })
+        return result
+      }
       default:
         throw invalidInput(`未知命令 kind: ${String(command.kind)}`)
     }
@@ -299,6 +342,7 @@ export function createLifecycle(options = {}) {
       throw invalidInput('lifecycle 已关闭，拒绝删除任务')
     }
     await commands.deleteTask(sessionId, taskId)
+    bus.emit({ sessionId: sessionId ?? null, taskId, reason: 'deleted' })
   }
 
   /**
@@ -323,6 +367,8 @@ export function createLifecycle(options = {}) {
       })
         .then(() => {
           sessionManager.subscribe()
+          // 启动恢复完成：只通知一次（重复 start 复用同一 Promise）。
+          bus.emit({ sessionId: null, taskId: null, reason: 'restored' })
         })
         .catch((error) => {
           startPromise = null
@@ -335,6 +381,10 @@ export function createLifecycle(options = {}) {
   /**
    * 关闭：退订宿主事件、标记关闭；不 flush store（B19 负责）。
    *
+   * `sessionManager.close()` 目前自身吞掉退订异常，但这里仍用 try/finally 兜底：
+   * 即使将来它改为抛错，`bus.close()`（幂等）也必须执行，否则变更订阅会泄漏。
+   * 异常继续向上抛，由 B19 的关闭步骤记录。
+   *
    * @returns {Promise<void>}
    */
   async function close() {
@@ -342,7 +392,11 @@ export function createLifecycle(options = {}) {
       return
     }
     closed = true
-    sessionManager.close()
+    try {
+      sessionManager.close()
+    } finally {
+      bus.close()
+    }
   }
 
   // trigger handler：消息到达时才取 dispatcher（构造顺序环）。
@@ -383,5 +437,10 @@ export function createLifecycle(options = {}) {
     handleCommand,
     ensureScope,
     deleteTask,
+    listTasks: (listOptions) => queries.listTasks(listOptions),
+    taskDetail: (detailOptions) => queries.taskDetail(detailOptions),
+    nextAt: (taskId) => queries.nextAt(taskId),
+    occurrences: (occurrenceOptions) => queries.occurrences(occurrenceOptions),
+    onChanged: (listener) => bus.on(listener),
   }
 }

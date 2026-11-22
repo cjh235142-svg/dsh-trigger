@@ -137,6 +137,11 @@ export function makeTimer(hooks = {}) {
       return entries.has(keyOf(taskId, slot));
     },
 
+    getNextAt(taskId, slot) {
+      calls.push({ op: 'getNextAt', taskId, slot });
+      return entries.get(keyOf(taskId, slot))?.at ?? null;
+    },
+
     arm() {},
     close() {},
 
@@ -207,6 +212,11 @@ export function makeTaskStorage(options = {}) {
   const storage = {
     scopes,
     calls,
+
+    getTask(sessionId, taskId) {
+      calls.push({ op: 'getTask', taskId, sessionId });
+      return tasksFor(sessionId).find((task) => task.taskId === taskId);
+    },
 
     getTaskById(taskId) {
       calls.push({ op: 'getTaskById', taskId });

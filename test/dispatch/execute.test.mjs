@@ -12,6 +12,8 @@ import {
 test('B15 §14-1: 基本执行 → 副作用、状态与 executed 记录', async () => {
   const deps = makeDispatcher()
   const task = makeTask({
+    name: '基本执行',
+    triggerType: 'after',
     filter: true,
     action: () => ({
       changes: new Map([['sess-1/x', 2]]),
@@ -66,11 +68,24 @@ test('B15 §14-1: 基本执行 → 副作用、状态与 executed 记录', async
     prompts: 2,
   })
 
-  // 提示词按序交付。
-  assert.deepEqual(deps.delivery.calls, [
+  // 提示词按序交付（§P1：sendPrompt 第三参 meta 一并回归）。
+  assert.deepEqual(deps.delivery.calls.map(({ sessionId, prompt }) => ({ sessionId, prompt })), [
     { sessionId: 'sess-1', prompt: 'hello' },
     { sessionId: 'sess-1', prompt: 'world' },
   ])
+  // 完整 meta：投递白名单字段齐全（taskId/taskName/triggerType/firedAt/isDelayWake）。
+  assert.deepEqual(deps.delivery.calls[0].meta, {
+    taskId: 'task-1',
+    taskName: '基本执行',
+    triggerType: 'after',
+    firedAt: 12345,
+    isDelayWake: false,
+  })
+  assert.deepEqual(
+    deps.delivery.calls.map(({ meta }) => meta),
+    [deps.delivery.calls[0].meta, deps.delivery.calls[0].meta],
+    '同一次分发共享同一份 meta',
+  )
 })
 
 test('B15 §14-2/§14-3: filter 不通过 → skipped 记录、无副作用；未配置 filter/action 仍算执行', async () => {
@@ -570,7 +585,10 @@ test('B15 §9: executeTask resolve 时状态/记录/交付副作用已完成（�
   assert.equal(result.status, 'ok')
   assert.equal(deps.stateStore.getState('sess-1', 'task-1').executedTotal, 1)
   assert.equal(deps.runStore.recordsFor('sess-1').length, 1)
-  assert.deepEqual(deps.delivery.calls, [{ sessionId: 'sess-1', prompt: 'p' }])
+  assert.deepEqual(
+    deps.delivery.calls.map(({ sessionId, prompt }) => ({ sessionId, prompt })),
+    [{ sessionId: 'sess-1', prompt: 'p' }],
+  )
 })
 
 test('F2/§4: allTasks 跨轮去重 —— t 同轮被 e1/e2 命中只执行一次', async () => {

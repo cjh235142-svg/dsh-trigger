@@ -216,7 +216,10 @@ export function makeFakeModules(overrides = {}) {
       log.push('triggerManager.register')
       registeredTriggers.push(trigger)
     },
+    getNextAt: () => null,
   })
+  /** 假 lifecycle 的变更监听器（wire 通过 onChanged 订阅）。 */
+  const changeListeners = []
   const inbox = fake('inbox', {
     post(message) {
       log.push('inbox.post')
@@ -237,6 +240,15 @@ export function makeFakeModules(overrides = {}) {
     },
     async handleCommand() {
       return {}
+    },
+    onChanged(listener) {
+      changeListeners.push(listener)
+      return () => {
+        const index = changeListeners.indexOf(listener)
+        if (index !== -1) {
+          changeListeners.splice(index, 1)
+        }
+      }
     },
   })
   const dispatcher = fake('dispatcher', {
@@ -383,6 +395,7 @@ export function makeFakeModules(overrides = {}) {
     factoryOptions,
     registeredTriggers,
     posted,
+    changeListeners,
     timeTriggers,
     eventTriggers,
     probeTriggers,

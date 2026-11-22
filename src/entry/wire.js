@@ -32,6 +32,7 @@ import { createTriggerManager } from '../trigger-core/index.js';
 import { createEventTriggers } from '../trigger-event/index.js';
 import { createProbeTriggers } from '../trigger-probe/index.js';
 import { createTimeTriggers } from '../trigger-time/index.js';
+import { createChangeNotifier } from './changes.js';
 import { resolveRuntimeConfig } from './config.js';
 import { createSessionDelivery } from './delivery.js';
 import {
@@ -81,6 +82,48 @@ async function disabledCalendarFetch() {
  */
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * B16 变更原因 → `trigger/changed` 的 kind；未知原因不发通知。
+ *
+ * @param {unknown} reason
+ * @returns {'tasks' | 'variables' | 'records' | 'session' | null}
+ */
+function mapReason(reason) {
+  switch (reason) {
+    case 'created':
+    case 'updated':
+    case 'deleted':
+    case 'restored':
+      return 'tasks';
+    case 'var':
+      return 'variables';
+    case 'session':
+      return 'session';
+    default:
+      return null;
+  }
+}
+
+/**
+ * 解析宿主 emit 端口：省略时用 no-op（并 debug），提供则必须是函数。
+ *
+ * @param {unknown} emit
+ * @param {import('../contracts/index.js').Logger} logger
+ * @returns {(eventName: string, payload: unknown) => void}
+ */
+function resolveHostEmit(emit, logger) {
+  if (emit === undefined) {
+    logger.debug('dsh-trigger: host.emit 未提供，trigger/changed 事件将被丢弃');
+    return () => {};
+  }
+  if (typeof emit !== 'function') {
+    throw new StoreError('invalid-input', 'createRuntime: host.emit 必须是函数或省略');
+  }
+  return (eventName, payload) => {
+    emit(eventName, payload);
+  };
 }
 
 /**
@@ -159,6 +202,7 @@ export async function applyRuntime(ctx, options = {}) {
  *     defineTool: Function,
  *     tools: { register: Function },
  *     on: (event: string, handler: Function) => unknown,
+ *     emit?: (eventName: string, payload: unknown) => void,
  *     clock?: import('../contracts/index.js').Clock,
  *   },
  *   rawConfig?: unknown,
@@ -197,6 +241,9 @@ export async function createRuntime(options = {}) {
       close: async () => {},
     });
   }
+
+  // 禁用早返回之后才校验 host.emit：disabling 不装配任何资源，也不应因端口形状失败。
+  const hostEmit = resolveHostEmit(host.emit, logger);
 
   /** @type {{ name: string, resource: any }[]} */
   const resources = [];
@@ -364,6 +411,12 @@ export async function createRuntime(options = {}) {
     // B08 串行消息队列。
     inbox = track('inbox', modules.createInbox({ logger: moduleLogger, maxQueueSize: config.inboxQueueSize }));
 
+    // B19 变更合并：先于 lifecycle 创建，确保命令事件一产生就能被订阅。
+    const changes = track(
+      'changes',
+      createChangeNotifier({ emit: hostEmit, logger: moduleLogger }),
+    );
+
     // B16 lifecycle 先于 B15 dispatcher 创建（构造顺序环），dispatcher 在下方赋值。
     /** @type {any} */
     let dispatcher;
@@ -387,6 +440,15 @@ export async function createRuntime(options = {}) {
       }),
     );
 
+    // B16 变更 → 合并窗口；命令成功/启动恢复由 lifecycle 发事件。
+    lifecycle.onChanged((change) => {
+      const kind = mapReason(change?.reason);
+      if (kind === null) {
+        return;
+      }
+      changes.notify({ sessionId: change.sessionId ?? null, kind });
+    });
+
     // B15 分发引擎。
     const delivery = createSessionDelivery({
       agents: host.agents,
@@ -408,6 +470,8 @@ export async function createRuntime(options = {}) {
         delivery,
         logger: moduleLogger,
         maxRounds: config.maxRounds,
+        onRecord: (record) =>
+          changes.notify({ sessionId: record.sessionId ?? null, kind: 'records' }),
       }),
     );
 
@@ -470,6 +534,7 @@ export async function createRuntime(options = {}) {
         // 3. 停执行入口与生命周期（拒绝新命令/退订宿主事件）。
         await step('dispatcher.close', () => dispatcher.close?.());
         await step('lifecycle.close', () => lifecycle.close?.());
+        await step('changes.close', () => changes.close?.());
         // 4. 释放触发器/授权/工具。
         await step('triggerManager.close', () => triggerManager.close?.());
         await step('authorizer.close', () => authorizer.close?.());
@@ -510,6 +575,7 @@ export async function createRuntime(options = {}) {
       hostEvents,
       listHostSessions,
       inbox,
+      changes,
       lifecycle,
       dispatcher,
       authorizer,

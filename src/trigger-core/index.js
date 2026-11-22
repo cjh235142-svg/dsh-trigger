@@ -447,6 +447,30 @@ export function createTriggerManager(options = {}) {
     }
   }
 
+  /**
+   * 只读真实 trigger 槽的排期时刻（不调用子类 nextAt，避免查询漂移）。
+   * 运行时方法 no-throw：未知/未 listen/已关闭/参数非法 → null。
+   *
+   * @param {string} taskId
+   * @returns {number | null}
+   */
+  function getNextAt(taskId) {
+    try {
+      if (closed) {
+        return null;
+      }
+      if (typeof taskId !== 'string' || taskId.length === 0) {
+        return null;
+      }
+      if (!listened.has(taskId)) {
+        return null;
+      }
+      return timer.getNextAt(taskId, SLOT.TRIGGER);
+    } catch {
+      return null;
+    }
+  }
+
   /** 清空类型表与内部 per-task 状态；不碰 timer（B19 先关 timer 再 close）。 */
   function close() {
     if (closed) {
@@ -475,6 +499,7 @@ export function createTriggerManager(options = {}) {
     removeTask,
     updateTask,
     listenAll,
+    getNextAt,
     close,
   };
 }

@@ -176,6 +176,7 @@ test('§12-5: 依赖注入正确（stores/taskStorage/executor/manager/lifecycle
   assert.equal(runtime.inbox, f.fakes.inbox)
   assert.equal(runtime.lifecycle, f.fakes.lifecycle)
   assert.equal(runtime.dispatcher, f.fakes.dispatcher)
+  assert.equal(typeof runtime.changes.notify, 'function')
   assert.equal(runtime.tools, f.fakes.tools)
 })
 
@@ -342,6 +343,22 @@ test('§12-6: enabled=false 不调用任何模块工厂、不注册工具', asyn
   assert.equal(typeof runtime.close, 'function')
   assert.deepEqual(f.log, [])
   assert.deepEqual(f.closes, [])
+  await runtime.close()
+  assert.deepEqual(f.closes, [])
+})
+
+test('§12-6: enabled=false 时不校验 host.emit（禁用不装配任何资源）', async () => {
+  const f = makeFakeModules()
+  const h = makeHost()
+  h.host.emit = 'not-a-function'
+  const runtime = await createRuntime({
+    host: h.host,
+    rawConfig: { enabled: false },
+    modules: f.modules,
+  })
+
+  assert.equal(runtime.enabled, false)
+  assert.deepEqual(f.log, [])
   await runtime.close()
   assert.deepEqual(f.closes, [])
 })

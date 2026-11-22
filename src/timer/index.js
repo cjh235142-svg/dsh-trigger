@@ -272,6 +272,24 @@ export function createTimer(options = {}) {
     return index.get(slot)?.has(taskId) === true;
   }
 
+  /**
+   * 只读：返回该槽当前排期时刻；无条目 → null。
+   * 不消费、不 rearm、不 arm。
+   *
+   * @param {string} taskId
+   * @param {import('../contracts/index.js').Slot} slot
+   * @returns {number | null}
+   */
+  function getNextAt(taskId, slot) {
+    // 与 hasTask 一致：关闭后只读查询返回 null（写操作才抛 timer-error）。
+    if (closed) {
+      return null;
+    }
+    validateSlot(slot);
+    validateTaskId(taskId);
+    return index.get(slot)?.get(taskId)?.at ?? null;
+  }
+
   /** 关闭：清句柄、堆与索引；之后写操作抛 timer-error，arm 空操作。 */
   function close() {
     if (closed) {
@@ -292,6 +310,7 @@ export function createTimer(options = {}) {
     update,
     delete: removeTask,
     hasTask,
+    getNextAt,
     arm,
     close,
   };

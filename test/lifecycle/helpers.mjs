@@ -264,6 +264,9 @@ export function makeTimer() {
     hasTask(taskId, slot) {
       return entries.has(`${taskId}:${slot}`)
     },
+    getNextAt(taskId, slot) {
+      return entries.get(`${taskId}:${slot}`)?.at ?? null
+    },
     arm() {},
     close() {
       entries.clear()
@@ -339,6 +342,9 @@ export function makeFakeTriggerManager({ triggers = new Map(), throwOnListen = f
     },
     updateTask(taskId) {
       updated.push(taskId)
+    },
+    getNextAt() {
+      return null
     },
     listenAll() {
       listenAllCalls += 1

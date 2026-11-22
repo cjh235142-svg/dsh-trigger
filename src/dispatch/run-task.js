@@ -63,7 +63,7 @@ function asArray(value) {
  *   effects: {
  *     writeState: (task: import('../contracts/index.js').Task) => Promise<void>,
  *     record: (task: import('../contracts/index.js').Task, result: string, detail: object) => Promise<void>,
- *     deliverPrompts: (task: import('../contracts/index.js').Task, prompts: unknown) => Promise<void>,
+ *     deliverPrompts: (task: import('../contracts/index.js').Task, prompts: unknown, trigger?: object) => Promise<void>,
  *   },
  * }} deps
  * @param {import('../contracts/index.js').Task} task
@@ -162,7 +162,7 @@ export async function runTask(deps, task, context) {
       changes: changedNames(run),
       prompts: prompts.length,
     })
-    await effects.deliverPrompts(task, prompts)
+    await effects.deliverPrompts(task, prompts, context.trigger)
 
     return { status: 'ok', events }
   } catch (error) {

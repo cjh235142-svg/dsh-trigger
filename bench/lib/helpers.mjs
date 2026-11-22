@@ -1012,6 +1012,9 @@ export function createFakeTriggerManager() {
     listenAll() {
       calls.listenAll += 1;
     },
+    getNextAt() {
+      return null;
+    },
     close() {},
   };
 }

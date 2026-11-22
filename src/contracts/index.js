@@ -61,6 +61,9 @@ export const ERROR_CODE = Object.freeze({
   INTERNAL: 'internal-error',
 });
 
+/** B19 合并变更事件的宿主事件名。 */
+export const CHANGE_EVENT_NAME = 'trigger/changed';
+
 export function isSlot(value) {
   return value === SLOT.TRIGGER || value === SLOT.DELAY;
 }
@@ -229,6 +232,81 @@ export function isOpt(value) {
  * @property {(sessionId: string | null) => Promise<void>} ensureScope 打开（或复用）作用域：B04 → B05 → B09；读其他会话前由 B18 调用
  * @property {(command: LifecycleCommand) => Promise<object>} handleCommand 处理 `opt:'command'` 的载荷
  * @property {(sessionId: string | null, taskId: string) => Promise<void>} deleteTask 供 B15 一次性收尾回调（走完整删除管线）
+ * @property {(options?: TaskQueryOptions) => TaskViewWithNextAt[]} listTasks 只读任务列表（不 openScope）
+ * @property {(options: { sessionId?: string | null, taskId: string }) => TaskViewWithNextAt | null} taskDetail 单任务详情（不跨作用域回退）
+ * @property {(taskId: string) => number | null} nextAt 任务的下次排期（真实 trigger 槽）
+ * @property {(options: OccurrencesQuery) => Occurrence[]} occurrences 日历排点（只读、有硬上限）
+ * @property {(listener: (change: ChangeEvent) => void) => (() => void)} onChanged 订阅变更事件；返回退订函数
+ */
+
+/**
+ * B16 只读任务列表查询选项。
+ *
+ * @typedef {object} TaskQueryOptions
+ * @property {string | null} [sessionId] 省略/null = 全局作用域
+ * @property {boolean} [includeGlobal] 默认 true；sessionId 为 null 时忽略
+ * @property {boolean} [availableOnly] 默认 false
+ * @property {string | null} [triggerType] 默认 null = 不过滤
+ */
+
+/**
+ * 带下次排期的任务只读视图（B16 查询）；不可排期/事件型任务 nextAt 为 null。
+ *
+ * @typedef {object} TaskViewWithNextAt
+ * @property {number | null} nextAt 下次排期（epoch ms）；无排期/不可用/事件型 → null
+ * （其余字段同 TaskView）
+ */
+
+/**
+ * 日历排点（B16 `occurrences`）。
+ *
+ * @typedef {object} Occurrence
+ * @property {string} taskId
+ * @property {string | null} sessionId
+ * @property {string | null} name
+ * @property {string} triggerType
+ * @property {number} at 排点时刻（epoch ms）
+ * @property {'at'|'after'|'cron'|'periodic'|'random'|'probe'} kind
+ * @property {boolean} approximate true = 该时刻只是"下一次/轮询时刻"，日历需标注约
+ */
+
+/**
+ * 日历排点查询选项（B16）。
+ *
+ * @typedef {object} OccurrencesQuery
+ * @property {string | null} [sessionId] 省略/null = 全局
+ * @property {boolean} [includeGlobal] 默认 false
+ * @property {number} from 起始时刻（含，epoch ms，安全整数）
+ * @property {number} to 结束时刻（含，epoch ms，安全整数；跨度 ≤ 62 天）
+ * @property {string[] | null} [taskIds] 只查这些任务（去重）
+ */
+
+/**
+ * B16 变更事件（微事件中心）。
+ *
+ * @typedef {object} ChangeEvent
+ * @property {string | null} sessionId null = 全局
+ * @property {string | null} taskId 无具体任务（var/session/restored）为 null
+ * @property {'created'|'updated'|'deleted'|'var'|'session'|'restored'} reason
+ * @property {number} [version] created/updated 时的任务版本
+ */
+
+/**
+ * `trigger/changed` 事件 payload（B19 合并窗口产出）。
+ *
+ * @typedef {object} TriggerChangedPayload
+ * @property {string[]} sessions 变更涉及的会话（`global` 表示全局作用域）
+ * @property {('tasks'|'variables'|'records'|'session')[]} kinds 变更种类
+ */
+
+/**
+ * B15 执行记录事件（入队成功后的同步通知）。
+ *
+ * @typedef {object} RecordEvent
+ * @property {string | null} sessionId
+ * @property {string} taskId
+ * @property {string} result executed/skipped/delayed/error
+ * @property {number} time 记录时刻（epoch ms）
  */
 
 /**
@@ -337,6 +415,15 @@ export function isOpt(value) {
  */
 
 /**
+ * B15 dispatcher 构造选项的 onRecord 扩展。
+ *
+ * @typedef {object} DispatcherOptionsExtra
+ * @property {(info: RecordEvent) => void} [onRecord]
+ *   每次执行记录入队（B06 append 调用成功）后同步回调；只用于通知/诊断，
+ *   回调抛错只 log，不影响分发、不改变结果码。
+ */
+
+/**
  * 定时器到期回调。
  *
  * `at` 是排期时间，不是实际触发时间；实际触发时间用 Clock.now() 取。
@@ -376,6 +463,10 @@ export function isOpt(value) {
  *   条目不存在、`at < clock.now()` 或参数非法时抛 TimerError
  * @property {(taskId: string, slot: Slot) => void} delete 条目不存在时抛 TimerError
  * @property {(taskId: string, slot: Slot) => boolean} hasTask
+ * @property {(taskId: string, slot: Slot) => number | null} getNextAt
+ *   只读：返回该槽当前排期时刻（epoch ms）；无条目 → null。
+ *   与 hasTask 相同的参数/生命周期校验：参数非法抛 invalid-input；
+ *   timer 已关闭返回 null。不消费、不 rearm、不 arm。
  * @property {() => void} arm 幂等；按当前堆顶重排系统定时器
  * @property {() => void} close 清除句柄与全部条目；之后写操作抛 TimerError
  */
@@ -426,14 +517,28 @@ export function isOpt(value) {
  * @property {(task: Task) => void} removeTask
  * @property {(taskId: string) => void} updateTask remove 旧槽 → 读当前 task → listen
  * @property {() => void} listenAll 启动时 global + 全部 session 的 available 任务
+ * @property {(taskId: string) => number | null} getNextAt
+ *   只读真实 trigger 槽（不调用子类 nextAt，避免"从现在重新起算"导致查询漂移）；
+ *   未 listen/已关闭/事件型/参数非法 → null，不抛错
  * @property {() => void} close
+ */
+
+/**
+ * 会话投递来源元数据（B15 → B19 → 宿主消息 source）。
+ *
+ * @typedef {object} DeliveryMeta
+ * @property {string} [taskId] 触发任务
+ * @property {string} [taskName] 任务显示名（config.name，可缺省）
+ * @property {string} [triggerType] at/after/periodic/random/cron/event/variable/shell/web
+ * @property {number} [firedAt] 触发时刻（epoch ms）
+ * @property {boolean} [isDelayWake] true = 任务级 delay 唤醒
  */
 
 /**
  * 会话交付接口（B19 实现，B15 调用）。
  *
  * @typedef {object} SessionDelivery
- * @property {(sessionId: string, prompt: string) => void | Promise<void>} sendPrompt
+ * @property {(sessionId: string, prompt: string, meta?: DeliveryMeta) => void | Promise<void>} sendPrompt
  */
 
 /**

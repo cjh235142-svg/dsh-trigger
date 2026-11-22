@@ -166,6 +166,7 @@ function parseMessage(message) {
  *   delivery: import('../contracts/index.js').SessionDelivery,
  *   logger?: import('../contracts/index.js').Logger,
  *   maxRounds?: number,
+ *   onRecord?: ((info: import('../contracts/index.js').RecordEvent) => void) | null,
  * }} options
  * @returns {import('../contracts/index.js').Dispatcher}
  */
@@ -211,7 +212,11 @@ export function createDispatcher(options = {}) {
 
   const logger = createSafeLogger(resolveLogger(options.logger))
   const maxRounds = resolveMaxRounds(options.maxRounds)
-  const effects = createEffects({ stateStore, runStore, delivery, clock, logger })
+  const { onRecord } = /** @type {Record<string, any>} */ (options)
+  if (onRecord !== undefined && onRecord !== null && !isFunction(onRecord)) {
+    throw invalidInput('createDispatcher: onRecord 必须是函数或省略')
+  }
+  const effects = createEffects({ stateStore, runStore, delivery, clock, logger, onRecord })
 
   const deps = {
     taskStorage,

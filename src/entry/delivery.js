@@ -1,8 +1,9 @@
 /**
  * B19 SessionDelivery（《入口装配设计》§6）。
  *
- * B15 只依赖 `sendPrompt(sessionId, text)`：把提示词作为新的用户消息排队给 Agent，
+ * B15 只依赖 `sendPrompt(sessionId, text, meta?)`：把提示词作为新的用户消息排队给 Agent，
  * 然后尽力把会话落盘。找不到 Agent 抛 not-found（B15 已 catch 并 log）。
+ * `meta` 只按白名单写进消息 `source`（kind='trigger'），防止把任务配置/变量值带进会话日志。
  */
 
 import { StoreError } from '../core/errors.js';
@@ -12,7 +13,11 @@ import { StoreError } from '../core/errors.js';
  * @returns {value is Record<string, unknown>}
  */
 function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }
 
 /**
@@ -75,8 +80,42 @@ export function createSessionDelivery(options = {}) {
   }
   const logger = resolveLogger(options.logger);
 
-  /** @param {string} sessionId @param {string} text @returns {Promise<void>} */
-  async function sendPrompt(sessionId, text) {
+  /**
+   * @param {unknown} meta
+   * @returns {Record<string, unknown>}
+   */
+  function buildSource(meta) {
+    /** @type {Record<string, unknown>} */
+    const source = { kind: 'trigger' };
+    if (typeof meta?.taskId === 'string' && meta.taskId !== '') {
+      source.taskId = meta.taskId;
+    }
+    if (typeof meta?.taskName === 'string' && meta.taskName !== '') {
+      source.taskName = meta.taskName;
+    }
+    if (typeof meta?.triggerType === 'string' && meta.triggerType !== '') {
+      source.triggerType = meta.triggerType;
+    }
+    if (Number.isFinite(meta?.firedAt)) {
+      source.firedAt = Math.trunc(meta.firedAt);
+    }
+    if (meta?.isDelayWake === true) {
+      source.isDelayWake = true;
+    }
+    return source;
+  }
+
+  /**
+   * @param {string} sessionId
+   * @param {string} text
+   * @param {import('../contracts/index.js').DeliveryMeta | null} [meta]
+   * @returns {Promise<void>}
+   */
+  async function sendPrompt(sessionId, text, meta) {
+    if (meta !== undefined && meta !== null && !isPlainObject(meta)) {
+      throw new StoreError('invalid-input', 'sendPrompt: meta 必须是 plain object 或省略');
+    }
+
     // 宿主当前实现是同步 get；await 兼容返回 Promise 的实现。
     const agent = await agents.get(sessionId);
     if (!agent) {
@@ -88,7 +127,7 @@ export function createSessionDelivery(options = {}) {
 
     const message = createUserMessage({
       content: [{ type: 'text', text }],
-      source: { kind: 'trigger' },
+      source: buildSource(meta),
     });
     agent.followup(message);
 

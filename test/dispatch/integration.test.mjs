@@ -101,6 +101,8 @@ test('B15 集成（真实 B14）：filter/action 求值、事件、变量与提�
   base.taskStorage.add(
     makeTask({
       taskId: 'root',
+      name: '根任务',
+      triggerType: 'event',
       filter: real.engine.compile('x == 2', { mode: 'filter' }),
       action: real.engine.compile('y = x + 1; sendEvent("e1"); sendPrompt("hi {{y}}")', {
         mode: 'action',
@@ -123,7 +125,18 @@ test('B15 集成（真实 B14）：filter/action 求值、事件、变量与提�
   assert.equal(base.taskStorage.vars.get('sess-1/y'), 3)
   assert.equal(base.taskStorage.vars.get('sess-1/z'), 4)
   assert.equal(base.taskStorage.updateVarsCalls.length, 2)
-  assert.deepEqual(base.delivery.calls, [{ sessionId: 'sess-1', prompt: 'hi 3' }])
+  assert.deepEqual(
+    base.delivery.calls.map(({ sessionId, prompt }) => ({ sessionId, prompt })),
+    [{ sessionId: 'sess-1', prompt: 'hi 3' }],
+  )
+  // 完整 meta：真实表达式引擎产出的提示词也带白名单元数据。
+  assert.deepEqual(base.delivery.calls[0].meta, {
+    taskId: 'root',
+    taskName: '根任务',
+    triggerType: 'event',
+    firedAt: 1_000_000,
+    isDelayWake: false,
+  })
 
   const records = base.runStore.recordsFor('sess-1')
   assert.deepEqual(

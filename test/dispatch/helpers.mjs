@@ -218,6 +218,7 @@ export function makeTask({
   available = true,
   version = 1,
   name,
+  triggerType,
 } = {}) {
   /** @type {Record<string, unknown>} */
   const compiled = {}
@@ -236,6 +237,9 @@ export function makeTask({
   }
   if (name !== undefined) {
     config.name = name
+  }
+  if (triggerType !== undefined) {
+    config.triggerType = triggerType
   }
 
   return Object.freeze({
@@ -607,8 +611,8 @@ export function makeDelivery(options = {}) {
   const calls = []
   return {
     calls,
-    async sendPrompt(sessionId, prompt) {
-      calls.push({ sessionId, prompt })
+    async sendPrompt(sessionId, prompt, meta) {
+      calls.push({ sessionId, prompt, meta })
       const failure = options.failOn?.(sessionId, prompt)
       if (failure) {
         throw failure instanceof Error ? failure : new Error('delivery failed')
@@ -690,6 +694,7 @@ export function makeDispatcher(overrides = {}) {
     delivery,
     logger: overrides.logger ?? log.logger,
     ...(overrides.maxRounds === undefined ? {} : { maxRounds: overrides.maxRounds }),
+    ...(overrides.onRecord === undefined ? {} : { onRecord: overrides.onRecord }),
   })
 
   return {

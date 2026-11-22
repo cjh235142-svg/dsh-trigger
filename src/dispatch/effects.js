@@ -38,14 +38,15 @@ function isThenable(value) {
  *   delivery: import('../contracts/index.js').SessionDelivery,
  *   clock: import('../contracts/index.js').Clock,
  *   logger: import('../contracts/index.js').Logger,
+ *   onRecord?: ((info: import('../contracts/index.js').RecordEvent) => void) | null,
  * }} deps
  * @returns {{
  *   writeState: (task: import('../contracts/index.js').Task) => Promise<void>,
  *   record: (task: import('../contracts/index.js').Task, result: string, detail: object) => Promise<void>,
- *   deliverPrompts: (task: import('../contracts/index.js').Task, prompts: unknown) => Promise<void>,
+ *   deliverPrompts: (task: import('../contracts/index.js').Task, prompts: unknown, trigger?: object) => Promise<void>,
  * }}
  */
-export function createEffects({ stateStore, runStore, delivery, clock, logger }) {
+export function createEffects({ stateStore, runStore, delivery, clock, logger, onRecord }) {
   /** @type {Map<string, Promise<object | null>>} */
   const stateScopes = new Map()
   /** @type {Map<string, Promise<object | null>>} */
@@ -145,28 +146,56 @@ export function createEffects({ stateStore, runStore, delivery, clock, logger })
           )
         })
       }
+      // 记录已入队即通知（不等待落盘；落盘失败不回撤通知，见 P1 §13）。
+      if (typeof onRecord === 'function') {
+        try {
+          onRecord({
+            sessionId: task.sessionId,
+            taskId: task.taskId,
+            result,
+            time: clock.now(),
+          })
+        } catch (error) {
+          logger.warn(
+            `dispatch: onRecord 回调失败（taskId=${task.taskId}，${errorMessage(error)}）`,
+          )
+        }
+      }
     } catch (error) {
       logger.error(`dispatch: 执行记录写入失败（taskId=${task.taskId}，${errorMessage(error)}）`)
     }
   }
 
   /**
-   * 按序交付提示词；单条失败只 log，继续下一条。
+   * 按序交付提示词；每条带同一份来源元数据；单条失败只 log，继续下一条。
    *
    * @param {import('../contracts/index.js').Task} task
    * @param {unknown} prompts
+   * @param {object} [trigger]
    * @returns {Promise<void>}
    */
-  async function deliverPrompts(task, prompts) {
+  async function deliverPrompts(task, prompts, trigger) {
     if (!Array.isArray(prompts)) {
       return
     }
+
+    /** @type {import('../contracts/index.js').DeliveryMeta} */
+    const meta = {
+      taskId: task.taskId,
+      triggerType: task.config?.triggerType,
+      firedAt: Number.isFinite(trigger?.triggerUtcTime) ? trigger.triggerUtcTime : clock.now(),
+      isDelayWake: trigger?.isDelayWake === true,
+    }
+    if (typeof task.config?.name === 'string' && task.config.name.length > 0) {
+      meta.taskName = task.config.name
+    }
+
     for (const prompt of prompts) {
       if (typeof prompt !== 'string') {
         continue
       }
       try {
-        await delivery.sendPrompt(task.sessionId, prompt)
+        await delivery.sendPrompt(task.sessionId, prompt, meta)
       } catch (error) {
         logger.error(
           `dispatch: 提示词交付失败（taskId=${task.taskId}，${errorMessage(error)}）`,
