@@ -502,3 +502,23 @@ test('inbox: 失败日志只含元信息，不含完整 config', async () => {
   const serialized = JSON.stringify(logger.entries);
   assert.equal(serialized.includes(secret), false, '日志不得泄漏 config 内容');
 });
+
+test('inbox §5: maxQueueSize=0 大队列 drain 保持 FIFO（head 索引出队）', async () => {
+  const inbox = createInbox({ maxQueueSize: 0 })
+  const seen = []
+  inbox.register(TRIGGER, (message) => {
+    seen.push(message.n)
+  })
+
+  const total = 5000
+  for (let n = 0; n < total; n += 1) {
+    inbox.post({ opt: TRIGGER, n })
+  }
+  assert.equal(inbox.size(), total)
+  await inbox.flush()
+  assert.equal(inbox.size(), 0)
+  assert.equal(seen.length, total)
+  for (let n = 0; n < total; n += 1) {
+    assert.equal(seen[n], n, `第 ${n} 条出队顺序错误`)
+  }
+})

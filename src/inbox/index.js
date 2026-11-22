@@ -89,6 +89,12 @@ function isPlainObject(value) {
 class Inbox {
   /** @type {Array<import('../contracts/index.js').TriggerMessage>} 待处理消息（不含正在执行的） */
   #queue = [];
+  /**
+   * 队头下标。出队用 `#queue[#head++]` 而不是 `Array.shift()`：
+   * 后者每次 O(n) 搬移，`maxQueueSize=0`（不限）时大队列 drain 会退化成 O(n²)。
+   * 队列排空后整体清空并把 head 归零。
+   */
+  #head = 0;
   /** @type {Map<import('../contracts/index.js').Opt, import('../contracts/index.js').InboxHandler>} */
   #handlers = new Map();
   /** 是否有 pump 在跑；保证任意时刻至多一个 pump。 */
@@ -113,6 +119,11 @@ class Inbox {
     this.#maxQueueSize = maxQueueSize;
   }
 
+  /** 待处理消息数（不含正在执行的）。 */
+  #pending() {
+    return this.#queue.length - this.#head;
+  }
+
   /**
    * 同步入队。只对入队失败（消息非法/已关闭/队列满）抛 InboxError；
    * 入队失败时不调用消息的 cb（调用方拿到的是同步异常）。
@@ -133,7 +144,7 @@ class Inbox {
     if (this.#closed) {
       throw new InboxError('closed', 'inbox.post: 队列已关闭');
     }
-    if (this.#maxQueueSize !== 0 && this.#queue.length >= this.#maxQueueSize) {
+    if (this.#maxQueueSize !== 0 && this.#pending() >= this.#maxQueueSize) {
       throw new InboxError(
         'queue-full',
         `inbox.post: 队列已满（上限 ${this.#maxQueueSize}）`,
@@ -168,7 +179,7 @@ class Inbox {
    * @returns {Promise<void>}
    */
   flush() {
-    if (!this.#running && this.#queue.length === 0) {
+    if (!this.#running && this.#pending() === 0) {
       return Promise.resolve();
     }
     this.#ensurePump();
@@ -198,12 +209,12 @@ class Inbox {
    * @returns {number}
    */
   size() {
-    return this.#queue.length;
+    return this.#pending();
   }
 
   /** 队列非空且没有 pump 时补一个（post/flush/close 的兜底）。 */
   #ensurePump() {
-    if (this.#running || this.#queue.length === 0) {
+    if (this.#running || this.#pending() === 0) {
       return;
     }
     this.#running = true;
@@ -220,11 +231,17 @@ class Inbox {
   async #pump() {
     try {
       await null;
-      while (this.#queue.length > 0) {
-        const message = this.#queue.shift();
+      while (this.#head < this.#queue.length) {
+        const message = this.#queue[this.#head];
+        this.#head += 1;
         await this.#dispatch(message);
       }
     } finally {
+      // 排空后释放已处理的槽位（shift 语义的等价物，但整体只做一次）。
+      if (this.#head > 0 && this.#head >= this.#queue.length) {
+        this.#queue = [];
+        this.#head = 0;
+      }
       this.#running = false;
       this.#notifyIdle();
     }
@@ -292,7 +309,7 @@ class Inbox {
    * 队列排空且 pump 已退出时唤醒所有 flush()/close() 等待者。
    */
   #notifyIdle() {
-    if (this.#running || this.#queue.length > 0) {
+    if (this.#running || this.#pending() > 0) {
       return;
     }
     const waiters = this.#idleWaiters;
@@ -316,7 +333,7 @@ class Inbox {
   #logFailure(opt, error, prefix) {
     const summary = prefix ?? (opt === null ? 'inbox: pump 异常' : `inbox: 消息处理失败 opt=${opt}`);
     try {
-      this.#logger.error(`${summary} queue=${this.#queue.length}`, error);
+      this.#logger.error(`${summary} queue=${this.#pending()}`, error);
     } catch {
       // 日志失败不能影响消息处理。
     }
