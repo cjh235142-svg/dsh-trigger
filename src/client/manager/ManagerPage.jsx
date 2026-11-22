@@ -95,8 +95,10 @@ export function ManagerPage({
 
   useEffect(() => {
     store.setScope(scopeForSessionId(sessionId))
+    // Idempotent: the plugin already started the store in `apply` so the entry
+    // decorations have data. The manager page must NOT stop it on unmount —
+    // the store's lifetime is the plugin's (start in apply, dispose on unload).
     store.start()
-    return () => store.stop()
   }, [store, sessionId])
 
   useEffect(() => {

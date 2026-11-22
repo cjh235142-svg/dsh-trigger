@@ -21,7 +21,8 @@ B20 Remote + Web 客户端框架、页面拆分、槽位、接口接入点与批
 - 前后端接口契约（P3–P8 唯一依据）：`frontend/前后端接口契约.md`
 - 框架与决策：`frontend/前端设计.md`
 - 批次、进度与恢复入口：`frontend/前端实现顺序.md`
-- 各批详细设计：`frontend/P3-客户端骨架与看板-详细设计.md`（P4–P7 依次新增）
+- 各批详细设计：`frontend/P3-客户端骨架与看板-详细设计.md` → `P4-任务模块详细设计.md` → `P5-记录模块详细设计.md` → `P6-变量池安全模块详细设计.md` → `P7-入口装饰与设置页详细设计.md` → `P8-收尾与验收详细设计.md`
+- 验收：`frontend/P8-收尾与验收详细设计.md` §5（回归/构建 SHA/冒烟/人工待验收清单）；可重复冒烟 `node scripts/smoke-browser.mjs`（需归档 jsdom/React/esbuild，缺失时 SKIP）
 
 ## 约定
 

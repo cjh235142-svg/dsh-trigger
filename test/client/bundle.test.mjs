@@ -58,7 +58,13 @@ function loadClientBundle() {
   }
 
   assert.doesNotThrow(() => {
-    vm.runInNewContext(source, { window: windowObject }, { filename: 'lib/client.js' })
+    // Timers are host globals, not ECMAScript built-ins: the vm context needs
+    // them because `apply` starts the store poller on load (P8 P1 fix).
+    vm.runInNewContext(
+      source,
+      { window: windowObject, setTimeout, clearTimeout, setInterval, clearInterval },
+      { filename: 'lib/client.js' },
+    )
   })
   assert.equal(registered.length, 1)
 
@@ -102,7 +108,23 @@ test('hard inject list keeps optional UI packages out (P7 D-P7-5)', () => {
 
 /* ------------------------------------------------------------- apply() */
 
-const REMOTE_METHOD_STUB = new Proxy({}, { get: () => async () => ({}) })
+/**
+ * Recording Remote stub: every `trigger.*` call resolves to `{}` and is logged,
+ * so tests can prove the store actually polled without mounting any UI.
+ */
+function createRemoteStub() {
+  /** @type {string[]} */
+  const calls = []
+  return {
+    calls,
+    service: new Proxy({}, {
+      get: (_target, method) => async () => {
+        if (typeof method === 'string') calls.push(method)
+        return {}
+      },
+    }),
+  }
+}
 
 /**
  * Fake client context. `services` are returned by `get()` (the optional UI
@@ -112,12 +134,15 @@ const REMOTE_METHOD_STUB = new Proxy({}, { get: () => async () => ({}) })
  */
 function createFakeCtx(options = {}) {
   const { services = {} } = options
+  const remoteStub = createRemoteStub()
   const state = {
     injected: [],
     seats: [],
+    definitions: [],
     tabs: [],
     events: [],
     disposed: 0,
+    triggerCalls: remoteStub.calls,
   }
 
   /** @param {any} base */
@@ -148,6 +173,7 @@ function createFakeCtx(options = {}) {
         },
         register(definition) {
           state.seats.push(definition.name ?? definition.id)
+          state.definitions.push(definition)
           return () => {
             state.disposed += 1
           }
@@ -170,7 +196,7 @@ function createFakeCtx(options = {}) {
       $mount: async () => async () => {
         state.disposed += 1
       },
-      trigger: REMOTE_METHOD_STUB,
+      trigger: remoteStub.service,
     },
     get(name) {
       return Object.prototype.hasOwnProperty.call(services, name) ? services[name] : undefined
@@ -216,6 +242,27 @@ test('apply without optional UI packages still registers manager, sidebar and de
 
   await dispose()
   assert.ok(state.disposed > 0)
+})
+
+test('apply starts the store without mounting the manager page (P8 P1)', async () => {
+  const { ctx, state } = createFakeCtx()
+  const { exports } = loadClientBundle()
+
+  const dispose = await exports.apply(ctx)
+  try {
+    const main = state.definitions.find((definition) => definition.name === 'main')
+    assert.ok(main, 'main seat definition captured')
+    const store = main.inject().store
+    assert.equal(store.isActive(), true, 'store started by apply, not by ManagerPage')
+
+    // The poller starts on a 0ms timer; give it one turn to call changes().
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.ok(state.triggerCalls.includes('dashboard'), 'dashboard polled on start')
+    assert.ok(state.triggerCalls.includes('catalogSessions'), 'session catalog read on start')
+    assert.ok(state.triggerCalls.includes('changes'), 'changes polled on start')
+  } finally {
+    await dispose()
+  }
 })
 
 test('apply with optional UI packages registers every decoration', async () => {

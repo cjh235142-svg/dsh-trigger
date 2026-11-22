@@ -2,7 +2,8 @@
  * Changes-revision polling (contract §8).
  *
  * The Host cannot forward custom Remote events, so the client polls
- * `changes({ since })` every 2 seconds while the manager page is visible:
+ * `changes({ since })` every 2 seconds while the plugin is loaded and the page
+ * is visible (the store is started by `apply`, not by the manager page):
  * - `changed` → refresh the visible data;
  * - `since` advances only after a successful response;
  * - failures back off 2s → 4s → 8s → 30s and reset on success;
@@ -202,8 +203,8 @@ export function createPoller(options) {
 /**
  * Wire "refresh immediately" signals: window focus and `connection/reset`.
  *
- * The callback is only fired while the store is active (the manager page is
- * mounted), so a background tab does not refresh data on focus.
+ * The callback is only fired while the store is active (started by the plugin
+ * in `apply`), so a background tab does not refresh data on focus.
  *
  * @param {{
  *   store: { isActive: () => boolean, refreshNow: () => void },

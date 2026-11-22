@@ -166,8 +166,15 @@ export async function apply(ctx) {
         visibility: typeof document === 'undefined' ? null : document,
       })
       // Registered before the UI slots so teardown unmounts them first (the
-      // reverse-order disposer list releases slots before the store).
+      // reverse-order disposer list releases slots before the store). Register
+      // the disposer before start() so a failed start still tears the store down.
       keep(disposers, () => store.dispose())
+      // The store belongs to the plugin lifecycle, not to the manager page:
+      // start it now so the entry decorations (session chip, row mark, hover
+      // card) have `sessions` data before the manager page is ever opened, and
+      // keep polling (2s, paused while the page is hidden) until unload.
+      // ManagerPage only calls the idempotent start() and never stops it.
+      store.start()
       const sessionCache = createSessionTaskCache({ remote })
       keep(disposers, () => sessionCache.dispose())
 

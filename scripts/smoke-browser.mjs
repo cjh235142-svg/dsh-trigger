@@ -1,0 +1,1045 @@
+#!/usr/bin/env node
+/**
+ * P8 browser-level smoke test (jsdom + React 19).
+ *
+ * This is a one-off acceptance script, not part of `npm test` (the archived
+ * jsdom/React/esbuild packages live outside the repository and the Host never
+ * needs them). It is intentionally dependency-optional: when the archived
+ * packages are missing it prints `SKIP` and exits 0, so it can be wired into a
+ * local acceptance pipeline without becoming a false failure.
+ *
+ * Steps:
+ *   A. Load the built `lib/client.js` inside a `vm` context with a stubbed
+ *      `window.__ModuleLoader__`, capture the registered factory, execute it
+ *      with real `react` / `react/jsx-runtime` / `react-dom` from the archive,
+ *      and assert the module id and `apply` / `inject` exports.
+ *   B. Build a jsdom + fake client context (`slots`, `locale`, `remote`,
+ *      `sidebarRight*`, optional `uiConversation` / `sessions` / `layout`),
+ *      run `apply(ctx)`, assert every slot registration (sidebar panellist,
+ *      keyed main page, task detail tab, P7 decorations, settings section),
+ *      then dispose and assert every registration and the Remote table were
+ *      released. A second pass without the optional UI packages checks the
+ *      documented degradation path.
+ *   C. Render with `react-dom/client` inside jsdom (effects included):
+ *      - ManagerPage: all six tabs (dashboard/tasks/records/variables/pools/
+ *        security);
+ *      - Dashboard: ready / empty / loading / error;
+ *      - TaskForm: all nine trigger-kind branches;
+ *      - Records / Variables / Pools / Security: loading, empty and error
+ *        variants;
+ *      - SessionTriggerChip, SessionRowMark, SessionHoverCard,
+ *        TriggerDeliveryChip, task detail tab and the settings section.
+ *      Assertions are DOM text / aria / stable data attributes, not pixels.
+ *
+ * The render bundle is generated in a temporary directory (esbuild) and always
+ * removed, including on failure. React/react-dom are bundled together with the
+ * client sources so a single React instance is used; jsdom itself is required
+ * from the archive at runtime.
+ *
+ * Usage:
+ *   node scripts/smoke-browser.mjs
+ *
+ * Environment:
+ *   DSH_TRIGGER_SMOKE_MODULES  node_modules directory with jsdom/react/
+ *                              react-dom/esbuild (default: archived tools).
+ */
+
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import vm from 'node:vm'
+
+import { zh } from '../src/client/i18n/zh.js'
+import { REMOTE_METHODS } from '../src/client/shared/remote.js'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const ARCHIVE_NODE_MODULES =
+  process.env.DSH_TRIGGER_SMOKE_MODULES
+  ?? '<ARCHIVE_NODE_MODULES>'
+const REQUIRED = ['jsdom', 'react', 'react-dom', 'esbuild']
+
+const startedAt = Date.now()
+
+/* ------------------------------------------------------------ utilities */
+
+function log(line = '') {
+  process.stdout.write(`${line}\n`)
+}
+
+function elapsed() {
+  return `${Date.now() - startedAt}ms`
+}
+
+function skip(reason) {
+  log(`SKIP  browser smoke: ${reason}`)
+  log(`SKIP  (install/locate jsdom + react + react-dom + esbuild, or set DSH_TRIGGER_SMOKE_MODULES)`)
+  process.exit(0)
+}
+
+function check(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+function textOf(node) {
+  return node === null || node === undefined ? '' : String(node.textContent ?? '')
+}
+
+function hasText(root, needle, message) {
+  check(textOf(root).includes(needle), `${message} (missing ${JSON.stringify(needle)})`)
+}
+
+function fill(template, params) {
+  if (params === undefined || params === null) return template
+  return String(template).replace(/\{(\w+)\}/g, (match, name) =>
+    Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match,
+  )
+}
+
+function makeT(dictionary) {
+  return (key, params) => {
+    const template = dictionary[key]
+    return typeof template === 'string' ? fill(template, params) : key
+  }
+}
+
+const archivedRequire = createRequire(join(ARCHIVE_NODE_MODULES, 'smoke-bootstrap.cjs'))
+
+function resolveArchived(packageName) {
+  try {
+    return archivedRequire.resolve(`${packageName}/package.json`)
+  } catch {
+    return null
+  }
+}
+
+const missing = REQUIRED.filter((name) => resolveArchived(name) === null)
+if (missing.length > 0) skip(`missing archived packages: ${missing.join(', ')}`)
+
+const clientBundlePath = join(ROOT, 'lib', 'client.js')
+if (!existsSync(clientBundlePath)) {
+  throw new Error(`lib/client.js is missing; run "npm run build:client" first (${clientBundlePath})`)
+}
+
+/* ------------------------------------------------- step A: module factory */
+
+/**
+ * Execute `lib/client.js` in a vm context whose `window.__ModuleLoader__`
+ * captures the factory, then run the factory with the real React packages.
+ *
+ * @returns {{ id: string, exports: any, requires: string[] }}
+ */
+function loadClientModule() {
+  const source = readFileSync(clientBundlePath, 'utf8')
+  /** @type {{ id?: string, factory?: Function } | null} */
+  let captured = null
+  const sandbox = {
+    window: {
+      __ModuleLoader__: {
+        load(entry) {
+          captured = entry
+        },
+      },
+    },
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+  }
+  sandbox.globalThis = sandbox
+  vm.runInNewContext(source, sandbox, { filename: 'lib/client.js', timeout: 10000 })
+  check(captured !== null, 'lib/client.js did not call window.__ModuleLoader__.load')
+  assert.equal(captured.id, 'dsh-trigger', 'module id')
+  assert.equal(typeof captured.factory, 'function', 'factory is a function')
+
+  const requires = []
+  const exports = captured.factory((name) => {
+    requires.push(name)
+    if (name === 'react' || name === 'react/jsx-runtime' || name === 'react-dom') {
+      return archivedRequire(name)
+    }
+    throw new Error(`unexpected external require: ${name}`)
+  })
+  assert.equal(typeof exports.apply, 'function', 'exports.apply')
+  assert.equal(typeof exports.inject, 'object', 'exports.inject')
+  return { id: captured.id, exports, requires }
+}
+
+/* ----------------------------------------------------- step B: fake ctx */
+
+const REQUIRED_SLOTS = [
+  'sidebar.panellist',
+  'main',
+  'sidebar.right.pane.tab',
+  'sidebar.right.pane.tab.title',
+  'conversation.session.header.utilities',
+  'sidebar.session.row.leading',
+  'sidebar.session.row.hover',
+  'conversation.chat.turnTail',
+  'settings.section',
+  'settings.section.icon',
+]
+
+/**
+ * Build the fake client context used by `apply(ctx)`.
+ *
+ * @param {{ withOptionalServices?: boolean }} [options]
+ */
+function createFakeCtx(options = {}) {
+  const withOptional = options.withOptionalServices !== false
+  const state = {
+    mountConfig: null,
+    mounted: false,
+    remoteDisposed: false,
+    childDisposed: false,
+    registrations: [],
+    releases: { slots: 0, locale: 0, tabs: 0, events: 0 },
+    tabDefinitions: [],
+    eventDefinitions: [],
+    openedTabs: [],
+    listeners: new Map(),
+    triggerCalls: [],
+  }
+
+  const locale = {
+    bind: (namespace) => {
+      const t = makeT(zh)
+      return (key, params) => t(key, params)
+    },
+    register: () => {
+      state.releases.locale += 1
+      return () => {}
+    },
+    subscribe: () => () => {},
+    getSnapshot: () => ({ active: 'zh' }),
+  }
+
+  const slots = {
+    inject: (_name, factory) => factory(),
+    register: (definition, component) => {
+      const record = { definition, component }
+      state.registrations.push(record)
+      return () => {
+        const index = state.registrations.indexOf(record)
+        if (index !== -1) state.registrations.splice(index, 1)
+        state.releases.slots += 1
+      }
+    },
+  }
+
+  const trigger = {}
+  for (const method of REMOTE_METHODS) {
+    trigger[method] = async () => {
+      state.triggerCalls.push(method)
+      return {}
+    }
+  }
+
+  const services = withOptional
+    ? {
+        uiConversation: {
+          events: {
+            register: (definition) => {
+              state.eventDefinitions.push(definition)
+              return () => {}
+            },
+          },
+        },
+        sessions: { list: async () => ({ items: [] }) },
+        layout: { selectPanel: () => {} },
+      }
+    : {}
+
+  const child = {
+    locale,
+    slots,
+    remote: { trigger },
+    sidebarRight: {
+      openTab: (kind, payload) => state.openedTabs.push({ kind, payload }),
+    },
+    sidebarRightTabs: {
+      register: (definition) => {
+        state.tabDefinitions.push(definition)
+        state.releases.tabs += 1
+        return () => {}
+      },
+    },
+    get: (name) => (Object.prototype.hasOwnProperty.call(services, name) ? services[name] : null),
+    on: (event, listener) => {
+      state.listeners.set(event, listener)
+      return () => state.listeners.delete(event)
+    },
+  }
+
+  const ctx = {
+    remote: {
+      async $mount(config) {
+        state.mountConfig = config
+        state.mounted = true
+        return () => {
+          state.remoteDisposed = true
+        }
+      },
+    },
+    inject: (_services, callback) => {
+      const fiber = Promise.resolve()
+      // Cordis fibers are awaitable and disposable; `apply` does both.
+      fiber.dispose = () => {
+        state.childDisposed = true
+      }
+      callback(child)
+      return fiber
+    },
+    get: (name) => (Object.prototype.hasOwnProperty.call(services, name) ? services[name] : null),
+  }
+
+  return { ctx, state, services }
+}
+
+/* ------------------------------------------- step C: jsdom render harness */
+
+/**
+ * Bundle the client entry points + archived React into one CJS file so that
+ * react-dom and the components share a single React instance inside jsdom.
+ *
+ * @returns {{ dir: string, outfile: string }}
+ */
+function buildRenderBundle() {
+  const esbuild = archivedRequire('esbuild')
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-trigger-smoke-'))
+  const outfile = join(dir, 'render-bundle.cjs')
+  const entry = join(dir, 'entry.jsx')
+  const src = (relative) => JSON.stringify(join(ROOT, 'src', 'client', relative))
+  const lines = [
+    `export { ManagerPage } from ${src('manager/ManagerPage.jsx')}`,
+    `export { Dashboard } from ${src('dashboard/Dashboard.jsx')}`,
+    `export { TasksTab } from ${src('tasks/TasksTab.jsx')}`,
+    `export { TaskForm } from ${src('tasks/TaskForm.jsx')}`,
+    `export { TaskDetailTab, TaskDetailTitle } from ${src('tasks/TaskDetailTab.jsx')}`,
+    `export { RecordsTab } from ${src('records/RecordsTab.jsx')}`,
+    `export { VariablesTab } from ${src('variables/VariablesTab.jsx')}`,
+    `export { PoolsTab } from ${src('pools/PoolsTab.jsx')}`,
+    `export { SecurityTab } from ${src('security/SecurityTab.jsx')}`,
+    `export { SessionTriggerChip } from ${src('decorations/SessionTriggerChip.jsx')}`,
+    `export { SessionRowMark } from ${src('decorations/SessionRowMark.jsx')}`,
+    `export { SessionHoverCard } from ${src('decorations/SessionHoverCard.jsx')}`,
+    `export { TriggerDeliveryChip } from ${src('decorations/TriggerDeliveryChip.jsx')}`,
+    `export { TriggerSettingsSection } from ${src('settings/SettingsSection.jsx')}`,
+    `export { createTriggerStore } from ${src('shared/store.js')}`,
+    `export { createSessionTaskCache } from ${src('decorations/session-cache.js')}`,
+    `export { createFakeRemote, FAKE_METHODS } from ${src('shared/fake-remote.js')}`,
+    `export { createTriggerRemote } from ${src('shared/remote.js')}`,
+    `export { FIXED_NOW, SESSION_A, SESSION_B, DASHBOARD, HISTORY_RECORDS, VARIABLES, POOLS, SECURITY, RUNTIME_INFO } from ${src('shared/fixtures.js')}`,
+    `export { zh } from ${src('i18n/zh.js')}`,
+    `export { en } from ${src('i18n/en.js')}`,
+    `export { TRIGGER_TYPES } from ${src('tasks/model.js')}`,
+    `export { act, createElement } from 'react'`,
+    `export { createRoot } from 'react-dom/client'`,
+  ]
+  writeFileSync(entry, `${lines.join('\n')}\n`, 'utf8')
+  try {
+    esbuild.buildSync({
+      entryPoints: [entry],
+      outfile,
+      bundle: true,
+      format: 'cjs',
+      platform: 'browser',
+      target: 'es2022',
+      jsx: 'automatic',
+      nodePaths: [ARCHIVE_NODE_MODULES],
+      define: { 'process.env.NODE_ENV': '"development"' },
+      legalComments: 'none',
+      logLevel: 'silent',
+    })
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true })
+    throw error
+  }
+  return { dir, outfile }
+}
+
+function installDomGlobals(dom) {
+  const { window } = dom
+  const copy = [
+    'window',
+    'document',
+    'navigator',
+    'HTMLElement',
+    'HTMLSelectElement',
+    'HTMLInputElement',
+    'HTMLTextAreaElement',
+    'Element',
+    'Node',
+    'Event',
+    'MouseEvent',
+    'KeyboardEvent',
+    'getComputedStyle',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    'localStorage',
+  ]
+  for (const key of copy) {
+    if (window[key] === undefined) continue
+    try {
+      globalThis[key] = window[key]
+    } catch {
+      // Node 21+ exposes some globals (navigator) as getters; redefine instead.
+      Object.defineProperty(globalThis, key, {
+        value: window[key],
+        configurable: true,
+        writable: true,
+      })
+    }
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+}
+
+async function main() {
+  log(`P8 browser smoke (jsdom ${archivedRequire('jsdom/package.json').version}, `
+    + `react ${archivedRequire('react/package.json').version}, `
+    + `esbuild ${archivedRequire('esbuild/package.json').version})`)
+
+  /* ---------- A ---------- */
+  const module = loadClientModule()
+  assert.deepEqual(
+    [...module.exports.inject].sort(),
+    ['locale', 'remote', 'sidebarRight', 'sidebarRightTabs', 'slots'],
+    'inject list',
+  )
+  log(`PASS  A  module factory: id=${module.id} apply()+inject(${module.exports.inject.length})`)
+
+  /* ---------- B ---------- */
+  {
+    const { ctx, state, services } = createFakeCtx()
+    const disposer = await module.exports.apply(ctx)
+    assert.equal(typeof disposer, 'function', 'apply returns a disposer')
+    assert.equal(state.mounted, true, 'remote.$mount called')
+    assert.equal(state.mountConfig.package, 'dsh-trigger', 'remote package')
+    assert.equal(state.mountConfig.descriptors.length, 24, 'remote descriptor count')
+    assert.deepEqual(
+      state.registrations.map((entry) => entry.definition.name).sort(),
+      [...REQUIRED_SLOTS].sort(),
+      'registered slot seats',
+    )
+    const byName = new Map(state.registrations.map((entry) => [entry.definition.name, entry.definition]))
+    assert.equal(byName.get('sidebar.panellist').id, 'triggers', 'panel id')
+    assert.equal(byName.get('main').key, 'triggers', 'main key')
+    assert.equal(byName.get('sidebar.right.pane.tab').key, 'trigger-task', 'detail tab key')
+    assert.equal(state.tabDefinitions.length, 1, 'one right-sidebar tab definition')
+    assert.equal(state.tabDefinitions[0].id, 'trigger-task', 'tab definition id')
+    assert.equal(state.eventDefinitions.length, 2, 'two chat event definitions')
+    assert.equal(typeof services.uiConversation.events.register, 'function', 'conversation events used')
+
+    const detailEntry = state.registrations.find((entry) => entry.definition.name === 'main')
+    const detailProps = detailEntry.definition.inject()
+    assert.equal(typeof detailProps.store.refreshNow, 'function', 'main injects the store')
+    assert.equal(typeof detailProps.openTaskDetail, 'function', 'main injects openTaskDetail')
+    assert.equal(detailProps.getCurrentSessionId(), null, 'no active session without ui packages')
+    assert.equal(
+      detailProps.store.isActive(),
+      true,
+      'apply starts the store (decorations must not depend on the manager page)',
+    )
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 50))
+    for (const method of ['dashboard', 'catalogSessions', 'changes']) {
+      assert.ok(
+        state.triggerCalls.includes(method),
+        `store polls remote.${method} right after apply (no ManagerPage mounted)`,
+      )
+    }
+    assert.equal(detailProps.openTaskDetail({ scope: 'global', sessionId: null, taskId: 'task-x' }), true, 'openTaskDetail succeeds')
+    assert.equal(state.openedTabs.length, 1, 'openTaskDetail opens one right-sidebar tab')
+    // Cross-realm objects (apply runs inside the vm context) compare by value.
+    assert.equal(
+      JSON.stringify(state.openedTabs[0]),
+      JSON.stringify({ kind: 'trigger-task', payload: { params: { scope: 'global', sessionId: null, taskId: 'task-x' }, revealIfOpened: true } }),
+      'openTaskDetail payload',
+    )
+
+    await disposer()
+    assert.equal(state.registrations.length, 0, 'all slot registrations released')
+    assert.equal(state.remoteDisposed, true, 'remote table disposed')
+    assert.equal(state.childDisposed, true, 'child fiber disposed')
+    assert.equal(state.releases.slots, REQUIRED_SLOTS.length, 'every slot disposer ran')
+    assert.ok(state.releases.locale >= 2, 'locale dictionaries released')
+    assert.ok(state.releases.tabs >= 1, 'right-sidebar tab released')
+    // dispose is idempotent (unload hook may fire twice)
+    await disposer()
+    log(`PASS  B  apply/dispose full profile: ${REQUIRED_SLOTS.length} slots, `
+      + `${state.tabDefinitions.length} sidebar tab, ${state.eventDefinitions.length} chat definitions`)
+  }
+  {
+    const { ctx, state } = createFakeCtx({ withOptionalServices: false })
+    const disposer = await module.exports.apply(ctx)
+    const names = state.registrations.map((entry) => entry.definition.name).sort()
+    assert.deepEqual(
+      names,
+      ['main', 'settings.section', 'settings.section.icon', 'sidebar.panellist', 'sidebar.right.pane.tab', 'sidebar.right.pane.tab.title'].sort(),
+      'degraded profile keeps manager/detail/settings/panel only',
+    )
+    assert.equal(state.eventDefinitions.length, 0, 'no chat definitions without uiConversation')
+    await disposer()
+    assert.equal(state.registrations.length, 0, 'degraded profile releases all slots')
+    log('PASS  B  apply/dispose without uiConversation/sessions/layout (decorations skipped)')
+  }
+
+  /* ---------- C ---------- */
+  const { dir, outfile } = buildRenderBundle()
+  const originalError = console.error
+  const consoleErrors = []
+  // Everything below runs inside this try so the temporary render directory is
+  // removed even when jsdom construction, the bundle import, or the pre-render
+  // setup throws (the `finally` at the end of C owns the cleanup).
+  try {
+    /** @type {any} */
+    let imported
+    /** @type {any} */
+    let dom
+    const jsdom = archivedRequire('jsdom')
+    dom = new jsdom.JSDOM('<!doctype html><html><body></body></html>', {
+      url: 'https://dsh.invalid/',
+      pretendToBeVisual: true,
+    })
+    installDomGlobals(dom)
+    imported = await import(pathToFileURL(outfile).href)
+    const B = imported.default ?? imported
+  const { act, createElement: h, createRoot } = B
+  const t = makeT(B.zh)
+  const { window } = dom
+
+  // Set by C1: the store started by ManagerPage and left running on unmount.
+  // C5 decorations reuse it instead of calling store.start() by hand.
+  /** @type {any} */
+  let pluginStore = null
+  /** @type {any} */
+  let pluginRemote = null
+
+  console.error = (...args) => {
+    consoleErrors.push(args.map(String).join(' '))
+    originalError(...args)
+  }
+
+  async function settle(rounds = 3) {
+    for (let index = 0; index < rounds; index += 1) {
+      await act(async () => {
+        await new Promise((resolvePromise) => setTimeout(resolvePromise, 12))
+      })
+    }
+  }
+
+  async function mount(element) {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(element)
+    })
+    await settle()
+    return {
+      container,
+      root,
+      async unmount() {
+        await act(async () => {
+          root.unmount()
+        })
+        container.remove()
+      },
+    }
+  }
+
+  async function click(element) {
+    await act(async () => {
+      element.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+  }
+
+  async function selectValue(select, value) {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
+    await act(async () => {
+      setter.call(select, value)
+      select.dispatchEvent(new window.Event('change', { bubbles: true }))
+    })
+    await settle(1)
+  }
+
+  /**
+   * Wrap a fake remote so one method fails or never resolves.
+   *
+   * @param {any} base
+   * @param {string} method
+   * @param {'pending' | 'error'} mode
+   */
+  function breakMethod(base, method, mode) {
+    const wrapped = { ...base }
+    wrapped[method] = mode === 'pending'
+      ? () => new Promise(() => {})
+      : async () => {
+          throw { code: 'trigger/internal-error', message: 'smoke failure', isDSHRemoteError: true }
+        }
+    return wrapped
+  }
+
+  const snapshotFor = (overrides = {}) => ({
+    status: 'ready',
+    scope: 'global',
+    sessionId: null,
+    revision: 0,
+    error: null,
+    pollError: null,
+    consecutiveErrors: 0,
+    dashboard: null,
+    ...overrides,
+  })
+
+    /* ---- ManagerPage: six tabs ---- */
+    {
+      const remote = B.createFakeRemote()
+      const store = B.createTriggerStore({ remote, now: () => B.FIXED_NOW, visibility: null })
+      pluginRemote = remote
+      pluginStore = store
+      const handle = await mount(h(B.ManagerPage, {
+        store,
+        remote,
+        t,
+        getCurrentSessionId: () => B.SESSION_A,
+        openTaskDetail: () => true,
+      }))
+      try {
+        hasText(handle.container, t('manager.title'), 'manager title')
+        const tabs = [...handle.container.querySelectorAll('[role="tab"]')]
+        check(tabs.length === 6, `six manager tabs (got ${tabs.length})`)
+        check(handle.container.querySelector('.dsh-trigger-dashboard') !== null, 'default tab is the dashboard')
+        hasText(handle.container, t('dashboard.statsTitle'), 'stats card')
+
+        const expectations = [
+          ['tabs.tasks', '.dsh-trigger-tasks', 'Morning report'],
+          ['tabs.records', '.dsh-trigger-records', 'Morning report'],
+          ['tabs.variables', '.dsh-trigger-variables', 'counter'],
+          ['tabs.pools', '.dsh-trigger-pools', 'snippets'],
+          ['tabs.security', '.dsh-trigger-security', t('security.shellTitle')],
+        ]
+        for (const [labelKey, selector, needle] of expectations) {
+          const label = t(labelKey)
+          const button = tabs.find((tab) => textOf(tab).includes(label))
+          check(button !== undefined, `tab button ${labelKey}`)
+          await click(button)
+          await settle()
+          check(handle.container.querySelector(selector) !== null, `${labelKey} panel rendered (${selector})`)
+          hasText(handle.container, needle, `${labelKey} data loaded`)
+          check(
+            handle.container.querySelector('[role="alert"]') === null,
+            `${labelKey} renders without an error bar`,
+          )
+        }
+      } finally {
+        await handle.unmount()
+      }
+      check(
+        store.isActive(),
+        'ManagerPage unmount leaves the plugin-owned store running (decorations stay live)',
+      )
+      log('PASS  C1 ManagerPage: 6 tabs (dashboard/tasks/records/variables/pools/security)')
+    }
+
+    /* ---- Dashboard: ready / empty / loading / error ---- */
+    {
+      const store = { setRange() {}, refreshNow() {}, start() {}, stop() {} }
+      const cases = [
+        ['ready', { dashboard: B.DASHBOARD }, t('dashboard.statsTitle')],
+        ['empty', { dashboard: { occurrences: [], delays: [], nextRuns: [], stats: { total: 0, active: 0, paused: 0, executedToday: 0, executedTotal: 0, byTriggerType: {}, sessions: 0 } } }, t('dashboard.emptyTitleGlobal')],
+        ['loading', { dashboard: null, status: 'idle' }, t('loading.dashboard')],
+        ['error', { dashboard: null, status: 'error', error: { code: 'trigger/internal-error', message: 'smoke' } }, t('common.retry')],
+      ]
+      for (const [name, snapshot, needle] of cases) {
+        const handle = await mount(h(B.Dashboard, {
+          store,
+          snapshot: snapshotFor(snapshot),
+          t,
+          locale: 'zh',
+        }))
+        try {
+          hasText(handle.container, needle, `dashboard ${name} state`)
+        } finally {
+          await handle.unmount()
+        }
+      }
+      log('PASS  C2 Dashboard: ready / empty / loading / error')
+    }
+
+    /* ---- TaskForm: nine trigger kinds ---- */
+    {
+      const remote = B.createFakeRemote()
+      const handle = await mount(h(B.TaskForm, {
+        mode: 'create',
+        scope: 'global',
+        sessionId: null,
+        remote,
+        store: null,
+        t,
+        onClose: () => {},
+      }))
+      try {
+        const select = handle.container.querySelector('select')
+        check(select !== null, 'trigger type select exists')
+        check(select.value === 'after', `default trigger kind is "after" (got ${select.value})`)
+
+        // Required per-branch fields (not just the option label): each trigger
+        // kind must materialise the inputs the wire spec needs.
+        const branchFields = {
+          at: ['field.at', 'field.atMode'],
+          after: ['field.afterDelayMs'],
+          periodic: ['field.intervalMs'],
+          random: ['field.intervalMs', 'field.randomKind'],
+          cron: ['field.expression'],
+          event: ['field.events'],
+          variable: ['field.variableName'],
+          shell: ['field.command'],
+          web: ['field.url'],
+        }
+        for (const type of B.TRIGGER_TYPES) {
+          await selectValue(select, type)
+          check(select.value === type, `select value switched to ${type}`)
+          check(
+            handle.container.querySelector('.dsh-trigger-dialog') !== null,
+            `TaskForm still mounted for ${type}`,
+          )
+          let body = textOf(handle.container)
+          check(body.includes(t(`triggerType.${type}`)), `${type} label present`)
+          check(Array.isArray(branchFields[type]), `${type} has a field expectation`)
+          for (const key of branchFields[type]) {
+            check(body.includes(t(key)), `${type} renders ${key} (${JSON.stringify(t(key))})`)
+          }
+          if (type === 'at') {
+            const segment = [...handle.container.querySelectorAll('.dsh-trigger-seg-btn')]
+            const relative = segment.find((button) => textOf(button).includes(t('field.atRelative')))
+            check(relative !== undefined, 'at: absolute/relative switch exists')
+            await click(relative)
+            await settle(1)
+            body = textOf(handle.container)
+            check(body.includes(t('field.relativeMs')), 'at: relative mode renders relativeMs')
+            check(relative.getAttribute('aria-pressed') === 'true', 'at: relative mode is pressed')
+            const absolute = [...handle.container.querySelectorAll('.dsh-trigger-seg-btn')]
+              .find((button) => textOf(button).includes(t('field.atAbsolute')))
+            check(absolute !== undefined, 'at: absolute button exists')
+            await click(absolute)
+            await settle(1)
+            check(textOf(handle.container).includes(t('field.at')), 'at: absolute mode renders the at field')
+          }
+        }
+        check(B.TRIGGER_TYPES.length === 9, 'nine trigger kinds in the model')
+      } finally {
+        await handle.unmount()
+      }
+      log(`PASS  C3 TaskForm: ${B.TRIGGER_TYPES.length} trigger kinds render without throwing`)
+    }
+
+    /* ---- Records / Variables / Pools / Security: loading, empty, error ---- */
+    {
+      const tabs = [
+        {
+          name: 'Records',
+          component: B.RecordsTab,
+          props: (remote) => ({ remote, snapshot: snapshotFor(), t, locale: 'zh' }),
+          method: 'history',
+          emptyNeedle: t('history.emptyTitle'),
+          errorNeedle: t('common.retry'),
+        },
+        {
+          name: 'Variables',
+          component: B.VariablesTab,
+          props: (remote) => ({ remote, snapshot: snapshotFor(), t }),
+          method: 'variables',
+          emptyNeedle: t('variables.emptyTitle'),
+          errorNeedle: t('common.retry'),
+        },
+        {
+          name: 'Pools',
+          component: B.PoolsTab,
+          props: (remote) => ({ remote, t }),
+          method: 'pools',
+          emptyNeedle: t('pools.emptyTitle'),
+          errorNeedle: t('common.retry'),
+        },
+        {
+          name: 'Security',
+          component: B.SecurityTab,
+          props: (remote) => ({ remote, t }),
+          method: 'security',
+          emptyNeedle: t('security.shellTitle'),
+          errorNeedle: t('common.retry'),
+        },
+      ]
+      for (const tab of tabs) {
+        const variants = [
+          ['loading', breakMethod(B.createFakeRemote(), tab.method, 'pending'), tab.name === 'Security' ? t('security.loading') : (tab.name === 'Pools' ? t('pools.loading') : (tab.name === 'Variables' ? t('variables.loading') : t('history.loading')))],
+          ['empty', B.createFakeRemote({ empty: true }), tab.emptyNeedle],
+          ['error', breakMethod(B.createFakeRemote(), tab.method, 'error'), tab.errorNeedle],
+          ['ready', B.createFakeRemote(), null],
+        ]
+        for (const [state, remote, needle] of variants) {
+          const handle = await mount(h(tab.component, tab.props(remote)))
+          try {
+            if (needle !== null) hasText(handle.container, needle, `${tab.name} ${state}`)
+            if (state === 'error') {
+              check(handle.container.querySelector('[role="alert"]') !== null, `${tab.name} error is aria-live/alert`)
+            }
+            if (state === 'ready' && tab.name === 'Security') {
+              check(
+                handle.container.querySelector('.dsh-trigger-security') !== null,
+                'Security ready renders the editor',
+              )
+            }
+          } finally {
+            await handle.unmount()
+          }
+        }
+      }
+      log('PASS  C4 Records/Variables/Pools/Security: loading + empty + error + ready')
+    }
+
+    /* ---- shared store for the P7 decorations ----
+     * Reuse the store left running by the unmounted ManagerPage: decorations
+     * must work with no manager page open. No manual store.start() here.
+     */
+    check(pluginStore !== null && pluginRemote !== null, 'plugin store captured from C1')
+    const decorationRemote = pluginRemote
+    const decorationStore = pluginStore
+    await settle()
+
+    try {
+      /* ---- SessionTriggerChip / SessionRowMark / SessionHoverCard ---- */
+      {
+        const cache = B.createSessionTaskCache({ remote: decorationRemote, now: () => B.FIXED_NOW })
+        const opened = []
+        const chip = await mount(h(B.SessionTriggerChip, {
+          sessionId: B.SESSION_A,
+          store: decorationStore,
+          t,
+          open: (id) => opened.push(id),
+        }))
+        try {
+          const button = chip.container.querySelector('[data-trigger-session-chip]')
+          check(button !== null, 'session chip rendered')
+          hasText(button, t('decorations.chipNoNext', { count: 2 }).split(' ')[0], 'session chip count')
+          await click(button)
+          check(opened.length === 1 && opened[0] === B.SESSION_A, 'chip click opens the session scope')
+        } finally {
+          await chip.unmount()
+        }
+
+        const mark = await mount(h(B.SessionRowMark, {
+          sessionId: B.SESSION_A,
+          store: decorationStore,
+          t,
+        }))
+        try {
+          const node = mark.container.querySelector('[data-trigger-session-mark]')
+          check(node !== null, 'session row mark rendered')
+          check(node.getAttribute('aria-label') === t('decorations.markTitle', { count: 2 }), 'row mark aria-label')
+        } finally {
+          await mark.unmount()
+        }
+
+        const hover = await mount(h(B.SessionHoverCard, {
+          sessionId: B.SESSION_A,
+          store: decorationStore,
+          cache,
+          t,
+          openTaskDetail: () => true,
+        }))
+        try {
+          check(hover.container.querySelector('[data-trigger-session-hover]') !== null, 'hover card rendered')
+          hasText(hover.container, t('decorations.hoverTitle'), 'hover card title')
+          hasText(hover.container, 'Morning report', 'hover card task names')
+        } finally {
+          await hover.unmount()
+          cache.dispose()
+        }
+        // Negative states: sessions without active tasks render nothing.
+        const emptyChip = await mount(h(B.SessionTriggerChip, {
+          sessionId: 'sess-none-0000',
+          store: decorationStore,
+          t,
+          open: () => {},
+        }))
+        try {
+          check(
+            emptyChip.container.querySelector('[data-trigger-session-chip]') === null,
+            'session chip hidden without tasks',
+          )
+        } finally {
+          await emptyChip.unmount()
+        }
+
+        const emptyMark = await mount(h(B.SessionRowMark, {
+          sessionId: 'sess-none-0000',
+          store: decorationStore,
+          t,
+        }))
+        try {
+          check(
+            emptyMark.container.querySelector('[data-trigger-session-mark]') === null,
+            'session row mark hidden without active tasks',
+          )
+        } finally {
+          await emptyMark.unmount()
+        }
+
+        const emptyCache = B.createSessionTaskCache({ remote: decorationRemote, now: () => B.FIXED_NOW })
+        const emptyHover = await mount(h(B.SessionHoverCard, {
+          sessionId: 'sess-none-0000',
+          store: decorationStore,
+          cache: emptyCache,
+          t,
+          openTaskDetail: () => true,
+        }))
+        try {
+          check(
+            emptyHover.container.querySelector('[data-trigger-session-hover]') === null,
+            'hover card hidden without active tasks',
+          )
+        } finally {
+          await emptyHover.unmount()
+          emptyCache.dispose()
+        }
+
+        // Loading / error states of the on-demand hover cache.
+        const pendingRemote = { ...decorationRemote, catalog: () => new Promise(() => {}) }
+        const loadingCache = B.createSessionTaskCache({ remote: pendingRemote, now: () => B.FIXED_NOW })
+        const loadingHover = await mount(h(B.SessionHoverCard, {
+          sessionId: B.SESSION_A,
+          store: decorationStore,
+          cache: loadingCache,
+          t,
+          openTaskDetail: () => true,
+        }))
+        try {
+          hasText(loadingHover.container, t('decorations.hoverLoading'), 'hover loading state')
+        } finally {
+          await loadingHover.unmount()
+          loadingCache.dispose()
+        }
+
+        const failedRemote = B.createFakeRemote()
+        failedRemote.catalog = async () => {
+          throw { code: 'trigger/internal-error', message: 'smoke failure', isDSHRemoteError: true }
+        }
+        const failedCache = B.createSessionTaskCache({ remote: failedRemote, now: () => B.FIXED_NOW })
+        const failedHover = await mount(h(B.SessionHoverCard, {
+          sessionId: B.SESSION_A,
+          store: decorationStore,
+          cache: failedCache,
+          t,
+          openTaskDetail: () => true,
+        }))
+        try {
+          check(
+            failedHover.container.querySelector('[role="alert"]') !== null,
+            'hover error uses role=alert',
+          )
+          hasText(failedHover.container, t('decorations.hoverError'), 'hover error state')
+        } finally {
+          await failedHover.unmount()
+          failedCache.dispose()
+        }
+
+        log('PASS  C5 SessionTriggerChip / SessionRowMark / SessionHoverCard (active + empty + loading + error)')
+      }
+
+      /* ---- TriggerDeliveryChip ---- */
+      {
+        const source = {
+          kind: 'trigger',
+          taskId: 'task-aaaaaaaa-1111',
+          taskName: 'Morning report',
+          triggerType: 'cron',
+          firedAt: B.FIXED_NOW - 60_000,
+          isDelayWake: false,
+        }
+        const turn = { data: { get: (key) => (key === 'trigger-delivery' ? { source } : null) } }
+        const handle = await mount(h(B.TriggerDeliveryChip, { turn, t, localeService: null }))
+        try {
+          check(handle.container.querySelector('[data-trigger-turn-tail]') !== null, 'chat turn-tail chip rendered')
+          hasText(handle.container, 'Morning report', 'chat chip names the task')
+        } finally {
+          await handle.unmount()
+        }
+        log('PASS  C6 TriggerDeliveryChip (chat turn tail)')
+      }
+
+      /* ---- task detail tab ---- */
+      {
+        const remote = B.createFakeRemote()
+        const store = B.createTriggerStore({ remote, now: () => B.FIXED_NOW, visibility: null })
+        const tabInfo = {
+          tab: {
+            navigation: { params: { scope: 'global', sessionId: null, taskId: 'task-aaaaaaaa-1111' } },
+            actions: { close: () => {} },
+          },
+        }
+        const handle = await mount(h(B.TaskDetailTab, {
+          store,
+          remote,
+          t,
+          useTabInfo: () => tabInfo,
+        }))
+        try {
+          check(handle.container.querySelector('.dsh-trigger-detail') !== null, 'detail tab rendered')
+          hasText(handle.container, 'Morning report', 'detail tab task name')
+          hasText(handle.container, t('detail.state'), 'detail tab state section')
+        } finally {
+          await handle.unmount()
+        }
+        const title = await mount(h(B.TaskDetailTitle, { t }))
+        try {
+          hasText(title.container, t('detail.title'), 'detail tab title seat')
+        } finally {
+          await title.unmount()
+          store.dispose()
+        }
+        log('PASS  C7 task detail tab + title seat (global task)')
+      }
+
+      /* ---- settings section ---- */
+      {
+        const remote = B.createFakeRemote()
+        const localeService = { subscribe: () => () => {}, getSnapshot: () => ({ active: 'zh' }) }
+        const handle = await mount(h(B.TriggerSettingsSection, { remote, t, localeService }))
+        try {
+          hasText(handle.container, t('settings.title'), 'settings title')
+          hasText(handle.container, B.RUNTIME_INFO.version, 'settings runtime version')
+          check(handle.container.querySelector('[data-trigger-settings]') !== null, 'settings section root')
+        } finally {
+          await handle.unmount()
+        }
+        log('PASS  C8 settings section (runtime info, read-only)')
+      }
+    } finally {
+      decorationStore.dispose()
+    }
+
+    console.error = originalError
+    if (consoleErrors.length > 0) {
+      throw new Error(
+        `${consoleErrors.length} console.error call(s) during render:\n${consoleErrors.join('\n')}`,
+      )
+    }
+    const jsdomVersion = archivedRequire('jsdom/package.json').version
+    log('')
+    log(`SUMMARY PASS | steps A/B/C | ${elapsed()} | jsdom ${jsdomVersion} + React ${archivedRequire('react/package.json').version}`)
+  } finally {
+    console.error = originalError
+    rmSync(dir, { recursive: true, force: true })
+  }
+  // jsdom keeps timers/handles alive (React scheduler, store poller); the
+  // acceptance result is final at this point.
+  process.exit(0)
+}
+
+main().catch((error) => {
+  process.stderr.write(`FAIL  browser smoke: ${error?.stack ?? error}\n`)
+  process.exit(1)
+})
