@@ -18,6 +18,14 @@
 import { buildInvocations, REMOTE_PACKAGE, strictCodec } from '../ui-api/remote-spec.js'
 import { DICTIONARIES, MANAGER_NS, NS } from './i18n/index.js'
 import { resolveActiveSessionId } from './manager/scope.js'
+import { createTriggerDeliveryDefinition, createTriggerSourceDefinition } from './decorations/model.js'
+import { bindSlot, warnServiceUnavailable, warnSlotUnavailable } from './decorations/register.js'
+import { SessionHoverCard } from './decorations/SessionHoverCard.jsx'
+import { SessionRowMark } from './decorations/SessionRowMark.jsx'
+import { SessionTriggerChip } from './decorations/SessionTriggerChip.jsx'
+import { createSessionTaskCache } from './decorations/session-cache.js'
+import { TriggerDeliveryChip } from './decorations/TriggerDeliveryChip.jsx'
+import { TriggerSettingsSection } from './settings/SettingsSection.jsx'
 import { attachRefreshSignals } from './shared/poll.js'
 import { createTriggerRemote } from './shared/remote.js'
 import { createTriggerStore } from './shared/store.js'
@@ -41,8 +49,32 @@ export const TASK_TAB_KIND = 'trigger-task'
  * Shell services this module needs. `remote.trigger` is intentionally not in
  * this list: it only exists after `$mount`, so the plugin waits for it with
  * `ctx.inject` inside `apply`.
+ *
+ * `uiConversation`, `sessions` and `layout` are deliberately NOT hard
+ * dependencies (P7 §2, D-P7-5): profiles without those UI packages still get
+ * the manager page, the task detail tab and the sidebar entry. `apply` reads
+ * them through `ctx.get()` and only skips the decorations they own.
  */
-export const inject = ['remote', 'slots', 'locale', 'sidebarRight', 'sidebarRightTabs']
+export const inject = [
+  'remote',
+  'slots',
+  'locale',
+  'sidebarRight',
+  'sidebarRightTabs',
+]
+
+/**
+ * @param {any} ctx
+ * @param {string} name
+ * @returns {any | null}
+ */
+function readOptionalService(ctx, name) {
+  try {
+    return typeof ctx?.get === 'function' ? ctx.get(name) ?? null : null
+  } catch {
+    return null
+  }
+}
 
 /**
  * Wrap the shell translator so a missing/broken dictionary still renders the
@@ -101,9 +133,28 @@ export async function apply(ctx) {
       descriptors: buildInvocations(strictCodec),
     })
 
-    fiber = ctx.inject(['remote.trigger', 'slots', 'locale', 'sidebarRight', 'sidebarRightTabs'], (child) => {
+    fiber = ctx.inject([
+      'remote.trigger',
+      'slots',
+      'locale',
+      'sidebarRight',
+      'sidebarRightTabs',
+    ], (child) => {
       const t = safeT(child.locale.bind(MANAGER_NS))
       const tPanel = safeT(child.locale.bind(NS))
+
+      // Optional UI packages: read them (never wait for them) so a profile
+      // without conversation/sessions/layout still loads the manager + detail.
+      const services = {
+        uiConversation: readOptionalService(child, 'uiConversation'),
+        sessions: readOptionalService(child, 'sessions'),
+        layout: readOptionalService(child, 'layout'),
+      }
+      for (const name of Object.keys(services)) {
+        if (services[name] === null) warnServiceUnavailable(name)
+      }
+      const hasConversation = services.uiConversation !== null
+      const hasSessions = services.sessions !== null
 
       keep(disposers, child.locale.register(NS, DICTIONARIES))
       keep(disposers, child.locale.register(MANAGER_NS, DICTIONARIES))
@@ -117,6 +168,8 @@ export async function apply(ctx) {
       // Registered before the UI slots so teardown unmounts them first (the
       // reverse-order disposer list releases slots before the store).
       keep(disposers, () => store.dispose())
+      const sessionCache = createSessionTaskCache({ remote })
+      keep(disposers, () => sessionCache.dispose())
 
       /**
        * Open (or re-navigate) the task detail tab.
@@ -147,6 +200,54 @@ export async function apply(ctx) {
         } catch {
           // No on-screen session / no sidebar: the manager page still works.
           return false
+        }
+      }
+
+      /** Collect one slot registration, warning instead of failing the manager. */
+      function seat(name, definition, component) {
+        return bindSlot(
+          child.slots,
+          name,
+          definition,
+          component,
+          (dispose) => keep(disposers, dispose),
+        )
+      }
+
+      /**
+       * Open the manager page scoped to a session (chip click, design D-P7-2).
+       *
+       * @param {string} sessionId
+       * @returns {boolean}
+       */
+      function openSessionScope(sessionId) {
+        if (typeof sessionId !== 'string' || sessionId === '') return false
+        try {
+          store.setScope({ kind: 'session', sessionId })
+        } catch {
+          return false
+        }
+        try {
+          services.layout?.selectPanel?.(PANEL_KEY)
+        } catch {
+          // No layout service (or old host): the scope switch still took effect.
+        }
+        return true
+      }
+
+      // Chat attribution: a capture Definition plus a turn/end Definition that
+      // feeds the turn-tail chip through `turn.data.get('trigger-delivery')`.
+      // Only possible when the conversation UI package is mounted.
+      if (hasConversation) {
+        try {
+          const eventRegistry = services.uiConversation?.events
+          if (typeof eventRegistry?.register !== 'function') {
+            throw new Error('uiConversation.events.register is unavailable')
+          }
+          keep(disposers, eventRegistry.register(createTriggerSourceDefinition()))
+          keep(disposers, eventRegistry.register(createTriggerDeliveryDefinition()))
+        } catch (error) {
+          warnSlotUnavailable('conversation.chat.turnTail', error)
         }
       }
 
@@ -219,6 +320,101 @@ export async function apply(ctx) {
             openTaskDetail,
           }),
         }, ManagerPage)),
+      )
+
+      // P7 entry decorations and the read-only settings section. Each seat is
+      // independent: an older host missing one slot warns and keeps the rest.
+      // Seats owned by an optional UI package are skipped (with a warning)
+      // when that package is not mounted; the settings section always stays.
+      if (hasConversation) {
+        seat(
+          'conversation.session.header.utilities',
+          {
+            name: 'conversation.session.header.utilities',
+            id: 'trigger-chip',
+            order: 5,
+            locale: MANAGER_NS,
+            inject: (sessionId) => ({
+              sessionId: typeof sessionId === 'string' && sessionId !== ''
+                ? sessionId
+                : resolveActiveSessionId(child),
+              store,
+              t,
+              open: openSessionScope,
+            }),
+          },
+          SessionTriggerChip,
+        )
+      }
+
+      if (hasSessions) {
+        seat(
+          'sidebar.session.row.leading',
+          {
+            name: 'sidebar.session.row.leading',
+            id: 'trigger-mark',
+            order: 12,
+            locale: MANAGER_NS,
+            inject: () => ({ store, t }),
+          },
+          SessionRowMark,
+        )
+
+        seat(
+          'sidebar.session.row.hover',
+          {
+            name: 'sidebar.session.row.hover',
+            id: 'trigger-tasks',
+            order: 12,
+            locale: MANAGER_NS,
+            inject: () => ({
+              store,
+              cache: sessionCache,
+              t,
+              openTaskDetail,
+            }),
+          },
+          SessionHoverCard,
+        )
+      }
+
+      if (hasConversation) {
+        seat(
+          'conversation.chat.turnTail',
+          {
+            name: 'conversation.chat.turnTail',
+            id: 'trigger-delivery',
+            order: 20,
+            locale: MANAGER_NS,
+            inject: () => ({ t, localeService: child.locale }),
+          },
+          TriggerDeliveryChip,
+        )
+      }
+
+      seat(
+        'settings.section',
+        {
+          name: 'settings.section',
+          id: 'trigger',
+          order: 120,
+          label: () => t('settings.title'),
+          locale: MANAGER_NS,
+          inject: () => ({ remote, t, localeService: child.locale }),
+        },
+        TriggerSettingsSection,
+      )
+
+      seat(
+        'settings.section.icon',
+        {
+          name: 'settings.section.icon',
+          id: 'trigger',
+          order: 120,
+          label: () => t('settings.title'),
+          locale: MANAGER_NS,
+        },
+        TriggerPanelIcon,
       )
     })
     await fiber

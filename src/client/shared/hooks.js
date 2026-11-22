@@ -49,6 +49,29 @@ export function useLocale(localeService) {
 }
 
 /**
+ * Subscribe to one session's hover-card task cache entry.
+ *
+ * @param {{ subscribe: Function, get: Function } | null | undefined} cache
+ * @param {string | null | undefined} sessionId
+ * @returns {{ status: string, items: Array<Record<string, any>>, error: any, loadedAt: number | null } | null}
+ */
+export function useSessionTasks(cache, sessionId) {
+  const subscribe = useMemo(
+    () => (cache === null || cache === undefined
+      ? NOOP_SUBSCRIBE
+      : (listener) => cache.subscribe(listener)),
+    [cache],
+  )
+  const getSnapshot = useMemo(
+    () => (cache === null || cache === undefined || typeof sessionId !== 'string' || sessionId === ''
+      ? () => null
+      : () => cache.get(sessionId)),
+    [cache, sessionId],
+  )
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
+/**
  * Re-render periodically so relative labels ("in 3m") stay fresh.
  *
  * @param {number} [intervalMs]

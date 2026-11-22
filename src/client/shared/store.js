@@ -5,11 +5,13 @@
  * (and later by the session decorations). It is deliberately framework-free;
  * `hooks.catalog` is a `useSyncExternalStore`-compatible pair.
  *
- * Snapshot contract (design §3.2):
+ * Snapshot contract (design §3.2 + P7 §1.1):
  * `{ status, scope, sessionId, from, to, limit, dashboard, revision, revisions,
- *    error, pollError, consecutiveErrors, lastUpdated, refreshing }`.
+ *    error, pollError, consecutiveErrors, lastUpdated, refreshing,
+ *    sessions: { bySessionId, global, status, error } }`.
  */
 
+import { normalizeSessionCatalog } from '../decorations/model.js'
 import { addDays, startOfDay } from './calendar.js'
 import { createPoller } from './poll.js'
 import { normalizeRemoteError } from './remote.js'
@@ -104,6 +106,14 @@ export function createTriggerStore(options) {
     consecutiveErrors: 0,
     lastUpdated: null,
     refreshing: false,
+    // P7: one `catalogSessions()` read per refresh, shared by the session chip,
+    // the sidebar row mark and the hover card (design §1.1).
+    sessions: {
+      bySessionId: {},
+      global: { total: 0, active: 0, nextAt: null },
+      status: 'idle',
+      error: null,
+    },
   }
   /** @type {Set<() => void>} */
   const listeners = new Set()
@@ -143,34 +153,77 @@ export function createTriggerStore(options) {
     if (disposed) return
     const seq = ++requestSeq
     const request = readRequest()
+    const sessionsAvailable = typeof remote.catalogSessions === 'function'
     publish({
       ...snapshot,
       status: snapshot.dashboard === null ? 'loading' : 'ready',
       refreshing: true,
       error: null,
+      sessions: sessionsAvailable
+        ? {
+            ...snapshot.sessions,
+            // Keep showing the previous counts while refreshing; only the very
+            // first read (or a previous failure) shows the loading status.
+            status: snapshot.sessions.status === 'ready' ? 'ready' : 'loading',
+            error: null,
+          }
+        : snapshot.sessions,
     })
-    let dashboard
-    try {
-      dashboard = await remote.dashboard(request)
-    } catch (error) {
-      if (disposed || seq !== requestSeq) return
+    // Start both reads before awaiting either. The dashboard publish below must
+    // not wait for the session aggregate: `catalogSessions()` is
+    // scope-independent but may be slow (or never settle) on a huge store.
+    const dashboardTask = Promise.resolve().then(() => remote.dashboard(request)).then(
+      (value) => ({ ok: true, value }),
+      (error) => ({ ok: false, error }),
+    )
+    const sessionsTask = sessionsAvailable
+      ? Promise.resolve().then(() => remote.catalogSessions({})).then(
+          (value) => ({ ok: true, value }),
+          (error) => ({ ok: false, error }),
+        )
+      : null
+
+    const dashboardOutcome = await dashboardTask
+    if (disposed || seq !== requestSeq) return
+
+    if (!dashboardOutcome.ok) {
       publish({
         ...snapshot,
         status: 'error',
         refreshing: false,
-        error: normalizeRemoteError(error),
+        error: normalizeRemoteError(dashboardOutcome.error),
         lastUpdated: now(),
       })
-      return
+    } else {
+      publish({
+        ...snapshot,
+        status: 'ready',
+        refreshing: false,
+        dashboard: dashboardOutcome.value,
+        error: null,
+        lastUpdated: now(),
+      })
     }
-    if (disposed || seq !== requestSeq) return
-    publish({
-      ...snapshot,
-      status: 'ready',
-      refreshing: false,
-      dashboard,
-      error: null,
-      lastUpdated: now(),
+
+    if (sessionsTask === null) return
+    // Merge the aggregate as a second, independent publish. A hanging sessions
+    // read therefore cannot delay the dashboard *or* the poller (the poller
+    // awaits `refresh()`), and a newer refresh/scope change discards it.
+    void sessionsTask.then((sessionsOutcome) => {
+      if (disposed || seq !== requestSeq) return
+      const sessions = sessionsOutcome.ok
+        ? {
+            ...snapshot.sessions,
+            ...normalizeSessionCatalog(sessionsOutcome.value),
+            status: 'ready',
+            error: null,
+          }
+        : {
+            ...snapshot.sessions,
+            status: 'error',
+            error: normalizeRemoteError(sessionsOutcome.error),
+          }
+      publish({ ...snapshot, sessions })
     })
   }
 
