@@ -7,6 +7,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
+import { localToEpoch } from '../../src/core/time.js'
 import { translateTaskSpec } from '../../src/lifecycle/translate.js'
 import { assertStoreError, localAt, makeClock, makeSpec, T0 } from './helpers.mjs'
 
@@ -61,6 +62,36 @@ test('B16 §14-2: 动作糖渲染成一个 action 源码（JSON 转义 + "; " �
       + 'sentEventPool("prompts", 2); sentEventPool("prompts"); '
       + 'y = x + 1; z = 2; w = 3',
   )
+})
+
+test('B16 §4.3: setVar 糖按作用域渲染（裸名直接写、带前缀包 ${...}）', () => {
+  const config = translate(
+    makeSpec({
+      actions: [
+        { kind: 'setVar', name: 'basic', expression: '1' },
+        { kind: 'setVar', name: 'sess-1/x', expression: 'x + 1' },
+        { kind: 'setVar', name: 'global/y', expression: '2' },
+        { kind: 'setVar', name: 'sess-2/z', expression: '3' },
+      ],
+    }),
+  )
+
+  assert.equal(
+    config.actionConfig,
+    'basic = 1; ${sess-1/x} = x + 1; ${global/y} = 2; ${sess-2/z} = 3',
+  )
+})
+
+test('B16 §4.3: setVar 糖非法赋值目标 → invalid-input', async () => {
+  for (const name of ['x; y', 'bad name', 'a/b/c', 'var:x', 'global/', 'sys/x; y']) {
+    await assertStoreError(
+      async () =>
+        translate(
+          makeSpec({ actions: [{ kind: 'setVar', name, expression: '1' }] }),
+        ),
+      'invalid-input',
+    )
+  }
 })
 
 test('B16 §14-2: 空 actions → null；无副作用仍可执行', () => {
@@ -171,6 +202,24 @@ test('B16 §14-4: 8 种 trigger 翻译成对应 triggerConfig', () => {
   }
 })
 
+test('B16 §4.2: trigger 未知字段严格拒绝（不静默丢弃）→ invalid-config', async () => {
+  await assertStoreError(
+    async () =>
+      translate(makeSpec({ trigger: { type: 'cron', expression: '* * * * *', bogus: 1 } })),
+    'invalid-config',
+  )
+  await assertStoreError(
+    async () =>
+      translate(makeSpec({ trigger: { type: 'at', at: localAt(60_000), intervalMs: 1 } })),
+    'invalid-config',
+  )
+  await assertStoreError(
+    async () =>
+      translate(makeSpec({ trigger: { type: 'event', events: ['e1'], name: 'x' } })),
+    'invalid-config',
+  )
+})
+
 test('B16 §14-4: 未知 trigger.type → invalid-config（零副作用）', async () => {
   await assertStoreError(
     async () => translate(makeSpec({ trigger: { type: 'bogus' } })),
@@ -187,6 +236,33 @@ test('B16 §14-5: relativeMs 用 clock + timeZone 换算成本地 wall-clock', (
   })
   // 2026-01-01T00:00:00Z = 上海 08:00；+1h = 09:00。
   assert.deepEqual(shanghai.triggerConfig, { kind: 'at', at: '2026-01-01T09:00:00' })
+})
+
+test('B16 §4.6: relativeMs 从 now 起算并向上取整到整秒（now 带毫秒尾数）', () => {
+  const now = T0 + 250
+  const config = translate(makeSpec({ trigger: { type: 'at', relativeMs: 200 } }), {
+    clock: makeClock(now),
+  })
+  const at = config.triggerConfig.at
+  assert.equal(at, '2026-01-01T00:00:01')
+  assert.ok(localToEpoch(at, 'UTC') > now, 'at 必须严格晚于 now')
+})
+
+test('B16 §4.6: 非法时区在 translate 里统一包 invalid-input', async () => {
+  await assertStoreError(
+    async () =>
+      translate(makeSpec({ trigger: { type: 'at', relativeMs: 1_000 } }), {
+        timeZone: 'Not/AZone',
+      }),
+    'invalid-input',
+  )
+  await assertStoreError(
+    async () =>
+      translate(makeSpec({ trigger: { type: 'at', at: localAt(60_000) } }), {
+        timeZone: 'Not/AZone',
+      }),
+    'invalid-input',
+  )
 })
 
 test('B16 §14-5: 显式 at 已过去 / DST 不存在 → invalid-input', async () => {

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 
 import { StoreError } from '../../src/core/errors.js'
 import { createTimeTriggers } from '../../src/trigger-time/index.js'
-import { localAt, makeHarness, T0 } from './helpers.mjs'
+import { localAt, makeHarness, makeSpec, T0 } from './helpers.mjs'
 
 /**
  * 一份合法的 canonical TaskConfig（B04 落盘形状）。
@@ -132,7 +132,7 @@ test('B16 §14-15: prepare 失败的单个任务被 skipped，其他任务正常
     ['bad-action', 'bad-trigger'],
   )
   assert.deepEqual([...h.triggerCalls.listened], ['good'])
-  assert.match(h.logger.text('warn'), /启动跳过 2 个非法任务配置/)
+  assert.match(h.logger.text('warn'), /启动跳过的任务配置（非法\/跨作用域重复等）.*2/)
 })
 
 test('B16 §14-17: 过期 at 任务不补发、配置保留、启动 warn 汇总', async () => {
@@ -150,6 +150,12 @@ test('B16 §14-17: 过期 at 任务不补发、配置保留、启动 warn 汇总
             taskId: 'future',
             triggerType: 'at',
             triggerConfig: { kind: 'at', at: localAt(600_000) },
+          }),
+          seedConfig({
+            taskId: 'expired-off',
+            available: false,
+            triggerType: 'at',
+            triggerConfig: { kind: 'at', at: '2025-12-31T00:00:00' },
           }),
         ],
       ],
@@ -207,4 +213,62 @@ test('B16 §14-18: 未提供 listHostSessions 或列表不可用时不动任何�
   })
   await notArray.lifecycle.start()
   assert.deepEqual(notArray.configStore.deletedSessions, [])
+})
+
+test('B16 §14-18 / §6: 孤儿会话清理同时移除 B09 内存 scope（listenAll 不再排期）', async () => {
+  const h = makeHarness({ listHostSessions: async () => [] })
+  await h.lifecycle.handleCommand({
+    kind: 'task.create',
+    sessionId: 'sess-gone',
+    spec: makeSpec({ taskId: 'orphan-task' }),
+  })
+  h.triggerCalls.listened.length = 0
+
+  await h.lifecycle.start()
+
+  assert.ok(h.configStore.deletedSessions.includes('sess-gone'))
+  assert.equal(h.taskStorage.getList('sess-gone'), undefined)
+  assert.equal(h.taskStorage.getTaskById('orphan-task'), undefined)
+  assert.deepEqual(h.triggerCalls.listened, [])
+})
+
+test('B16 §14-15 / §4.4: 启动期静态 AST 越权 → skipped（跨会话写/sys 写/全局 sendPrompt）', async () => {
+  const h = makeHarness({
+    seeds: seeds([
+      [
+        'sess-1',
+        [
+          seedConfig({
+            taskId: 'write-other',
+            actionConfig: '${sess-2/x} = 1',
+          }),
+          seedConfig({
+            taskId: 'write-sys',
+            actionConfig: '${sys/x} = 1',
+          }),
+          seedConfig({ taskId: 'ok-session' }),
+        ],
+      ],
+      [
+        null,
+        [
+          seedConfig({
+            taskId: 'global-prompt',
+            actionConfig: 'sendPrompt("hi")',
+          }),
+          seedConfig({ taskId: 'ok-global' }),
+        ],
+      ],
+    ]),
+  })
+
+  await h.lifecycle.start()
+
+  assert.deepEqual([...h.triggerCalls.listened].sort(), ['ok-global', 'ok-session'])
+  assert.equal(h.taskStorage.getTaskById('write-other'), undefined)
+  assert.equal(h.taskStorage.getTaskById('write-sys'), undefined)
+  assert.equal(h.taskStorage.getTaskById('global-prompt'), undefined)
+  assert.match(h.logger.text('warn'), /启动跳过的任务配置.*3/)
+  assert.equal(h.taskStorage.getList('sess-1').size, 1)
+  assert.equal(h.taskStorage.getList(null).size, 1)
 })

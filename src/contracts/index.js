@@ -163,7 +163,7 @@ export function isOpt(value) {
  * @property {number} [delayMs] after：延迟毫秒数
  * @property {number} [intervalMs] periodic/random/shell/web：间隔毫秒
  * @property {number} [jitterMs] periodic/random：抖动
- * @property {boolean} [random] periodic/random：是否随机
+ * @property {RandomSpec} [random] periodic/random：随机分布规格（《触发器设计》§5.3）
  * @property {string} [expression] cron：五字段表达式
  * @property {string[]} [events] event：监听事件（裸名或完整名）
  * @property {string} [name] variable：变量名
@@ -175,6 +175,17 @@ export function isOpt(value) {
  * @property {object} [condition] shell/web：命中条件
  * @property {boolean} [once] shell/web：命中一次后停止
  * @property {object | boolean} [burst] shell/web：突发轮询配置
+ */
+
+/**
+ * 随机分布规格（《触发器设计》§5.3）。
+ *
+ * @typedef {object} RandomSpec
+ * @property {'uniform' | 'normal' | 'exponential'} kind
+ * @property {number} [minMs] uniform：最短毫秒
+ * @property {number} [maxMs] uniform：最长毫秒
+ * @property {number} [meanMs] normal/exponential：均值毫秒
+ * @property {number} [stddevMs] normal：标准差毫秒
  */
 
 /**
@@ -215,8 +226,8 @@ export function isOpt(value) {
  * @typedef {object} Lifecycle
  * @property {() => Promise<void>} start 启动：打开 scope、恢复排期、订阅宿主会话事件
  * @property {() => Promise<void>} close 关闭：退订、拒绝后续命令
- * @property {(message: TriggerMessage) => Promise<unknown>} handleCommand 处理 `opt:'command'`
- * @property {(taskId: string) => void} deleteTask 供 B15 一次性收尾回调（走完整删除管线）
+ * @property {(command: LifecycleCommand) => Promise<object>} handleCommand 处理 `opt:'command'` 的载荷
+ * @property {(sessionId: string | null, taskId: string) => Promise<void>} deleteTask 供 B15 一次性收尾回调（走完整删除管线）
  */
 
 /**

@@ -137,3 +137,74 @@ test('B16 §2: createLifecycle 缺依赖 → invalid-input', () => {
     )
   }
 })
+
+test('B16 §3: 经真实 inbox 投递 create 命令（post + flush）后任务存在', async () => {
+  const h = makeHarness()
+  h.inbox.post({
+    opt: 'command',
+    command: {
+      kind: 'task.create',
+      sessionId: 'sess-1',
+      spec: makeSpec({ taskId: 'flush-task' }),
+    },
+  })
+  await h.inbox.flush()
+
+  assert.ok(h.taskStorage.getTaskById('flush-task'))
+  assert.deepEqual(h.triggerCalls.listened, ['flush-task'])
+})
+
+test('B16 §14-21: close() 后已注册的 trigger handler 丢弃消息（不调 dispatcher）', async () => {
+  const h = makeHarness()
+  await h.lifecycle.start()
+  await h.lifecycle.close()
+
+  h.inbox.post({ opt: 'trigger', taskId: 'task-a', taskVersion: 1 })
+  await h.inbox.flush()
+
+  assert.deepEqual(h.dispatcherCalls, [])
+  assert.match(h.logger.text('warn'), /关闭.*丢弃触发消息/)
+})
+
+test('B16 §2: class 实例的 logger/clock 可构造；非法 timeZone 构造即拒绝', () => {
+  const h = makeHarness()
+  class ClassLogger {
+    debug() {}
+    info() {}
+    warn() {}
+    error() {}
+  }
+  class ClassClock {
+    now() {
+      return h.clock.now()
+    }
+  }
+  const base = {
+    inbox: { register() {} },
+    configStore: h.configStore,
+    stateStore: h.stateStore,
+    taskStorage: h.taskStorage,
+    triggerManager: h.triggerManager,
+    cancelDelay: () => {},
+    expressionEngine: h.expressionEngine,
+  }
+
+  assert.doesNotThrow(() =>
+    createLifecycle({ ...base, logger: new ClassLogger(), clock: new ClassClock() }),
+  )
+
+  assert.throws(
+    () =>
+      createLifecycle({
+        ...base,
+        logger: new ClassLogger(),
+        clock: new ClassClock(),
+        timeZone: 'Not/AZone',
+      }),
+    (error) => {
+      assert.equal(error.name, 'StoreError')
+      assert.equal(error.code, 'invalid-input')
+      return true
+    },
+  )
+})

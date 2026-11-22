@@ -1,9 +1,8 @@
 /**
  * B12 variable 触发（语法糖）：监听本任务作用域的变量变更事件。
  *
- * B16 创建/修改时把 `{ kind:'variable', name }` 展开为 `<scope>/var:<name>` 事件
- * （纯函数 `variableTriggerEventName`），写入 `triggerEvents`；运行期与 event 触发完全相同，
- * 没有 timer 槽。
+ * B16 写裸 `var:<name>`（创建期不补前缀，索引期按 scope 展开），写入 `triggerEvents`；
+ * 运行期与 event 触发完全相同，没有 timer 槽。
  */
 
 import { isTriggerEventName, isValidVarName } from '../task-model/index.js';

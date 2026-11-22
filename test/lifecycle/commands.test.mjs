@@ -174,6 +174,46 @@ test('B16 §3.2: 重复 taskId → invalid-input（不重复落盘）', async ()
   assert.equal(h.triggerCalls.listened.length, 1)
 })
 
+test('B16 §4.3: setVar 糖跨作用域目标可创建并通过 validateActionAst', async () => {
+  const h = makeHarness()
+  const cases = [
+    { sessionId: null, name: 'global/x' },
+    { sessionId: 'sess-1', name: 'basic' },
+    { sessionId: 'sess-1', name: 'sess-1/x' },
+    { sessionId: null, name: 'sess-2/x' },
+  ]
+
+  for (const [index, item] of cases.entries()) {
+    const taskId = `setvar-${index}`
+    const result = await h.lifecycle.handleCommand({
+      kind: 'task.create',
+      sessionId: item.sessionId,
+      spec: atSpec({
+        taskId,
+        actions: [{ kind: 'setVar', name: item.name, expression: '1' }],
+      }),
+    })
+    const expected = item.name.includes('/')
+      ? `\${${item.name}} = 1`
+      : `${item.name} = 1`
+    assert.equal(result.task.actionConfig, expected)
+  }
+
+  // 非法赋值目标在创建期即拒绝。
+  await assertStoreError(
+    () =>
+      h.lifecycle.handleCommand({
+        kind: 'task.create',
+        sessionId: 'sess-1',
+        spec: atSpec({
+          taskId: 'setvar-bad',
+          actions: [{ kind: 'setVar', name: 'x; y', expression: '1' }],
+        }),
+      }),
+    'invalid-input',
+  )
+})
+
 test('B16 §14-7: delay 单例（同会话 after 至多一条；全局不受限）', async () => {
   const h = makeHarness()
   const create = (taskId, sessionId, trigger) =>
@@ -203,6 +243,21 @@ test('B16 §14-7: delay 单例（同会话 after 至多一条；全局不受限�
   // 全局任务不受 delay 单例限制。
   await create('delay-g1', null, { type: 'after', delayMs: 60_000 })
   await create('delay-g2', null, { type: 'after', delayMs: 60_000 })
+})
+
+test('B16 §14-7: B15 一次性收尾（deleteTask）后 after 名额释放，可再建', async () => {
+  const h = makeHarness()
+  const create = (taskId) =>
+    h.lifecycle.handleCommand({
+      kind: 'task.create',
+      sessionId: 'sess-1',
+      spec: atSpec({ taskId, trigger: { type: 'after', delayMs: 60_000 } }),
+    })
+
+  await create('delay-a')
+  await h.lifecycle.deleteTask('sess-1', 'delay-a')
+  const second = await create('delay-b')
+  assert.equal(second.task.taskId, 'delay-b')
 })
 
 test('B16 §14-7: update 改成 after 时冲突检查排除自身', async () => {
@@ -308,6 +363,23 @@ test('B16 §5.2: update 不存在 / 跨作用域 → not-found', async () => {
       }),
     'not-found',
   )
+})
+
+test('B16 §5.3: task.delete 跨会话（sessionId 不匹配）→ not-found，任务保留', async () => {
+  const h = makeHarness()
+  await h.lifecycle.handleCommand({ kind: 'task.create', sessionId: 'sess-1', spec: atSpec() })
+
+  await assertStoreError(
+    () =>
+      h.lifecycle.handleCommand({
+        kind: 'task.delete',
+        sessionId: 'sess-2',
+        taskId: 'task-a',
+      }),
+    'not-found',
+  )
+  assert.ok(h.taskStorage.getTaskById('task-a'))
+  assert.deepEqual(h.configStore.deleted, [])
 })
 
 test('B16 §14-10: task.delete 顺序 B04→B09→B10→cancelDelay→B05 tombstone', async () => {
@@ -474,4 +546,59 @@ test('B16 §5.1: create 落盘后失败回滚 B04（磁盘无半条任务）', a
   assert.deepEqual(h.configStore.deleted, [{ sessionId: 'sess-1', taskId: 'task-a' }])
   const scope = h.configStore.scopes.get('session:sess-1')
   assert.deepEqual(scope.listTasks(), [])
+})
+
+test('B16 §5.1: create 时 B09 insertTask 抛错 → B04 回滚、无内存任务、storage-error', async () => {
+  const h = makeHarness()
+  h.taskStorage.insertTask = () => {
+    throw new Error('内存写入爆炸')
+  }
+
+  const error = await assertStoreError(
+    () =>
+      h.lifecycle.handleCommand({
+        kind: 'task.create',
+        sessionId: 'sess-1',
+        spec: atSpec(),
+      }),
+    'storage-error',
+  )
+  assert.match(error.message, /内存写入爆炸/)
+  assert.deepEqual(h.configStore.deleted, [{ sessionId: 'sess-1', taskId: 'task-a' }])
+  assert.deepEqual(h.configStore.scopes.get('session:sess-1').listTasks(), [])
+  assert.equal(h.taskStorage.getTaskById('task-a'), undefined)
+  assert.deepEqual(h.triggerCalls.listened, [])
+})
+
+test('B16 §5.2: update 时 B09 updateTask 抛错 → B04 回滚为旧配置、storage-error', async () => {
+  const h = makeHarness()
+  await h.lifecycle.handleCommand({
+    kind: 'task.create',
+    sessionId: 'sess-1',
+    spec: atSpec({ name: '旧名字' }),
+  })
+  h.taskStorage.updateTask = () => {
+    throw new Error('内存更新爆炸')
+  }
+
+  const error = await assertStoreError(
+    () =>
+      h.lifecycle.handleCommand({
+        kind: 'task.update',
+        sessionId: 'sess-1',
+        taskId: 'task-a',
+        spec: atSpec({ name: '新名字' }),
+      }),
+    'storage-error',
+  )
+  assert.match(error.message, /内存更新爆炸/)
+
+  const scope = h.configStore.scopes.get('session:sess-1')
+  assert.equal(scope.getTask('task-a').name, '旧名字')
+  assert.deepEqual(h.configStore.updated.map((item) => item.config.name).sort(), [
+    '新名字',
+    '旧名字',
+  ])
+  assert.equal(h.taskStorage.getTaskById('task-a').version, 1)
+  assert.deepEqual(h.delayCancels, [])
 })

@@ -322,7 +322,11 @@ export function createCommandPipeline(options) {
     } catch (error) {
       // 理论上不可达（校验已覆盖）：落盘已成功，回滚配置，避免磁盘留下半条任务。
       await rollbackConfig(configScope, taskId)
-      throw toStoreError(error)
+      throw new StoreError(
+        ERROR_CODE.STORAGE,
+        `lifecycle: 写入内存任务失败（taskId=${taskId}，${errorReason(error)}）`,
+        { cause: error },
+      )
     }
     try {
       triggerManager.listenTask(task)
@@ -334,7 +338,11 @@ export function createCommandPipeline(options) {
       } catch (rollbackError) {
         logger.error(`lifecycle: 回滚内存任务失败（taskId=${taskId}）`, rollbackError)
       }
-      throw toStoreError(error)
+      throw new StoreError(
+        ERROR_CODE.STORAGE,
+        `lifecycle: 任务排期失败（taskId=${taskId}，${errorReason(error)}）`,
+        { cause: error },
+      )
     }
     return { task: toTaskView(task) }
   }
@@ -375,7 +383,11 @@ export function createCommandPipeline(options) {
       } catch (rollbackError) {
         logger.error(`lifecycle: 回滚任务配置失败（taskId=${taskId}）`, rollbackError)
       }
-      throw toStoreError(error)
+      throw new StoreError(
+        ERROR_CODE.STORAGE,
+        `lifecycle: 更新内存任务失败（taskId=${taskId}，${errorReason(error)}）`,
+        { cause: error },
+      )
     }
     try {
       cancelDelay(taskId)

@@ -67,7 +67,7 @@ function normalizeLogger(logger) {
   if (logger === undefined || logger === null) {
     return NOOP_LOGGER
   }
-  if (!isPlainObject(logger)) {
+  if (typeof logger !== 'object' || Array.isArray(logger)) {
     throw invalidInput('createLifecycle: logger 必须是对象或省略')
   }
   const pick = (level) =>
@@ -114,7 +114,6 @@ function assertMethods(name, value, methods) {
  *   hostEvents?: { subscribe: (hostName: string, handler: (payload: object) => void) => unknown } | null,
  *   listHostSessions?: (() => string[] | Promise<string[]>) | null,
  *   getDispatcher?: (() => { handleTrigger: (message: object) => unknown }) | null,
- *   runStore?: object,
  * }} [options]
  * @returns {import('../contracts/index.js').Lifecycle}
  */
@@ -163,8 +162,19 @@ export function createLifecycle(options = {}) {
   }
   assertMethods('expressionEngine', expressionEngine, ['compile'])
   assertMethods('clock', clock, ['now'])
-  if (timeZone !== undefined && (typeof timeZone !== 'string' || timeZone.length === 0)) {
-    throw invalidInput('createLifecycle: timeZone 必须是非空字符串或省略')
+  if (timeZone !== undefined) {
+    if (typeof timeZone !== 'string' || timeZone.length === 0) {
+      throw invalidInput('createLifecycle: timeZone 必须是非空字符串或省略')
+    }
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone })
+    } catch (error) {
+      throw new StoreError(
+        ERROR_CODE.INVALID_INPUT,
+        `createLifecycle: timeZone 不是合法 IANA 时区: ${timeZone}`,
+        { cause: error },
+      )
+    }
   }
   if (
     hostEvents !== undefined
@@ -247,9 +257,10 @@ export function createLifecycle(options = {}) {
    * 命令入口：按 kind 分发；未知 kind/形状非法 → invalid-input。
    *
    * @param {unknown} command
+   * @param {{ internal?: boolean }} [options] `internal:true` 仅 inbox 内部命令使用
    * @returns {Promise<unknown>}
    */
-  async function handleCommand(command) {
+  async function handleCommand(command, options) {
     if (closed) {
       throw invalidInput('lifecycle 已关闭，拒绝命令')
     }
@@ -266,6 +277,10 @@ export function createLifecycle(options = {}) {
       case 'var.set':
         return commands.setVar(command)
       case 'session.cleanup':
+        // 内部命令：只允许 B16 从宿主事件经 inbox 投递，不暴露给工具层。
+        if (!isPlainObject(options) || options.internal !== true) {
+          throw invalidInput('session.cleanup 是内部命令，不接受外部调用')
+        }
         return sessionManager.cleanupSession(command.sessionId)
       default:
         throw invalidInput(`未知命令 kind: ${String(command.kind)}`)
@@ -280,6 +295,9 @@ export function createLifecycle(options = {}) {
    * @returns {Promise<void>}
    */
   async function deleteTask(sessionId, taskId) {
+    if (closed) {
+      throw invalidInput('lifecycle 已关闭，拒绝删除任务')
+    }
     await commands.deleteTask(sessionId, taskId)
   }
 
@@ -329,6 +347,10 @@ export function createLifecycle(options = {}) {
 
   // trigger handler：消息到达时才取 dispatcher（构造顺序环）。
   inbox.register(OPT.TRIGGER, (message) => {
+    if (closed) {
+      logger.warn('lifecycle: 已关闭，丢弃触发消息')
+      return undefined
+    }
     if (dispatcherProvider === undefined) {
       logger.error('lifecycle: 未注入 getDispatcher，丢弃触发消息')
       return undefined
@@ -352,7 +374,7 @@ export function createLifecycle(options = {}) {
     if (!isPlainObject(message)) {
       throw invalidInput('command 消息必须是 plain object')
     }
-    return handleCommand(message.command)
+    return handleCommand(message.command, { internal: true })
   })
 
   return {

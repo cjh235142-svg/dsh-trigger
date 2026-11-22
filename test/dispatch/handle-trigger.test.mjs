@@ -53,7 +53,7 @@ test('B15 §14-23: 消息形状/二选一字段非法 → INVALID', async () => 
     'trigger',
     [],
     {},
-    { opt: 'insert', taskId: 'task-1' },
+    { opt: 'command' },
     { opt: 'trigger' },
     { opt: 'trigger', taskId: '', eventName: '' },
     { opt: 'trigger', taskId: 'task-1', eventName: 'sess-1/e1' },

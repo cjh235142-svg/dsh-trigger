@@ -193,6 +193,8 @@ export function makeConfigStore({ seeds = new Map(), ops = [] } = {}) {
       ops.push(`config.deleteSession:${sessionId}`)
       knownSessions.delete(sessionId)
       scopes.delete(key(sessionId))
+      // 同时清 seeds：否则清理后再次 openScope 会用旧 seed 复活任务，掩盖清理漏洞。
+      seeds.delete(sessionId)
     },
     async close() {},
   }

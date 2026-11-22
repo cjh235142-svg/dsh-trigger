@@ -15,7 +15,11 @@ import { ERROR_CODE } from '../contracts/index.js'
 import { StoreError } from '../core/errors.js'
 import { localTimeParts, localToEpoch, parseLocalDateTime } from '../core/time.js'
 import { normalizeDelayConfig, normalizeLimitConfig } from '../dispatch/index.js'
-import { isTriggerEventName, isValidVarName } from '../task-model/index.js'
+import {
+  isTriggerEventName,
+  isValidVarName,
+  validateEventFullName,
+} from '../task-model/index.js'
 
 /** TaskSpec 允许的顶层字段（严格 allowlist）。 */
 const SPEC_FIELDS = new Set([
@@ -39,6 +43,14 @@ const TRIGGER_FIELDS = Object.freeze({
   cron: ['expression'],
   shell: ['command', 'cwd', 'intervalMs', 'timeoutMs', 'condition', 'once', 'burst'],
   web: ['url', 'intervalMs', 'timeoutMs', 'maxBytes', 'condition', 'once', 'burst'],
+})
+
+/** 各 trigger 类型的严格字段白名单（`type` 之外只允许本类字段）。 */
+const TRIGGER_ALLOWED_FIELDS = Object.freeze({
+  at: ['at', 'relativeMs'],
+  event: ['events'],
+  variable: ['name'],
+  ...TRIGGER_FIELDS,
 })
 
 /** 支持的 triggerType（B16 只认识这 8 种；具体是否注册由 B10 判定）。 */
@@ -138,11 +150,44 @@ function relativeToLocalAt({ now, relativeMs, timeZone }) {
   if (typeof relativeMs !== 'number' || !Number.isSafeInteger(relativeMs) || relativeMs <= 0) {
     throw invalidInput('trigger.relativeMs 必须是正整数毫秒')
   }
-  const parts = localTimeParts(now + relativeMs, timeZone)
+  // 向上取整到整秒：now 带毫秒尾数时，目标瞬间不能被截到过去。
+  const target = Math.ceil((now + relativeMs) / 1_000) * 1_000
   const pad = (value) => String(value).padStart(2, '0')
-  const localAt = `${parts.date}T${pad(parts.hour)}:${pad(parts.minute)}:${pad(parts.second)}`
-  assertAtInFuture({ localAt, now, timeZone })
-  return localAt
+  /** @param {number} ms */
+  const format = (ms) => {
+    const parts = localTimeParts(ms, timeZone)
+    return `${parts.date}T${pad(parts.hour)}:${pad(parts.minute)}:${pad(parts.second)}`
+  }
+
+  let localAt
+  try {
+    localAt = format(target)
+  } catch (error) {
+    throw invalidInput(`trigger.at 无法按 timeZone 换算: ${String(timeZone)}`, { cause: error })
+  }
+
+  // DST fall-back overlap 可能把同一 wall-clock 重解释到 now 之前：逐秒后移（最多 5 次）。
+  for (let attempt = 0; attempt <= 5; attempt += 1) {
+    if (attempt > 0) {
+      try {
+        localAt = format(target + attempt * 1_000)
+      } catch (error) {
+        throw invalidInput(`trigger.at 无法按 timeZone 换算: ${String(timeZone)}`, {
+          cause: error,
+        })
+      }
+    }
+    let epoch
+    try {
+      epoch = localToEpoch(localAt, timeZone)
+    } catch (error) {
+      throw invalidInput(`trigger.at 无法换算成时间戳: ${localAt}`, { cause: error })
+    }
+    if (epoch !== null && epoch > now) {
+      return localAt
+    }
+  }
+  throw invalidInput(`trigger.relativeMs 换算后的 at 仍不晚于当前时刻: ${localAt}`)
 }
 
 /**
@@ -205,6 +250,12 @@ function translateTrigger(trigger, { events, now, timeZone }) {
   if (!TRIGGER_TYPES.has(type)) {
     throw invalidConfig(`未知 triggerType: ${type}`)
   }
+  const allowedFields = new Set(['type', ...(TRIGGER_ALLOWED_FIELDS[type] ?? [])])
+  for (const field of Object.keys(trigger)) {
+    if (!allowedFields.has(field)) {
+      throw invalidConfig(`trigger.${type} 不支持字段: ${field}`)
+    }
+  }
 
   if (type === 'at') {
     const hasAt = trigger.at !== undefined
@@ -259,6 +310,33 @@ function translateTrigger(trigger, { events, now, timeZone }) {
 }
 
 /**
+ * 赋值目标：裸名原样；跨作用域必须渲染成 `${<scope>/<name>}`（B01 赋值目标语法）。
+ *
+ * @param {string} name
+ * @param {number} index
+ * @returns {string}
+ */
+function renderAssignTarget(name, index) {
+  if (name.includes(':')) {
+    throw invalidInput(`actions[${index}].name 不能包含 ':': ${name}`)
+  }
+  if (!name.includes('/')) {
+    if (!isValidVarName(name)) {
+      throw invalidInput(`actions[${index}].name 不是合法变量名: ${name}`)
+    }
+    return name
+  }
+  try {
+    validateEventFullName(name)
+  } catch (error) {
+    throw invalidInput(`actions[${index}].name 不是合法跨作用域变量名: ${name}`, {
+      cause: error,
+    })
+  }
+  return `\${${name}}`
+}
+
+/**
  * @param {Record<string, unknown>} action
  * @param {{ sessionId: string | null, index: number }} options
  * @returns {string}
@@ -294,7 +372,7 @@ function renderAction(action, { sessionId, index }) {
       if (typeof action.expression !== 'string') {
         throw invalidInput(`actions[${index}].expression 必须是字符串`)
       }
-      return `${name} = ${action.expression}`
+      return `${renderAssignTarget(name, index)} = ${action.expression}`
     }
     case 'expression': {
       if (typeof action.source !== 'string' || action.source.length === 0) {
@@ -390,7 +468,10 @@ export function translateTaskSpec(spec, options) {
     throw invalidInput('translateTaskSpec: sessionId 必须是 null 或非空字符串')
   }
   const resolvedTaskId = assertNonEmptyString(taskId, 'taskId')
-  if (!isPlainObject(clock) || typeof clock.now !== 'function') {
+  if (clock === null || typeof clock !== 'object' || Array.isArray(clock)) {
+    throw invalidInput('translateTaskSpec: clock 必须是对象')
+  }
+  if (typeof clock.now !== 'function') {
     throw invalidInput('translateTaskSpec: clock.now 必须是函数')
   }
   if (timeZone !== undefined && (typeof timeZone !== 'string' || timeZone.length === 0)) {

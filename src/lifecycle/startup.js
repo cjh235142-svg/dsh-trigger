@@ -30,7 +30,7 @@ function errorReason(error) {
  * }} options
  * @returns {Promise<string[]>} 被删除的会话 id
  */
-async function cleanupOrphanSessions({ configStore, listHostSessions, logger }) {
+async function cleanupOrphanSessions({ configStore, taskStorage, listHostSessions, logger }) {
   if (typeof listHostSessions !== 'function') {
     return []
   }
@@ -66,6 +66,8 @@ async function cleanupOrphanSessions({ configStore, listHostSessions, logger }) 
     }
     try {
       await configStore.deleteSession(sessionId)
+      // 同步移除 B09 内存 scope：否则 listenAll 仍会用旧任务排期（重启前的幽灵任务）。
+      taskStorage.removeScope(sessionId)
       removed.push(sessionId)
       logger.warn(`lifecycle: 清理孤儿会话配置目录（sessionId=${sessionId}）`)
     } catch (error) {
@@ -93,7 +95,8 @@ function collectExpiredAtTasks({ taskStorage, sessionIds, now, timeZone }) {
   const expired = []
   for (const sessionId of sessionIds) {
     for (const task of taskStorage.getTaskIterator(sessionId)) {
-      if (task.config.triggerType !== 'at') {
+      // 不排期的任务（available=false）不算"过期"。
+      if (task.available === false || task.config.triggerType !== 'at') {
         continue
       }
       const at = task.config.triggerConfig?.at
@@ -139,7 +142,7 @@ export async function startLifecycle(options) {
   } = options
 
   // 1. 孤儿会话目录清理（可选，失败不影响启动）。
-  await cleanupOrphanSessions({ configStore, listHostSessions, logger })
+  await cleanupOrphanSessions({ configStore, taskStorage, listHostSessions, logger })
 
   // 2. global scope 失败 → 启动失败（宁可不起，也不要带未知状态起）。
   await ensureScope(null)
@@ -174,7 +177,7 @@ export async function startLifecycle(options) {
   // 5. 启动统计：跳过任务 + 过期一次性任务（保留配置，只 warn）。
   if (skipped.length > 0) {
     logger.warn(
-      `lifecycle: 启动跳过 ${skipped.length} 个非法任务配置（${skipped
+      `lifecycle: 启动跳过的任务配置（非法/跨作用域重复等）共 ${skipped.length} 个（${skipped
         .map((item) => item.taskId)
         .join(', ')}）`,
     )

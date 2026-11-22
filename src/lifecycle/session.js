@@ -51,7 +51,7 @@ export function createSessionManager(options) {
   let closed = false
 
   /**
-   * 清理会话：删 trigger/delay 槽 → 删配置目录 → 移除内存 scope。
+   * 清理会话：删配置目录（失败即抛，其余不动）→ 删 trigger/delay 槽 → 移除内存 scope。
    * 幂等：会话不存在/已清空直接返回。
    *
    * @param {string} sessionId
@@ -60,6 +60,14 @@ export function createSessionManager(options) {
   async function cleanupSession(sessionId) {
     if (typeof sessionId !== 'string' || sessionId.length === 0) {
       throw invalidInput('session.cleanup.sessionId 必须是非空字符串')
+    }
+
+    // 磁盘是权威：先删配置目录；失败时不碰触发器/内存，避免"配置还在、排期没了"。
+    try {
+      await configStore.deleteSession(sessionId)
+    } catch (error) {
+      logger.error(`lifecycle: 删除会话配置目录失败（sessionId=${sessionId}）`, error)
+      throw error
     }
 
     let removedTasks = 0
@@ -77,12 +85,6 @@ export function createSessionManager(options) {
       removedTasks += 1
     }
 
-    try {
-      await configStore.deleteSession(sessionId)
-    } catch (error) {
-      logger.error(`lifecycle: 删除会话配置目录失败（sessionId=${sessionId}）`, error)
-      throw error
-    }
     taskStorage.removeScope(sessionId)
     logger.info(`lifecycle: 已清理会话（sessionId=${sessionId}，tasks=${removedTasks}）`)
     return { sessionId, removedTasks }
