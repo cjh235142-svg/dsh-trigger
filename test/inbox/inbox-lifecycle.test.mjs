@@ -15,7 +15,7 @@ import {
   settle,
 } from './support.mjs';
 
-const { TRIGGER, INSERT } = OPT;
+const { TRIGGER, COMMAND } = OPT;
 
 // §9-9 close：拒绝新消息、drain 已入队、幂等。
 test('inbox §9-9: close 拒绝新消息并 drain 已入队消息，重复调用返回同一 Promise', async () => {
@@ -268,8 +268,8 @@ test('inbox: drain 期间 handler 内 post 抛 closed，队列仍完成剩余消
   });
 
   inbox.post({ opt: TRIGGER, n: 1 });
-  inbox.post({ opt: INSERT, n: 2 });
-  inbox.register(INSERT, (message) => {
+  inbox.post({ opt: COMMAND, n: 2 });
+  inbox.register(COMMAND, (message) => {
     processed.push(message.n);
   });
 

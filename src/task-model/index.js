@@ -25,6 +25,7 @@ import {
 
 export { normalizeTaskConfig, validateTaskConfig } from './config.js';
 export {
+  expandTriggerEventName,
   isEventFullName,
   isTriggerEventName,
   isValidEventRemainder,
@@ -226,6 +227,34 @@ class TaskStorage {
     this.#byId.clear();
     this.#openings.clear();
     this.#reservedIds.clear();
+  }
+
+  /**
+   * 移除单个会话 scope 的内存（不落盘、不删 B04 配置）；会话删除时由 B16 调用。
+   *
+   * 只影响目标会话：global 与其它会话不变；scope 不存在时静默返回；
+   * 已关闭时同样静默返回（close 已清空全部内存，再移除无意义）。
+   *
+   * @param {string} sessionId
+   * @returns {void}
+   */
+  removeScope(sessionId) {
+    if (this.#closed) {
+      return;
+    }
+    if (typeof sessionId !== 'string' || sessionId.length === 0) {
+      throw invalidInput('removeScope: sessionId 必须是非空字符串');
+    }
+    const list = this.#sessions.get(sessionId);
+    if (!list) {
+      return;
+    }
+    this.#sessions.delete(sessionId);
+    // 释放该 scope 占用的跨 scope 唯一 taskId，允许之后重新 openScope 时重新占位。
+    for (const task of list.getTaskIterator()) {
+      this.#reservedIds.delete(task.taskId);
+    }
+    this.#rebuildById();
   }
 
   /**

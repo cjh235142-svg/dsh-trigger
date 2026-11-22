@@ -17,7 +17,7 @@ import {
   settle,
 } from './support.mjs';
 
-const { TRIGGER, INSERT, UPDATE, DELETE } = OPT;
+const { TRIGGER, COMMAND } = OPT;
 
 // §9-1 基本：post → 对应 handler 被调用；参数是原消息对象；跨 opt 全局 FIFO。
 test('inbox §9-1: post 分发到对应 opt，参数是原消息对象，跨 opt 全局 FIFO', async () => {
@@ -26,7 +26,7 @@ test('inbox §9-1: post 分发到对应 opt，参数是原消息对象，跨 opt
   const seen = [];
   const received = [];
 
-  for (const opt of [TRIGGER, INSERT, UPDATE, DELETE]) {
+  for (const opt of [TRIGGER, COMMAND]) {
     inbox.register(opt, (message) => {
       seen.push(opt);
       received.push(message);
@@ -35,10 +35,10 @@ test('inbox §9-1: post 分发到对应 opt，参数是原消息对象，跨 opt
 
   const messages = [
     { opt: TRIGGER, taskId: 't-1', taskVersion: 0 },
-    { opt: INSERT, sessionId: 's-1', config: { taskId: 't-2' } },
+    { opt: COMMAND, command: { kind: 'task.create', sessionId: 's-1', spec: {} } },
     { opt: TRIGGER, eventName: 'global/var:x' },
-    { opt: UPDATE, taskId: 't-1', taskVersion: 1, config: {} },
-    { opt: DELETE, taskId: 't-1', taskVersion: 2 },
+    { opt: COMMAND, command: { kind: 'task.update', sessionId: null, taskId: 't-1', spec: {} } },
+    { opt: COMMAND, command: { kind: 'task.delete', sessionId: null, taskId: 't-1' } },
   ];
   for (const message of messages) {
     inbox.post(message);
@@ -47,7 +47,7 @@ test('inbox §9-1: post 分发到对应 opt，参数是原消息对象，跨 opt
   assert.equal(inbox.size(), messages.length, 'post 同步入队，尚未被 pump 取走');
   await inbox.flush();
 
-  assert.deepEqual(seen, [TRIGGER, INSERT, TRIGGER, UPDATE, DELETE]);
+  assert.deepEqual(seen, [TRIGGER, COMMAND, TRIGGER, COMMAND, COMMAND]);
   messages.forEach((message, index) => {
     assert.equal(received[index], message, 'handler 收到的是同一个消息对象');
     assert.deepEqual(received[index], message);
@@ -80,12 +80,12 @@ test('inbox §9-3: handler 串行，A resolve 前 B 不开始', async () => {
     await gate.promise;
     order.push('A:end');
   });
-  inbox.register(INSERT, () => {
+  inbox.register(COMMAND, () => {
     order.push('B');
   });
 
   inbox.post({ opt: TRIGGER });
-  inbox.post({ opt: INSERT });
+  inbox.post({ opt: COMMAND });
 
   await settle();
   assert.deepEqual(order, ['A:start'], 'A 未完成时 B 不得开始');
@@ -106,28 +106,29 @@ test('inbox §9-4: 同步与异步 handler 混排严格按入队顺序', async (
     await Promise.resolve();
     order.push(`trigger${message.n}:end`);
   });
-  inbox.register(INSERT, () => {
-    order.push('insert');
-  });
-  inbox.register(UPDATE, async () => {
-    order.push('update:start');
+  inbox.register(COMMAND, async (message) => {
+    if (message.n === 1) {
+      order.push('command-sync');
+      return;
+    }
+    order.push('command2:start');
     await null;
     await null;
-    order.push('update:end');
+    order.push('command2:end');
   });
 
   inbox.post({ opt: TRIGGER, n: 1 });
-  inbox.post({ opt: INSERT });
-  inbox.post({ opt: UPDATE });
+  inbox.post({ opt: COMMAND, n: 1 });
+  inbox.post({ opt: COMMAND, n: 2 });
   inbox.post({ opt: TRIGGER, n: 2 });
   await inbox.flush();
 
   assert.deepEqual(order, [
     'trigger1:start',
     'trigger1:end',
-    'insert',
-    'update:start',
-    'update:end',
+    'command-sync',
+    'command2:start',
+    'command2:end',
     'trigger2:start',
     'trigger2:end',
   ]);
@@ -141,13 +142,13 @@ test('inbox §9-5: handler 内 post 排到队尾，当前消息结束后按 FIFO
   inbox.register(TRIGGER, (message) => {
     order.push(`trigger${message.n}:start`);
     if (message.n === 1) {
-      inbox.post({ opt: INSERT, n: 2 });
+      inbox.post({ opt: COMMAND, n: 2 });
       inbox.post({ opt: TRIGGER, n: 3 });
     }
     order.push(`trigger${message.n}:end`);
   });
-  inbox.register(INSERT, (message) => {
-    order.push(`insert${message.n}`);
+  inbox.register(COMMAND, (message) => {
+    order.push(`command${message.n}`);
   });
 
   inbox.post({ opt: TRIGGER, n: 1 });
@@ -156,7 +157,7 @@ test('inbox §9-5: handler 内 post 排到队尾，当前消息结束后按 FIFO
   assert.deepEqual(order, [
     'trigger1:start',
     'trigger1:end',
-    'insert2',
+    'command2',
     'trigger3:start',
     'trigger3:end',
   ]);
@@ -175,17 +176,17 @@ test('inbox §9-6: handler 抛错与 reject 都被隔离，cb 收到原错误，
   inbox.register(TRIGGER, () => {
     throw boom;
   });
-  inbox.register(INSERT, async () => {
-    throw rejection;
-  });
-  inbox.register(UPDATE, (message) => {
+  inbox.register(COMMAND, async (message) => {
+    if (message.n === 2) {
+      throw rejection;
+    }
     processed.push(message.n);
     return RESULT.OK;
   });
 
   inbox.post({ opt: TRIGGER, cb: (error, result) => calls.push({ n: 1, error, result }) });
-  inbox.post({ opt: INSERT, cb: (error, result) => calls.push({ n: 2, error, result }) });
-  inbox.post({ opt: UPDATE, n: 3, cb: (error, result) => calls.push({ n: 3, error, result }) });
+  inbox.post({ opt: COMMAND, n: 2, cb: (error, result) => calls.push({ n: 2, error, result }) });
+  inbox.post({ opt: COMMAND, n: 3, cb: (error, result) => calls.push({ n: 3, error, result }) });
 
   await inbox.flush();
 
@@ -201,7 +202,7 @@ test('inbox §9-6: handler 抛错与 reject 都被隔离，cb 收到原错误，
   assert.equal(errors[0].args[1], boom);
   assert.equal(errors[1].args[1], rejection);
   assert.match(String(errors[0].args[0]), /trigger/);
-  assert.match(String(errors[1].args[0]), /insert/);
+  assert.match(String(errors[1].args[0]), /command/);
   assert.equal(inbox.size(), 0);
 });
 
@@ -213,7 +214,7 @@ test('inbox §9-6: cb 自身抛错只记日志，队列继续', async () => {
   const cbBoom = new Error('cb-boom');
 
   inbox.register(TRIGGER, () => 'value');
-  inbox.register(INSERT, () => 'next');
+  inbox.register(COMMAND, () => 'next');
 
   inbox.post({
     opt: TRIGGER,
@@ -221,7 +222,7 @@ test('inbox §9-6: cb 自身抛错只记日志，队列继续', async () => {
       throw cbBoom;
     },
   });
-  inbox.post({ opt: INSERT, cb: (error, result) => results.push([error, result]) });
+  inbox.post({ opt: COMMAND, cb: (error, result) => results.push([error, result]) });
 
   await inbox.flush();
 
@@ -238,12 +239,16 @@ test('inbox §9-7: handler 返回值原样交给 cb(null, result)', async () => 
   const payload = { result: RESULT.OK, detail: { n: 1 } };
 
   inbox.register(TRIGGER, () => payload);
-  inbox.register(INSERT, async () => RESULT.DELAYED);
-  inbox.register(UPDATE, () => undefined);
+  inbox.register(COMMAND, async (message) => {
+    if (message.n === 1) {
+      return RESULT.DELAYED;
+    }
+    return undefined;
+  });
 
   inbox.post({ opt: TRIGGER, cb: (error, result) => calls.push([error, result]) });
-  inbox.post({ opt: INSERT, cb: (error, result) => calls.push([error, result]) });
-  inbox.post({ opt: UPDATE, cb: (error, result) => calls.push([error, result]) });
+  inbox.post({ opt: COMMAND, n: 1, cb: (error, result) => calls.push([error, result]) });
+  inbox.post({ opt: COMMAND, n: 2, cb: (error, result) => calls.push([error, result]) });
   await inbox.flush();
 
   assert.deepEqual(calls, [
@@ -266,13 +271,13 @@ test('inbox §9-8: 未注册 handler 的合法 opt 走错误路径且不中断�
     return RESULT.OK;
   });
 
-  inbox.post({ opt: INSERT, cb: (error, result) => calls.push({ error, result }) });
-  inbox.post({ opt: DELETE, cb: (error, result) => calls.push({ error, result }) });
-  inbox.post({ opt: TRIGGER, n: 1, cb: (error, result) => calls.push({ error, result }) });
+  inbox.post({ opt: COMMAND, n: 1, cb: (error, result) => calls.push({ error, result }) });
+  inbox.post({ opt: COMMAND, n: 2, cb: (error, result) => calls.push({ error, result }) });
+  inbox.post({ opt: TRIGGER, n: 3, cb: (error, result) => calls.push({ error, result }) });
 
   await inbox.flush();
 
-  assert.deepEqual(processed, [1]);
+  assert.deepEqual(processed, [3]);
   assert.equal(calls.length, 3);
   for (const call of calls.slice(0, 2)) {
     assert.ok(call.error instanceof Error);
@@ -283,7 +288,7 @@ test('inbox §9-8: 未注册 handler 的合法 opt 走错误路径且不中断�
   assert.equal(calls[2].error, null);
   assert.equal(calls[2].result, RESULT.OK);
   assert.equal(logger.errors().length, 2);
-  assert.match(String(logger.errors()[0].args[0]), /insert/);
+  assert.match(String(logger.errors()[0].args[0]), /command/);
 });
 
 // §9-8 非法消息/opt：post 同步抛 invalid-message。
@@ -311,20 +316,16 @@ test('inbox §9-8: 非 plain object 或 opt 非法时 post 同步抛 invalid-mes
 test('inbox §9-15: 任意业务字段原样传给 handler，不做校验或拷贝', async () => {
   const inbox = createInbox({ logger: createFakeLogger() });
   const message = {
-    opt: UPDATE,
-    taskId: 'task-1',
-    taskVersion: 7,
+    opt: COMMAND,
+    command: { kind: 'var.set', sessionId: 'session-1', name: 'mood', value: 'calm' },
     sessionId: 'session-1',
-    config: { prompt: '不要打印我', nested: { list: [1, 2, 3] } },
-    triggerUtcTime: 1234,
-    isDelayWake: true,
     extra: '未知字段',
     cb: () => {},
   };
   let received;
   const results = [];
 
-  inbox.register(UPDATE, (value) => {
+  inbox.register(COMMAND, (value) => {
     received = value;
     return RESULT.OK;
   });
@@ -333,11 +334,10 @@ test('inbox §9-15: 任意业务字段原样传给 handler，不做校验或拷�
   await inbox.flush();
 
   // 第一条已带 cb（空实现），第二条带记录 cb；handler 收到同一对象。
-  assert.equal(received.opt, UPDATE);
-  assert.equal(received.taskId, 'task-1');
-  assert.equal(received.taskVersion, 7);
-  assert.equal(received.config.prompt, '不要打印我');
-  assert.deepEqual(received.config.nested.list, [1, 2, 3]);
+  assert.equal(received.opt, COMMAND);
+  assert.equal(received.command.kind, 'var.set');
+  assert.equal(received.command.name, 'mood');
+  assert.equal(received.sessionId, 'session-1');
   assert.equal(received.extra, '未知字段');
   assert.deepEqual(results, [[null, RESULT.OK]]);
   assert.equal(inbox.size(), 0);
@@ -444,10 +444,10 @@ test('inbox: logger 自身抛错不打断队列', async () => {
   inbox.register(TRIGGER, () => {
     throw new Error('handler-boom');
   });
-  inbox.register(INSERT, () => RESULT.OK);
+  inbox.register(COMMAND, () => RESULT.OK);
 
   inbox.post({ opt: TRIGGER, cb: (error) => results.push(error) });
-  inbox.post({ opt: INSERT, cb: (error, result) => results.push([error, result]) });
+  inbox.post({ opt: COMMAND, cb: (error, result) => results.push([error, result]) });
   await inbox.flush();
 
   assert.equal(results.length, 2);

@@ -110,6 +110,16 @@ export function assertSessionId(sessionId) {
 }
 
 /**
+ * 作用域标签：全局任务为 `global`，会话任务为 sessionId。
+ *
+ * @param {string | null} sessionId
+ * @returns {string}
+ */
+function scopeLabel(sessionId) {
+  return sessionId === null ? 'global' : sessionId;
+}
+
+/**
  * 解析完整名/裸名。
  *
  * 返回：
@@ -193,25 +203,72 @@ export function isVarEventFullName(name) {
 }
 
 /**
- * 校验任务配置里的触发事件名：普通完整事件名，或 `<global|sid>/var:<name>`。
+ * 校验任务配置里的触发事件名（§3.2/§5.6）。接受：
  *
- * - `sys/var:<name>` 非法（系统变量只读，不会产生变更事件）；
- * - `var:` 形式只允许精确匹配（见 eventAncestorNames）。
+ * - 裸事件名（`[0-9A-Za-z._]`、首字符字母/下划线）= 任务所属作用域；
+ * - 裸 `var:<name>`（变量变更事件）= 任务所属作用域；
+ * - 完整事件名（`sys/…`、`global/…`、`<sid>/…`）；
+ * - 完整变量变更事件名（`<global|sid>/var:<name>`）。
+ *
+ * 拒绝：`sys/var:<name>`（系统变量只读）、非法字符、`:` 出现在非 `var:` 段。
+ * 裸名不补前缀；建索引时用 `expandTriggerEventName` 按 scope 展开。
  *
  * @param {unknown} name
  * @returns {void}
  */
 export function validateTriggerEventName(name) {
-  const parsed = parseScopedName(name, { allowVarEvent: true });
-  if (parsed.kind === 'bare') {
-    throw invalidInput(`事件名必须带作用域前缀: ${String(name)}`);
+  if (typeof name !== 'string' || name.length === 0) {
+    throw invalidInput('触发事件名必须是非空字符串');
   }
-  if (isVarEventFullName(name)) {
-    if (parsed.kind === 'sys') {
-      throw invalidInput(`sys/ 变量为只读，不会产生变更事件: ${String(name)}`);
+  if (!name.includes('/')) {
+    if (name.startsWith(VAR_EVENT_MARKER)) {
+      if (!isValidVarName(name.slice(VAR_EVENT_MARKER.length))) {
+        throw invalidInput(`非法变量变更事件名: ${name}`);
+      }
+      return;
+    }
+    if (!isValidVarName(name)) {
+      throw invalidInput(`非法触发事件名: ${name}`);
     }
     return;
   }
+  const parsed = parseScopedName(name, { allowVarEvent: true });
+  if (isVarEventFullName(name) && parsed.kind === 'sys') {
+    throw invalidInput(`sys/ 变量为只读，不会产生变更事件: ${String(name)}`);
+  }
+}
+
+/**
+ * 把配置里的触发事件名展开成运行时完整名（`《任务模型设计》§5.1`）：
+ *
+ * - 名字含 `/` = 调用方已给完整名，原样返回（不校验、不改写）；
+ * - 裸名 / 裸 `var:<name>` = 任务所属作用域 → `<global|sessionId>/<name>`。
+ *
+ * 纯函数；B09 建事件索引与 B12 判断宿主事件订阅共用。
+ *
+ * @param {string | null} sessionId null = 全局作用域
+ * @param {unknown} name 裸名、裸 var:<name> 或完整名
+ * @returns {string}
+ */
+export function expandTriggerEventName(sessionId, name) {
+  assertSessionId(sessionId);
+  if (typeof name !== 'string' || name.length === 0) {
+    throw invalidInput('触发事件名必须是非空字符串');
+  }
+  if (name.includes('/')) {
+    return name;
+  }
+  if (name.startsWith(VAR_EVENT_MARKER)) {
+    const varName = name.slice(VAR_EVENT_MARKER.length);
+    if (!isValidVarName(varName)) {
+      throw invalidInput(`非法变量变更事件名: ${name}`);
+    }
+    return `${scopeLabel(sessionId)}/${VAR_EVENT_MARKER}${varName}`;
+  }
+  if (!isValidVarName(name)) {
+    throw invalidInput(`非法触发事件名: ${name}`);
+  }
+  return `${scopeLabel(sessionId)}/${name}`;
 }
 
 /**

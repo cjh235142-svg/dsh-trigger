@@ -1,5 +1,9 @@
 /**
- * B12 event 触发：监听完整事件名（`sys/`、`global/`、`<sid>/`，含 `<scope>/var:<name>`）。
+ * B12 event 触发：监听事件名。
+ *
+ * 配置里的监听名可以是**裸名**（= 任务所属作用域：会话任务 `<sid>/<name>`、全局任务
+ * `global/<name>`），也可以是完整名（`sys/`、`global/`、`<sid>/`，含 `<scope>/var:<name>`）。
+ * 裸名由 B09 建事件索引、B12 判断宿主事件订阅时用 `expandTriggerEventName` 按任务 scope 展开。
  *
  * 事件触发器**没有 timer 槽**：触发由 B15 分发时 `taskStorage.findTaskByEvent(events)` 反查发现，
  * 因此 `listen/remove` 只做可用性确认，`nextAt` 恒为 null。
@@ -66,7 +70,7 @@ export function validateEventConfig(config) {
     const name = config.events[index];
     if (typeof name !== 'string' || !isTriggerEventName(name)) {
       throw invalidConfig(
-        `event 触发器 events[${index}] 不是合法完整事件名: ${String(name)}`,
+        `event 触发器 events[${index}] 不是合法事件名: ${String(name)}`,
       );
     }
   }

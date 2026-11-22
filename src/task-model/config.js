@@ -4,7 +4,8 @@
  * B09 只校验自己关心的 envelope（§3.3）：
  * - `taskId` / `triggerType` 必填非空字符串；
  * - `triggerConfig` 必填 plain object；
- * - `triggerEvents` 必填完整事件名数组（B09 不补前缀）；
+ * - `triggerEvents` 必填事件名数组（裸名/完整名均可；B09 不补前缀，
+ *   建事件索引时按任务 scope 用 `expandTriggerEventName` 展开）；
  * - `filterConfig` / `actionConfig` 只允许 string|null；
  * - `delayConfig` / `limitConfig` 只允许 plain object|null；
  * - `available` 缺省 true；未知顶层字段一律拒绝。
@@ -168,7 +169,7 @@ export function validateTaskConfig(config) {
     try {
       validateTriggerEventName(event);
     } catch (error) {
-      throw invalidInput(`task config.triggerEvents[${index}] 不是合法完整事件名`, {
+      throw invalidInput(`task config.triggerEvents[${index}] 不是合法触发事件名`, {
         cause: error,
       });
     }

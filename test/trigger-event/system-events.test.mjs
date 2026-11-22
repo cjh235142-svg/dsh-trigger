@@ -104,6 +104,36 @@ test('B12 系统事件：taskListensToSystemEvent 支持本会话精确名与点
   );
 });
 
+test('B12 系统事件：会话任务裸监听名按任务 scope 展开后订阅并投递', () => {
+  const hostEvents = makeHostEvents();
+  const hub = createHostEventHub({ hostEvents });
+  const sendTrigger = makeHostEventsSend();
+  const ctx = makeContext({ clock: makeClock(4000), sendTrigger });
+  const task = makeTaskWithEvents({
+    taskId: 'bare-1',
+    sessionId: 'sess-1',
+    triggerEvents: ['session.stopped'],
+  });
+
+  assert.equal(taskListensToSystemEvent(task, { scope: 'session', name: 'session.stopped' }), true);
+
+  hub.addTask(ctx, task);
+  assert.deepEqual(hostEvents.calls, ['session/disposed'], '裸名展开后命中本会话事件应订阅');
+  assert.deepEqual(hub.getRefCounts(), { 'session/disposed': 1 });
+
+  hostEvents.emit('session/disposed', { sessionId: 'sess-1' });
+  assert.deepEqual(
+    sendTrigger.messages.map((message) => message.eventName),
+    ['sess-1/session.stopped'],
+  );
+  assert.equal(sendTrigger.messages[0].opt, 'trigger');
+
+  hub.removeTask(task);
+  assert.deepEqual(hub.getRefCounts(), {});
+  assert.deepEqual(hostEvents.unsubscribed, ['session/disposed'], '最后一个引用移除后退订');
+  assert.equal(hostEvents.active.size, 0);
+});
+
 test('B12 系统事件：引用计数——首个监听者订阅、最后一个移除才退订、close 全退', () => {
   const hostEvents = makeHostEvents();
   const hub = createHostEventHub({ hostEvents });

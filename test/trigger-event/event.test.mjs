@@ -11,7 +11,7 @@ import {
 } from './helpers.mjs';
 
 /**
- * 合法完整事件名（含 scoped 与 var: 形式）。
+ * 合法事件名（裸名 = 任务作用域；含 scoped 与 var: 形式）。
  */
 const VALID_EVENTS = Object.freeze([
   'sys/session.created',
@@ -20,10 +20,12 @@ const VALID_EVENTS = Object.freeze([
   'global/var:counter',
   'sess-1/var:weather.temp',
   'global/a_b.c1',
+  'weather.rain',
+  'session.stopped',
+  'var:mood',
 ]);
 
 const INVALID_EVENTS = Object.freeze([
-  'weather.rain', // 裸名
   'global/',
   'global/.bad',
   'global/na-me',
@@ -56,7 +58,7 @@ test('B12 event: getSupportTriggerType 返回 [event]（每次新数组，调用
   assert.deepEqual(trigger.getSupportTriggerType(), ['event']);
 });
 
-test('B12 §10-14: validateConfig 接受合法完整事件名（含 global/session/sys/var: 形式）', () => {
+test('B12 §10-14: validateConfig 接受合法事件名（裸名/完整名/var: 形式）', () => {
   const trigger = createEventTrigger();
   for (const name of VALID_EVENTS) {
     const config = Object.freeze({ kind: 'event', events: Object.freeze([name]) });
@@ -177,7 +179,7 @@ test('B12 event: validateEventConfig 纯函数可直接使用，等价于 trigge
   assert.equal(typeof validateEventConfig, 'function');
   assert.doesNotThrow(() => validateEventConfig({ kind: 'event', events: ['sys/x.y'] }));
   assert.throws(
-    () => validateEventConfig({ kind: 'event', events: ['bare'] }),
+    () => validateEventConfig({ kind: 'event', events: ['bad-name'] }),
     (error) => isTriggerError(error, 'invalid-config'),
   );
 });

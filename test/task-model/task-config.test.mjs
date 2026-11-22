@@ -145,29 +145,43 @@ test('B09 config: triggerConfig 必填且必须是 plain object', () => {
   }
 });
 
-test('B09 config: triggerEvents 必填 string[]，且每项必须是完整事件名（裸名拒绝）', () => {
-  for (const triggerEvents of [undefined, null, 'global/a', {}, ['weather'], ['/x'], ['global/a:b']]) {
+test('B09 config: triggerEvents 必填 string[]，每项可以是裸名或完整事件名', () => {
+  for (const triggerEvents of [
+    undefined,
+    null,
+    'global/a',
+    {},
+    ['/x'],
+    ['global/a:b'],
+    ['bad!'],
+    ['1abc'],
+    ['global/var:'],
+  ]) {
     assert.throws(() => normalizeTaskConfig(makeConfig({ triggerEvents })), (error) =>
       isStoreError(error, 'invalid-input'),
     );
   }
-  // 空数组允许；带合法前缀的完整名允许。
+  // 空数组允许。
   assert.deepEqual(
     normalizeTaskConfig(makeConfig({ triggerEvents: [] })).triggerEvents,
     [],
   );
+  // 裸名与带合法前缀的完整名都允许；B09 不改写名字。
   assert.deepEqual(
-    normalizeTaskConfig(makeConfig({ triggerEvents: ['global/a', 'sys/b', 'session-x/c'] }))
-      .triggerEvents,
-    ['global/a', 'sys/b', 'session-x/c'],
+    normalizeTaskConfig(
+      makeConfig({
+        triggerEvents: ['global/a', 'sys/b', 'session-x/c', 'weather.rain', 'var:mood'],
+      }),
+    ).triggerEvents,
+    ['global/a', 'sys/b', 'session-x/c', 'weather.rain', 'var:mood'],
   );
 });
 
-test('B09 config: B09 不补事件前缀，裸名直接 invalid-input', () => {
-  assert.throws(
-    () => normalizeTaskConfig(makeConfig({ triggerEvents: ['weather.rain'] })),
-    (error) => isStoreError(error, 'invalid-input'),
+test('B09 config: B09 不补事件前缀，裸名原样保存', () => {
+  const config = normalizeTaskConfig(
+    makeConfig({ triggerEvents: ['weather.rain', 'var:mood'] }),
   );
+  assert.deepEqual(config.triggerEvents, ['weather.rain', 'var:mood']);
 });
 
 test('B09 config: available 只允许 boolean（缺省 true）', () => {
@@ -244,12 +258,25 @@ test('B09 config: triggerEvents 允许 <global|sid>/var:<name>，拒绝 sys/var 
   const ok = normalizeTaskConfig(
     makeConfig({
       taskId: 't-var-event',
-      triggerEvents: ['global/var:mood', 's1/var:count', 'global/var:a.b'],
+      triggerEvents: ['global/var:mood', 's1/var:count', 'global/var:a.b', 'var:plain'],
     }),
   );
-  assert.deepEqual(ok.triggerEvents, ['global/var:mood', 's1/var:count', 'global/var:a.b']);
+  assert.deepEqual(ok.triggerEvents, [
+    'global/var:mood',
+    's1/var:count',
+    'global/var:a.b',
+    'var:plain',
+  ]);
 
-  for (const bad of ['sys/var:x', 'global/var:', 'global/var:1bad', 'global/var:a..b', 'global/var:a-b']) {
+  for (const bad of [
+    'sys/var:x',
+    'global/var:',
+    'var:',
+    'var:1bad',
+    'global/var:1bad',
+    'global/var:a..b',
+    'global/var:a-b',
+  ]) {
     assert.throws(
       () => normalizeTaskConfig(makeConfig({ taskId: 't-bad', triggerEvents: [bad] })),
       (error) => error?.name === 'StoreError' && error.code === 'invalid-input',

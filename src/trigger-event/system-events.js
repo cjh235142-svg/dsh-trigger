@@ -10,6 +10,8 @@
  * - 不转发 `session/created`：创建时该会话还没有任务注册监听，没有消费者。
  */
 
+import { expandTriggerEventName } from '../task-model/index.js';
+
 const HOST_NAME_PATTERN = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$/;
 
 /**
@@ -88,7 +90,11 @@ function listenerMayMatch(listener, entry) {
 }
 
 /**
- * 任务是否监听该系统事件（按任务自带 sessionId + 配置里的完整监听名）。
+ * 任务是否监听该系统事件。
+ *
+ * 配置里的监听名可以是裸名（= 任务所属作用域）或完整名；先用
+ * `expandTriggerEventName(task.sessionId, name)` 展开成完整名，再做原有的
+ * 「本会话精确名 / sys 精确名 / 点分前缀」匹配（否则裸名 `session.stopped` 不会被订阅）。
  *
  * @param {object} task
  * @param {{ scope: 'session' | 'sys', name: string }} entry
@@ -99,13 +105,22 @@ export function taskListensToSystemEvent(task, entry) {
   if (!Array.isArray(events)) {
     return false;
   }
+  const sessionId = task?.sessionId ?? null;
+  const listeners = [];
+  for (const name of events) {
+    try {
+      listeners.push(expandTriggerEventName(sessionId, name));
+    } catch {
+      // 非法配置不应让订阅判定抛错；创建/加载期已由 B09 校验。
+    }
+  }
   if (entry.scope === 'session') {
-    const expected = systemEventFullName(entry, task?.sessionId ?? null);
-    if (expected !== null && events.includes(expected)) {
+    const expected = systemEventFullName(entry, sessionId);
+    if (expected !== null && listeners.includes(expected)) {
       return true;
     }
   }
-  return events.some((listener) => listenerMayMatch(listener, entry));
+  return listeners.some((listener) => listenerMayMatch(listener, entry));
 }
 
 /**

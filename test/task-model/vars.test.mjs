@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 
 import {
   createTaskStorage,
+  expandTriggerEventName,
+  isTriggerEventName,
   resolveWriteTarget,
+  validateTriggerEventName,
   validateWriteTarget,
 } from '../../src/task-model/index.js';
 import { StoreError } from '../../src/core/errors.js';
@@ -287,6 +290,77 @@ test('B09 vars: getVarEventFullName —— global/x → global/var:x', async (t)
       isStoreError(error, 'invalid-input'),
     );
   }
+});
+
+test('B09 vars: validateTriggerEventName 接受裸名/裸 var:/完整名，拒绝非法形式', () => {
+  const valid = [
+    'x',
+    'weather.rain',
+    '_a.b',
+    'var:mood',
+    'var:a.b',
+    'global/x',
+    'sys/heartbeat',
+    's1/x',
+    'global/var:mood',
+    's1/var:count',
+  ];
+  for (const name of valid) {
+    assert.equal(isTriggerEventName(name), true, `${name} 应合法`);
+    assert.equal(validateTriggerEventName(name), undefined);
+  }
+
+  const invalid = [
+    '',
+    '1abc',
+    'bad!',
+    'a:b',
+    'var:',
+    'var:1bad',
+    'var:a..b',
+    'sys/var:x',
+    'global/var:',
+    'global/a:b',
+    '/x',
+    'x/',
+    'global/a..b',
+    'global/a-b',
+    42,
+    null,
+  ];
+  for (const name of invalid) {
+    assert.equal(isTriggerEventName(name), false, `${String(name)} 应非法`);
+    assert.throws(
+      () => validateTriggerEventName(name),
+      (error) => isStoreError(error, 'invalid-input'),
+    );
+  }
+});
+
+test('B09 vars: expandTriggerEventName —— 裸名按 scope 展开，已带前缀原样', () => {
+  assert.equal(expandTriggerEventName(null, 'x'), 'global/x');
+  assert.equal(expandTriggerEventName(null, 'weather.rain'), 'global/weather.rain');
+  assert.equal(expandTriggerEventName('sess-1', 'x'), 'sess-1/x');
+  assert.equal(expandTriggerEventName('sess-1', 'weather.rain'), 'sess-1/weather.rain');
+  assert.equal(expandTriggerEventName(null, 'var:mood'), 'global/var:mood');
+  assert.equal(expandTriggerEventName('sess-1', 'var:mood'), 'sess-1/var:mood');
+
+  // 已带 `/`：调用方传完整名，原样返回（不按任务 scope 重写）。
+  assert.equal(expandTriggerEventName('sess-1', 'global/x'), 'global/x');
+  assert.equal(expandTriggerEventName(null, 'sys/heartbeat'), 'sys/heartbeat');
+  assert.equal(expandTriggerEventName('sess-1', 'sess-2/x'), 'sess-2/x');
+  assert.equal(expandTriggerEventName('sess-1', 'global/var:x'), 'global/var:x');
+
+  for (const name of ['', '1abc', 'bad!', 'a:b', 'var:', 'var:1bad', 42, null]) {
+    assert.throws(
+      () => expandTriggerEventName('sess-1', name),
+      (error) => isStoreError(error, 'invalid-input'),
+    );
+  }
+  assert.throws(
+    () => expandTriggerEventName('', 'x'),
+    (error) => isStoreError(error, 'invalid-input'),
+  );
 });
 
 test('B09 vars: resolveWriteTarget / validateWriteTarget 是纯函数（B16 创建期复用）', () => {

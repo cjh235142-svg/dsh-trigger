@@ -44,11 +44,12 @@ const SEEDS = new Map([
 
 /**
  * @param {import('node:test').TestContext} t
+ * @param {Map<string | null, object[]>} [seeds]
  */
-async function makeStorage(t) {
+async function makeStorage(t, seeds = SEEDS) {
   const log = makeLogger();
   const storage = createTaskStorage({
-    configStore: makeConfigStore({ seeds: SEEDS }),
+    configStore: makeConfigStore({ seeds }),
     stateStore: makeStateStore(),
     logger: log.logger,
   });
@@ -119,6 +120,49 @@ test('B09 event: 跨 scope 显式监听也会命中（监听不受限）', async
   ]);
   // 反向：全局任务显式监听 s1/weather。
   assert.deepEqual(ids(storage, ['s1/weather']), ['g-s1', 's1-task']);
+});
+
+const BARE_SEEDS = new Map([
+  [
+    null,
+    [
+      makeConfig({ taskId: 'g-bare', triggerEvents: ['x'] }),
+      makeConfig({ taskId: 'g-var', triggerEvents: ['var:mood'] }),
+      makeConfig({ taskId: 'g-cross', triggerEvents: ['s1/cross'] }),
+    ],
+  ],
+  [
+    's1',
+    [
+      makeConfig({ taskId: 's1-bare', triggerEvents: ['x'] }),
+      makeConfig({ taskId: 's1-var', triggerEvents: ['var:mood'] }),
+      makeConfig({ taskId: 's1-cross', triggerEvents: ['global/cross'] }),
+    ],
+  ],
+]);
+
+test('B09 event: 裸监听名按任务作用域展开后建索引（会话/全局/裸 var:）', async (t) => {
+  const { storage } = await makeStorage(t, BARE_SEEDS);
+
+  // 会话任务裸名 x → s1/x；不命中 global/x。
+  assert.deepEqual(ids(storage, ['s1/x']), ['s1-bare']);
+  assert.equal(ids(storage, ['s1/x']).includes('g-bare'), false);
+  // 全局任务裸名 x → global/x；不命中会话事件。
+  assert.deepEqual(ids(storage, ['global/x']), ['g-bare']);
+  assert.equal(ids(storage, ['global/x']).includes('s1-bare'), false);
+
+  // 裸 var:<name> → 任务作用域的变量变更事件。
+  assert.deepEqual(ids(storage, ['s1/var:mood']), ['s1-var']);
+  assert.deepEqual(ids(storage, ['global/var:mood']), ['g-var']);
+
+  // 显式跨作用域前缀仍原样生效（global 任务监听 s1 事件、s1 任务监听 global 事件）。
+  assert.deepEqual(ids(storage, ['s1/cross']), ['g-cross']);
+  assert.deepEqual(ids(storage, ['global/cross']), ['s1-cross']);
+
+  // 配置原样保存裸名（读取不回译、不补前缀）。
+  assert.deepEqual(storage.getTask('s1', 's1-bare').config.triggerEvents, ['x']);
+  assert.deepEqual(storage.getTask(null, 'g-bare').config.triggerEvents, ['x']);
+  assert.deepEqual(storage.getTask('s1', 's1-var').config.triggerEvents, ['var:mood']);
 });
 
 test('B09 event: findTaskByEvent 路由 sys/ → global + 所有 session', async (t) => {

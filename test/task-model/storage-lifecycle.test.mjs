@@ -395,6 +395,72 @@ test('B09 lifecycle: close 后写操作与 openScope → storage-error；close �
   await assert.rejects(storage.openScope(null), (error) => isStoreError(error, 'storage-error'));
 });
 
+test('B09 lifecycle: removeScope 移除单个会话 scope，global 与其它会话不受影响', async (t) => {
+  const seeds = new Map([
+    [null, [makeConfig({ taskId: 'g1', triggerEvents: ['global/x'] })]],
+    ['s1', [makeConfig({ taskId: 's1-t', triggerEvents: ['x'] })]],
+    ['s2', [makeConfig({ taskId: 's2-t' })]],
+  ]);
+  const { storage } = makeStorage(t, { seeds });
+  await storage.openScope(null);
+  await storage.openScope('s1');
+  await storage.openScope('s2');
+  assert.deepEqual(
+    storage.findTaskByEvent(['s1/x']).map((task) => task.taskId),
+    ['s1-t'],
+  );
+
+  storage.removeScope('s1');
+
+  assert.equal(storage.getList('s1'), undefined);
+  assert.deepEqual(storage.listSessions(), ['s2']);
+  assert.equal(storage.getTask('s1', 's1-t'), undefined);
+  assert.equal(storage.getTaskById('s1-t'), undefined);
+  assert.deepEqual([...storage.getTaskIterator('s1')], []);
+  assert.deepEqual(storage.findTaskByEvent(['s1/x']), []);
+  assert.equal(storage.getTaskById('g1').sessionId, null, 'global 不受影响');
+  assert.equal(storage.getTaskById('g1').taskId, 'g1');
+  assert.equal(storage.getTask('s2', 's2-t').taskId, 's2-t', '其它会话不受影响');
+
+  // 不删配置：重新打开同一 scope 仍能加载（跨 scope taskId 占位已释放）。
+  const reopened = await storage.openScope('s1');
+  assert.equal(reopened.size, 1);
+  assert.equal(reopened.skipped.length, 0);
+  assert.equal(storage.getTaskById('s1-t').taskId, 's1-t');
+  assert.deepEqual(
+    storage.findTaskByEvent(['s1/x']).map((task) => task.taskId),
+    ['s1-t'],
+  );
+});
+
+test('B09 lifecycle: removeScope 不存在时静默；global（null）不可移除', async (t) => {
+  const seeds = new Map([[null, [makeConfig({ taskId: 'g1' })]]]);
+  const { storage } = makeStorage(t, { seeds });
+  await storage.openScope(null);
+
+  assert.doesNotThrow(() => storage.removeScope('missing'));
+  assert.equal(storage.getList(null).size, 1);
+  assert.equal(storage.getTaskById('g1').taskId, 'g1');
+
+  for (const bad of [null, '', 42, undefined]) {
+    assert.throws(
+      () => storage.removeScope(bad),
+      (error) => isStoreError(error, 'invalid-input'),
+    );
+  }
+});
+
+test('B09 lifecycle: close 后 removeScope 静默返回（幂等）', async (t) => {
+  const seeds = new Map([['s1', [makeConfig({ taskId: 's1-t' })]]]);
+  const { storage } = makeStorage(t, { seeds });
+  await storage.openScope('s1');
+  await storage.close();
+
+  assert.doesNotThrow(() => storage.removeScope('s1'));
+  assert.doesNotThrow(() => storage.removeScope('missing'));
+  assert.equal(storage.getList('s1'), undefined);
+});
+
 test('B09 lifecycle: 跨 scope 重复 taskId 只保留先加载者，后者 skipped + warn', async (t) => {
   const seeds = new Map([
     [

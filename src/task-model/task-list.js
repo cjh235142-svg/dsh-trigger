@@ -13,6 +13,7 @@ import { createTask, nextTaskVersion, normalizeCompiled } from './task.js';
 import {
   assertVarValue,
   eventAncestorNames,
+  expandTriggerEventName,
   isValidVarName,
   parseScopedName,
 } from './vars.js';
@@ -57,18 +58,23 @@ function compareTaskIds(a, b) {
 }
 
 /**
+ * 建事件反查索引：配置里的监听名按任务 scope 展开成完整名，
+ * `#eventIndex` 的 key 始终是完整名（《任务模型设计》§3.2/§5.1）。
+ *
  * @param {Iterable<import('../contracts/index.js').Task>} tasks
+ * @param {string | null} sessionId 任务所在 scope
  * @returns {Map<string, import('../contracts/index.js').Task[]>}
  */
-function buildEventIndex(tasks) {
+function buildEventIndex(tasks, sessionId) {
   /** @type {Map<string, import('../contracts/index.js').Task[]>} */
   const index = new Map();
   for (const task of tasks) {
     for (const name of task.config.triggerEvents) {
-      let bucket = index.get(name);
+      const fullName = expandTriggerEventName(sessionId, name);
+      let bucket = index.get(fullName);
       if (!bucket) {
         bucket = [];
-        index.set(name, bucket);
+        index.set(fullName, bucket);
       }
       bucket.push(task);
     }
@@ -135,7 +141,7 @@ export class TaskList {
       tasks.set(config.taskId, task);
     }
     this.#tasks = tasks;
-    this.#eventIndex = buildEventIndex(tasks.values());
+    this.#eventIndex = buildEventIndex(tasks.values(), this.#sessionId);
     this.#skipped = Object.freeze(
       skipped.map((item) =>
         Object.freeze({
@@ -335,6 +341,6 @@ export class TaskList {
    */
   #replaceTasks(next) {
     this.#tasks = next;
-    this.#eventIndex = buildEventIndex(next.values());
+    this.#eventIndex = buildEventIndex(next.values(), this.#sessionId);
   }
 }

@@ -7,7 +7,7 @@
  *
  * 约定：
  * - 槽位只有 trigger / delay 两种；
- * - 路由消息 opt 只有 trigger / insert / update / delete 四种；
+ * - 路由消息 opt 只有 trigger / command 两种；
  * - handler 结果使用 RESULT 中的稳定字符串；
  * - 对外错误码使用 ERROR_CODE 中的稳定字符串。
  */
@@ -20,12 +20,10 @@ export const SLOT = Object.freeze({
   DELAY: 'delay',
 });
 
-/** 路由消息类型。 */
+/** 路由消息类型：触发信号与生命周期命令。 */
 export const OPT = Object.freeze({
   TRIGGER: 'trigger',
-  INSERT: 'insert',
-  UPDATE: 'update',
-  DELETE: 'delete',
+  COMMAND: 'command',
 });
 
 /** 触发处理结果（handler 返回给调用方的稳定字符串）。 */
@@ -68,17 +66,12 @@ export function isSlot(value) {
 }
 
 export function isOpt(value) {
-  return (
-    value === OPT.TRIGGER ||
-    value === OPT.INSERT ||
-    value === OPT.UPDATE ||
-    value === OPT.DELETE
-  );
+  return value === OPT.TRIGGER || value === OPT.COMMAND;
 }
 
 /**
  * @typedef {'trigger' | 'delay'} Slot
- * @typedef {'trigger' | 'insert' | 'update' | 'delete'} Opt
+ * @typedef {'trigger' | 'command'} Opt
  * @typedef {'ok' | 'delayed' | 'skipped' | 'not-found' | 'version-mismatch' | 'unauthorized' | 'invalid' | 'error'} TriggerResult
  */
 
@@ -102,21 +95,126 @@ export function isOpt(value) {
  */
 
 /**
- * 路由消息。按 opt 取用字段：trigger 用 taskId/eventName 二选一；
- * insert 用 sessionId/config；update 用 taskId/taskVersion/config；delete 用 taskId/taskVersion。
+ * 路由消息。按 opt 取用字段：
+ * - `opt:'trigger'`（触发信号）：`taskId` / `eventName` 二选一，
+ *   以及 `taskVersion`/`triggerUtcTime`/`isSingleTask`/`isDelayWake`/`sessionId`/`probe`；
+ * - `opt:'command'`（B16 生命周期的写命令）：只使用 `command`，由 B16 解释。
  *
  * @typedef {object} TriggerMessage
  * @property {Opt} opt
- * @property {string | null} [taskId]
- * @property {string | null} [eventName]
- * @property {string | null} [sessionId]
- * @property {number | null} [taskVersion]
- * @property {number} [triggerUtcTime]
- * @property {boolean} [isSingleTask]
- * @property {boolean} [isDelayWake]
- * @property {object} [config] insert/update 的任务配置（B08 不解释）
- * @property {ProbeInfo} [probe] 探针触发时携带的输出
+ * @property {string | null} [taskId] 仅 trigger：任务触发时携带
+ * @property {string | null} [eventName] 仅 trigger：事件触发时携带完整事件名
+ * @property {string | null} [sessionId] 仅 trigger
+ * @property {number | null} [taskVersion] 仅 trigger
+ * @property {number} [triggerUtcTime] 仅 trigger
+ * @property {boolean} [isSingleTask] 仅 trigger
+ * @property {boolean} [isDelayWake] 仅 trigger
+ * @property {ProbeInfo} [probe] 仅 trigger：探针触发时携带的输出
+ * @property {LifecycleCommand} [command] 仅 command：B16 生命周期命令
  * @property {(error: unknown, result?: unknown) => void} [cb] 结果回调，仅内存传递
+ */
+
+/**
+ * B16 生命周期命令（`opt:'command'` 的载荷，按 `kind` 判别）。
+ *
+ * | kind | 载荷 | 返回 |
+ * |---|---|---|
+ * | `task.create` | `{ sessionId, spec }` | `{ task: TaskView }` |
+ * | `task.update` | `{ sessionId, taskId, spec }` | `{ task: TaskView }` |
+ * | `task.delete` | `{ sessionId, taskId }` | `{ taskId, deleted: true }` |
+ * | `var.set` | `{ sessionId, taskId?, name, value }` | `{ name, value }`（name 为完整名） |
+ *
+ * `sessionId === null` 表示全局作用域；`var.set` 的 `value === null` 表示删除。
+ *
+ * @typedef {object} LifecycleCommand
+ * @property {'task.create' | 'task.update' | 'task.delete' | 'var.set'} kind
+ * @property {string | null} sessionId 目标作用域；null = 全局
+ * @property {string} [taskId] task.update/task.delete 必填；task.create 可省略（内部导入用）
+ * @property {TaskSpec} [spec] task.create/task.update 必填
+ * @property {string} [name] var.set 的变量名（裸名或完整名）
+ * @property {VarValue | null} [value] var.set 的新值；null = 删除
+ */
+
+/**
+ * 任务创建/修改规格（B18 → B16 的约定，见《生命周期设计》§4.1）。
+ *
+ * @typedef {object} TaskSpec
+ * @property {string} [name] 显示名
+ * @property {boolean} [available] 缺省 true
+ * @property {TriggerSpec} trigger 必填
+ * @property {string[]} [events] 监听事件（裸名或完整名；缺省 []）
+ * @property {string | null} [filter] 过滤表达式源码
+ * @property {ActionSpec[]} [actions] 动作糖列表；空数组 = 无动作
+ * @property {number | null} [delayMs] 任务级触发后延时
+ * @property {number | null} [maxPerDay] 每日次数上限（内部条件）
+ * @property {number | null} [maxTotal] 总次数上限（内部条件）
+ * @property {string} [taskId] 仅测试/内部导入用
+ */
+
+/**
+ * 触发器规格（B16 翻译成 `triggerConfig`，见《生命周期设计》§4.2）。
+ *
+ * @typedef {object} TriggerSpec
+ * @property {'at' | 'after' | 'periodic' | 'random' | 'cron' | 'event' | 'variable' | 'shell' | 'web'} type
+ * @property {string} [at] at：本地 wall-clock `YYYY-MM-DDTHH:mm:ss`
+ * @property {number} [relativeMs] at：相对当前时间的毫秒数
+ * @property {number} [delayMs] after：延迟毫秒数
+ * @property {number} [intervalMs] periodic/random/shell/web：间隔毫秒
+ * @property {number} [jitterMs] periodic/random：抖动
+ * @property {boolean} [random] periodic/random：是否随机
+ * @property {string} [expression] cron：五字段表达式
+ * @property {string[]} [events] event：监听事件（裸名或完整名）
+ * @property {string} [name] variable：变量名
+ * @property {string} [command] shell：命令
+ * @property {string} [cwd] shell：工作目录
+ * @property {string} [url] web：URL
+ * @property {number} [timeoutMs] shell/web：超时
+ * @property {number} [maxBytes] web：响应体上限
+ * @property {object} [condition] shell/web：命中条件
+ * @property {boolean} [once] shell/web：命中一次后停止
+ * @property {object | boolean} [burst] shell/web：突发轮询配置
+ */
+
+/**
+ * 动作糖（B16 渲染成一个 action 表达式源码，见《生命周期设计》§4.3）。
+ *
+ * @typedef {object} ActionSpec
+ * @property {'sendPrompt' | 'sendEvent' | 'sentEventPool' | 'setVar' | 'expression'} kind
+ * @property {string} [template] sendPrompt：提示词模板
+ * @property {string} [event] sendEvent：事件名
+ * @property {string} [pool] sentEventPool：事件池名
+ * @property {number} [count] sentEventPool：抽取数量
+ * @property {string} [name] setVar：变量名
+ * @property {string} [expression] setVar：赋值表达式
+ * @property {string} [source] expression：表达式源码（原样拼入）
+ */
+
+/**
+ * 任务只读视图（命令返回；B18 负责展示/裁剪，读取不回译糖）。
+ *
+ * @typedef {object} TaskView
+ * @property {string} taskId
+ * @property {string | null} sessionId
+ * @property {string} [name]
+ * @property {boolean} available
+ * @property {number} version
+ * @property {string} triggerType
+ * @property {string[]} triggerEvents 配置原样（裸名就是裸名）
+ * @property {string | null} filterConfig
+ * @property {string | null} actionConfig
+ * @property {object | null} delayConfig
+ * @property {object | null} limitConfig
+ * @property {TaskState | undefined} state
+ */
+
+/**
+ * B16 生命周期（B19 装配）。命令经 inbox 串行执行。
+ *
+ * @typedef {object} Lifecycle
+ * @property {() => Promise<void>} start 启动：打开 scope、恢复排期、订阅宿主会话事件
+ * @property {() => Promise<void>} close 关闭：退订、拒绝后续命令
+ * @property {(message: TriggerMessage) => Promise<unknown>} handleCommand 处理 `opt:'command'`
+ * @property {(taskId: string) => void} deleteTask 供 B15 一次性收尾回调（走完整删除管线）
  */
 
 /**
@@ -552,7 +650,7 @@ export function isOpt(value) {
  * @property {boolean} [available] 缺省 true
  * @property {string} triggerType 必填，由 B10 触发类型注册表解释
  * @property {object} triggerConfig plain object，B10/B11-B13 校验
- * @property {string[]} triggerEvents 作用域完整事件名数组（可为空）
+ * @property {string[]} triggerEvents 监听事件名数组（可为空；裸名=任务作用域，建索引时展开）
  * @property {string | null} [filterConfig] 表达式源码，B16 编译
  * @property {string | null} [actionConfig] 表达式源码，B16 编译
  * @property {object | null} [delayConfig] B15 解释；形状见《分发引擎设计.md》§3.1
@@ -614,6 +712,7 @@ export function isOpt(value) {
  * @typedef {object} TaskStorage
  * @property {(sessionId: string | null, prepare?: (config: Readonly<TaskConfig>) => Readonly<object>) => Promise<TaskList>} openScope
  *   加载配置 + 回放状态；prepare 抛错 = 该任务配置非法，跳过并记入 TaskList.skipped
+ * @property {(sessionId: string) => void} removeScope 移除单个会话 scope 的内存（不落盘、不删配置）
  * @property {() => Promise<void>} close
  * @property {(sessionId: string | null) => TaskList | undefined} getList
  * @property {() => string[]} listSessions

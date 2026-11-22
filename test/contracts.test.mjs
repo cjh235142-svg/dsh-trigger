@@ -19,12 +19,7 @@ test('contract constants are frozen and stable', () => {
   assert.ok(Object.isFrozen(RESULT));
   assert.ok(Object.isFrozen(ERROR_CODE));
   assert.deepEqual(SLOT, { TRIGGER: 'trigger', DELAY: 'delay' });
-  assert.deepEqual(OPT, {
-    TRIGGER: 'trigger',
-    INSERT: 'insert',
-    UPDATE: 'update',
-    DELETE: 'delete',
-  });
+  assert.deepEqual(OPT, { TRIGGER: 'trigger', COMMAND: 'command' });
   assert.equal(RESULT.DELAYED, 'delayed');
   assert.equal(ERROR_CODE.UNAUTHORIZED, 'unauthorized');
 });
@@ -36,9 +31,10 @@ test('slot and opt guards accept only declared values', () => {
   assert.equal(isSlot(null), false);
 
   assert.equal(isOpt('trigger'), true);
-  assert.equal(isOpt('insert'), true);
-  assert.equal(isOpt('update'), true);
-  assert.equal(isOpt('delete'), true);
+  assert.equal(isOpt('command'), true);
+  for (const legacy of ['insert', 'update', 'delete']) {
+    assert.equal(isOpt(legacy), false, `旧的占位 opt 不再是合法值: ${legacy}`);
+  }
   assert.equal(isOpt('other'), false);
   assert.equal(isOpt(undefined), false);
 });
