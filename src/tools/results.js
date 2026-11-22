@@ -1,0 +1,209 @@
+/**
+ * B18 结果渲染、分页与参数小工具（《工具层设计》§4.3 / §4.5）。
+ *
+ * - 输出统一 `{ ok:true, ...业务字段 }`；失败抛 StoreError（不返回半个成功）；
+ * - `output.render` 统一 text JSON，模型可读、调试友好；
+ * - 列表分页统一 limit（默认 50，clamp 1..200）/offset（默认 0，负数视为 0）。
+ */
+
+import { ERROR_CODE } from '../contracts/index.js'
+import { StoreError } from '../core/errors.js'
+
+export const DEFAULT_LIMIT = 50
+export const MAX_LIMIT = 200
+
+/**
+ * @param {string} message
+ * @returns {StoreError}
+ */
+export function invalidInput(message) {
+  return new StoreError(ERROR_CODE.INVALID_INPUT, message)
+}
+
+/**
+ * @param {string} message
+ * @returns {StoreError}
+ */
+export function notFound(message) {
+  return new StoreError(ERROR_CODE.NOT_FOUND, message)
+}
+
+/**
+ * 成功返回：统一带 `ok: true`（《工具层设计》§4.3）。
+ *
+ * @param {object} [fields]
+ * @returns {{ ok: true } & object}
+ */
+export function success(fields = {}) {
+  return { ok: true, ...fields }
+}
+
+/**
+ * 统一 text JSON 渲染（宿主 output.render）。
+ *
+ * @param {object} _args
+ * @param {unknown} value
+ * @returns {{ type: 'text', text: string }[]}
+ */
+export function renderJson(_args, value) {
+  const serialized = JSON.stringify(value === undefined ? null : value, null, 2)
+  return [{ type: 'text', text: serialized === undefined ? 'null' : serialized }]
+}
+
+/** 9 个工具共用的输出声明。 */
+export const JSON_OUTPUT = Object.freeze({
+  schema: Object.freeze({ type: 'json' }),
+  render: renderJson,
+})
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+export function isPlainObject(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false
+  }
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+/**
+ * 必填非空字符串。
+ *
+ * @param {object} args
+ * @param {string} name
+ * @param {string} [label]
+ * @returns {string}
+ */
+export function requireString(args, name, label) {
+  const value = args?.[name]
+  if (typeof value !== 'string' || value === '') {
+    throw invalidInput(`${label ?? name} 必须是非空字符串`)
+  }
+  return value
+}
+
+/**
+ * 可选非空字符串：缺省返回 undefined；提供时必须是非空字符串。
+ *
+ * @param {object} args
+ * @param {string} name
+ * @param {string} [label]
+ * @returns {string | undefined}
+ */
+export function optionalNonEmptyString(args, name, label) {
+  if (args?.[name] === undefined) {
+    return undefined
+  }
+  return requireString(args, name, label)
+}
+
+/**
+ * 可选字符串（允许空串）。
+ *
+ * @param {object} args
+ * @param {string} name
+ * @param {string} [label]
+ * @returns {string | undefined}
+ */
+export function optionalString(args, name, label) {
+  const value = args?.[name]
+  if (value === undefined) {
+    return undefined
+  }
+  if (typeof value !== 'string') {
+    throw invalidInput(`${label ?? name} 必须是字符串`)
+  }
+  return value
+}
+
+/**
+ * 可选布尔。
+ *
+ * @param {object} args
+ * @param {string} name
+ * @param {string} [label]
+ * @returns {boolean | undefined}
+ */
+export function optionalBoolean(args, name, label) {
+  const value = args?.[name]
+  if (value === undefined) {
+    return undefined
+  }
+  if (typeof value !== 'boolean') {
+    throw invalidInput(`${label ?? name} 必须是布尔值`)
+  }
+  return value
+}
+
+/**
+ * 可选有限数字（毫秒时间戳等）。
+ *
+ * @param {object} args
+ * @param {string} name
+ * @param {string} [label]
+ * @returns {number | undefined}
+ */
+export function optionalFiniteNumber(args, name, label) {
+  const value = args?.[name]
+  if (value === undefined) {
+    return undefined
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw invalidInput(`${label ?? name} 必须是有限数字`)
+  }
+  return value
+}
+
+/**
+ * 分页 limit：缺省 50，clamp 1..200。
+ *
+ * @param {unknown} value
+ * @returns {number}
+ */
+export function clampLimit(value) {
+  if (value === undefined) {
+    return DEFAULT_LIMIT
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw invalidInput('limit 必须是有限数字')
+  }
+  const truncated = Math.trunc(value)
+  return Math.min(MAX_LIMIT, Math.max(1, truncated))
+}
+
+/**
+ * 分页 offset：缺省 0，负数视为 0。
+ *
+ * @param {unknown} value
+ * @returns {number}
+ */
+export function clampOffset(value) {
+  if (value === undefined) {
+    return 0
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw invalidInput('offset 必须是有限数字')
+  }
+  return Math.max(0, Math.trunc(value))
+}
+
+/**
+ * 列表分页：`{ items, total, hasMore }`。
+ *
+ * @param {unknown[]} list 已过滤、已排序的完整列表
+ * @param {{ limit?: number, offset?: number }} [options] 已归一化的分页参数
+ * @returns {{ items: unknown[], total: number, hasMore: boolean }}
+ */
+export function paginate(list, options = {}) {
+  const items = Array.isArray(list) ? list : []
+  const limit = clampLimit(options.limit)
+  const offset = clampOffset(options.offset)
+  const total = items.length
+  return {
+    items: items.slice(offset, offset + limit),
+    total,
+    hasMore: offset + limit < total,
+  }
+}
