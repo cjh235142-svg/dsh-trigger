@@ -372,6 +372,8 @@ class TaskStorage {
     assertTaskId(taskId);
     const list = this.#listForWrite(sessionId);
     list.deleteTask(taskId);
+    // 任务已删除：释放跨 scope 唯一 id 的占位，否则后续加载同 id 的另一个 scope 会被误跳过。
+    this.#reservedIds.delete(taskId);
     this.#rebuildById();
   }
 

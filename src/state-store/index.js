@@ -26,6 +26,20 @@ import { loadStates, pruneDayFiles } from './replay.js';
 
 const NOOP = () => {};
 
+/**
+ * 把同步异常统一成 StoreError：StoreError 原样保留，其余包成 storage-error（保留 cause）。
+ *
+ * @param {unknown} error
+ * @returns {StoreError}
+ */
+function toWriteError(error) {
+  if (error instanceof StoreError) {
+    return error;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return new StoreError('storage-error', `state-store: 写入失败（${message}）`, { cause: error });
+}
+
 const NOOP_LOGGER = Object.freeze({
   debug: NOOP,
   info: NOOP,
@@ -134,6 +148,20 @@ class ScopeState {
    * @returns {Promise<void>}
    */
   setState(taskId, state) {
+    try {
+      return this.#setState(taskId, state);
+    } catch (error) {
+      // 同步异常（例如坏时钟让日期计算抛 TypeError）也统一转成 rejected promise（§1.7/D12）。
+      return Promise.reject(toWriteError(error));
+    }
+  }
+
+  /**
+   * @param {string} taskId
+   * @param {import('../contracts/index.js').TaskState} state
+   * @returns {Promise<void>}
+   */
+  #setState(taskId, state) {
     if (this.#store.closed) {
       return Promise.reject(new StoreError('storage-error', 'state-store 已关闭：拒绝写入'));
     }
@@ -165,6 +193,18 @@ class ScopeState {
    * @returns {Promise<void>}
    */
   deleteTask(taskId) {
+    try {
+      return this.#deleteTask(taskId);
+    } catch (error) {
+      return Promise.reject(toWriteError(error));
+    }
+  }
+
+  /**
+   * @param {string} taskId
+   * @returns {Promise<void>}
+   */
+  #deleteTask(taskId) {
     if (this.#store.closed) {
       return Promise.reject(new StoreError('storage-error', 'state-store 已关闭：拒绝写入'));
     }
@@ -376,6 +416,8 @@ class StateStore {
     const dir = stateDir(this.#root, sessionId);
     try {
       await fs.mkdir(scopeDir(this.#root, sessionId), { recursive: true, mode: 0o700 });
+      // 与 B06 一致：openScope 即建立 day-file 目录（保留清理按目录扫描，空目录也合法）。
+      await fs.mkdir(dir, { recursive: true, mode: 0o700 });
     } catch (cause) {
       throw new StoreError(
         'storage-error',

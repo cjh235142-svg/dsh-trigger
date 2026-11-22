@@ -235,6 +235,12 @@ class Inbox {
         const message = this.#queue[this.#head];
         this.#head += 1;
         await this.#dispatch(message);
+        // 自喂链（handler 内继续 post）时 pump 不退出：定期压缩已处理前缀，
+        // 否则数组随总处理条数增长、有界队列只能限"待处理数"而不能限内存。
+        if (this.#head >= 1024) {
+          this.#queue = this.#queue.slice(this.#head);
+          this.#head = 0;
+        }
       }
     } finally {
       // 排空后释放已处理的槽位（shift 语义的等价物，但整体只做一次）。

@@ -337,3 +337,23 @@ test('B06 读取容错: 坏文件跳过并记录具体 warn（含文件名）', 
     '坏文件 warn 必须带具体文件名',
   );
 });
+
+test('B06 §4.5: 显式 to 不压到今天（时钟回拨后仍能读到未来日期记录）', async (t) => {
+  const root = await makeRoot(t);
+  const clock = new FakeClock(BASE_TIME);
+  const store = createRunStore({ root, clock, pluginVersion: PLUGIN_VERSION });
+  t.after(() => store.close());
+  const scope = await store.openScope(null);
+
+  await scope.append({ taskId: 'recorded-today', result: 'executed' });
+  await scope.flush();
+
+  // 回拨一天：记录文件属于"未来日期"（保留但不该被隐藏）
+  clock.set(BASE_TIME - 24 * 60 * 60 * 1000);
+  const page = await scope.read({ to: BASE_TIME + 3 * 24 * 60 * 60 * 1000 });
+  assert.deepEqual(
+    page.records.map((record) => record.taskId),
+    ['recorded-today'],
+    '显式 to 覆盖未来日期时应能读到记录',
+  );
+});

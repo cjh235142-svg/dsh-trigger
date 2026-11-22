@@ -547,3 +547,21 @@ test('B09 lifecycle: close 与在途 openScope 竞态 → openScope reject stora
 
   await assert.rejects(pending, (error) => isStoreError(error, 'storage-error'));
 });
+
+test('B09 §7.4: deleteTask 释放跨 scope 占位，同 taskId 可在另一个 scope 加载', async (t) => {
+  const seeds = new Map([
+    [null, [makeConfig({ taskId: 'shared-id' })]],
+    ['session-b', [makeConfig({ taskId: 'shared-id' })]],
+  ]);
+  const { storage } = makeStorage(t, { seeds });
+
+  await storage.openScope(null);
+  assert.ok(storage.getTaskById('shared-id'));
+
+  storage.deleteTask(null, 'shared-id');
+  assert.equal(storage.getTaskById('shared-id'), undefined);
+
+  const listB = await storage.openScope('session-b');
+  assert.equal(listB.size, 1, '占位释放后 session-b 的同 id 任务应能加载');
+  assert.deepEqual(listB.skipped, []);
+})

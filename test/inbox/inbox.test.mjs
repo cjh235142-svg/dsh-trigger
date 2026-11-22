@@ -522,3 +522,23 @@ test('inbox §5: maxQueueSize=0 大队列 drain 保持 FIFO（head 索引出队�
     assert.equal(seen[n], n, `第 ${n} 条出队顺序错误`)
   }
 })
+
+test('inbox §5: handler 自喂链定期压缩已处理前缀，size() 不累计历史', async () => {
+  const inbox = createInbox({ maxQueueSize: 2 })
+  const seen = []
+  inbox.register(TRIGGER, (message) => {
+    seen.push(message.n)
+    if (message.n < 3000) {
+      inbox.post({ opt: TRIGGER, n: message.n + 1 })
+    }
+  })
+
+  inbox.post({ opt: TRIGGER, n: 0 })
+  await inbox.flush()
+
+  assert.equal(seen.length, 3001)
+  for (let n = 0; n < seen.length; n += 1) {
+    assert.equal(seen[n], n, `自喂链第 ${n} 条顺序错误`)
+  }
+  assert.equal(inbox.size(), 0)
+})

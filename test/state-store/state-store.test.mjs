@@ -40,8 +40,8 @@ function isStoreError(error, code) {
   return true;
 }
 
-// §3.8-1 空目录 open：空状态、scope 目录创建，state/ 留到第一次追加。
-test('state-store §3.8-1: 空目录 open 得到空状态并创建 scope 目录', async (t) => {
+// §3.8-1 空目录 open：空状态；scope 目录与 state/ 子目录都在 open 时创建（与 B06 一致）。
+test('state-store §3.8-1: 空目录 open 得到空状态并创建 scope/state 目录', async (t) => {
   const root = await makeTempRoot(t);
   const clock = new TestClock(localTime(2026, 11, 21, 10));
   const store = newStore(root, clock);
@@ -52,7 +52,7 @@ test('state-store §3.8-1: 空目录 open 得到空状态并创建 scope 目录'
   assert.equal(scope.getState('missing'), undefined);
 
   assert.equal(await exists(scopeDir(root, 'session-a')), true, 'scope 目录应创建');
-  assert.equal(await exists(stateDir(root, 'session-a')), false, 'state/ 由首次追加创建');
+  assert.equal(await exists(stateDir(root, 'session-a')), true, 'state/ 目录在 open 时创建');
 
   const globalScope = await store.openScope(null);
   assert.equal(globalScope.sessionId, null);
@@ -670,4 +670,31 @@ test('state-store: logger 为数组 → invalid-input', async (t) => {
       }),
     (error) => isStoreError(error, 'invalid-input'),
   );
+});
+
+test('B05 §1.7: 坏时钟导致同步异常时 setState/deleteTask 返回 rejected StoreError', async (t) => {
+  const root = await makeTempRoot(t);
+  let current = localTime(2026, 11, 21, 10);
+  const clock = {
+    now: () => current,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  };
+  const store = newStore(root, /** @type {any} */ (clock));
+  t.after(() => store.close());
+  // 先用正常时钟打开 scope，再把时钟弄坏（openScope 自身也依赖时钟）。
+  const scope = await store.openScope(null);
+  current = Number.NaN;
+
+  let pending;
+  assert.doesNotThrow(() => {
+    pending = scope.setState('task-a', makeState());
+  }, '同步调用点不应抛错');
+  await assert.rejects(pending, (error) => isStoreError(error, 'storage-error'));
+
+  let pendingDelete;
+  assert.doesNotThrow(() => {
+    pendingDelete = scope.deleteTask('task-a');
+  });
+  await assert.rejects(pendingDelete, (error) => isStoreError(error, 'storage-error'));
 });

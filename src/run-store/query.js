@@ -122,7 +122,11 @@ export function resolveDateRange(query, today) {
     query.to === undefined ? todayEpoch : epochDay(localDateString(query.to));
 
   startEpoch = Math.max(startEpoch, epochDay(windowStart));
-  endEpoch = Math.min(endEpoch, todayEpoch);
+  // 缺省上界是今天（保留窗口的右端）；显式 to 不压到今天：
+  // 时钟回拨时"未来日期"的文件仍保留在磁盘（§1.3），显式查询应当能读到。
+  if (query.to === undefined) {
+    endEpoch = Math.min(endEpoch, todayEpoch);
+  }
   if (startEpoch > endEpoch) {
     return null;
   }
