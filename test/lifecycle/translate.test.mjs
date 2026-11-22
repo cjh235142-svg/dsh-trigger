@@ -1,0 +1,300 @@
+/**
+ * B16 《生命周期设计》§4 / §14-2/3/4/5/8：TaskSpec → TaskConfig 语法糖翻译。
+ *
+ * 纯函数覆盖：不打开 scope、不建 lifecycle。
+ */
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import { translateTaskSpec } from '../../src/lifecycle/translate.js'
+import { assertStoreError, localAt, makeClock, makeSpec, T0 } from './helpers.mjs'
+
+/**
+ * @param {Record<string, unknown>} spec
+ * @param {Record<string, unknown>} [overrides]
+ */
+function translate(spec, overrides = {}) {
+  return translateTaskSpec(spec, {
+    sessionId: 'sess-1',
+    taskId: 'task-1',
+    clock: makeClock(T0),
+    timeZone: 'UTC',
+    ...overrides,
+  })
+}
+
+test('B16 §14-1: 最小 spec 翻译成 canonical TaskConfig（默认值齐全）', () => {
+  const config = translate(makeSpec())
+
+  assert.deepEqual(config, {
+    taskId: 'task-1',
+    name: '测试任务',
+    available: true,
+    triggerType: 'at',
+    triggerConfig: { kind: 'at', at: localAt(60_000) },
+    triggerEvents: [],
+    filterConfig: null,
+    actionConfig: null,
+    delayConfig: null,
+    limitConfig: null,
+  })
+})
+
+test('B16 §14-2: 动作糖渲染成一个 action 源码（JSON 转义 + "; " 连接）', () => {
+  const config = translate(
+    makeSpec({
+      actions: [
+        { kind: 'sendPrompt', template: '说 "hi"\n第二行' },
+        { kind: 'sendEvent', event: 'sess-1/e1' },
+        { kind: 'sentEventPool', pool: 'prompts', count: 2 },
+        { kind: 'sentEventPool', pool: 'prompts' },
+        { kind: 'setVar', name: 'y', expression: 'x + 1' },
+        { kind: 'expression', source: 'z = 2; w = 3' },
+      ],
+    }),
+  )
+
+  assert.equal(
+    config.actionConfig,
+    'sendPrompt("说 \\"hi\\"\\n第二行"); sendEvent("sess-1/e1"); '
+      + 'sentEventPool("prompts", 2); sentEventPool("prompts"); '
+      + 'y = x + 1; z = 2; w = 3',
+  )
+})
+
+test('B16 §14-2: 空 actions → null；无副作用仍可执行', () => {
+  assert.equal(translate(makeSpec({ actions: [] })).actionConfig, null)
+  assert.equal(translate(makeSpec({ actions: undefined })).actionConfig, null)
+})
+
+test('B16 §14-3 / §4.4: 创建期不给事件名补前缀（裸名原样保存）', () => {
+  const config = translate(
+    makeSpec({
+      events: ['e1', 'global/e2', 'var:x', 'sess-2/e3'],
+    }),
+  )
+  assert.deepEqual(config.triggerEvents, ['e1', 'global/e2', 'var:x', 'sess-2/e3'])
+})
+
+test('B16 §14-3 / §4.2: event 类型从 trigger.events 派生 triggerEvents（原样）', () => {
+  const config = translate(
+    makeSpec({
+      trigger: { type: 'event', events: ['e1', 'sess-2/e2'] },
+      events: ['ignored'],
+    }),
+  )
+  assert.equal(config.triggerType, 'event')
+  assert.deepEqual(config.triggerConfig, { kind: 'event', events: ['e1', 'sess-2/e2'] })
+  assert.deepEqual(config.triggerEvents, ['e1', 'sess-2/e2'])
+})
+
+test('B16 §14-3 / §4.2: variable 类型派生裸 var:<name>（不补作用域）', () => {
+  const config = translate(makeSpec({ trigger: { type: 'variable', name: 'mood' } }))
+  assert.equal(config.triggerType, 'variable')
+  assert.deepEqual(config.triggerConfig, { kind: 'variable', name: 'mood' })
+  assert.deepEqual(config.triggerEvents, ['var:mood'])
+})
+
+test('B16 §14-4: 8 种 trigger 翻译成对应 triggerConfig', () => {
+  const at = localAt(120_000)
+  const cases = [
+    [{ type: 'at', at }, 'at', { kind: 'at', at }],
+    [{ type: 'after', delayMs: 5_000 }, 'after', { kind: 'after', delayMs: 5_000 }],
+    [
+      { type: 'periodic', intervalMs: 60_000, jitterMs: 1_000 },
+      'periodic',
+      { kind: 'periodic', intervalMs: 60_000, jitterMs: 1_000 },
+    ],
+    [
+      {
+        type: 'random',
+        intervalMs: 60_000,
+        random: { kind: 'uniform', minMs: 1_000, maxMs: 2_000 },
+      },
+      'random',
+      {
+        kind: 'random',
+        intervalMs: 60_000,
+        random: { kind: 'uniform', minMs: 1_000, maxMs: 2_000 },
+      },
+    ],
+    [{ type: 'cron', expression: '0 9 * * *' }, 'cron', { kind: 'cron', expression: '0 9 * * *' }],
+    [
+      {
+        type: 'shell',
+        command: 'uptime',
+        cwd: '/tmp',
+        intervalMs: 30_000,
+        timeoutMs: 5_000,
+        condition: 'exitCode == 0',
+        once: true,
+        burst: { intervalMs: 5_000, windowMs: 60_000 },
+      },
+      'shell',
+      {
+        kind: 'shell',
+        command: 'uptime',
+        cwd: '/tmp',
+        intervalMs: 30_000,
+        timeoutMs: 5_000,
+        condition: 'exitCode == 0',
+        once: true,
+        burst: { intervalMs: 5_000, windowMs: 60_000 },
+      },
+    ],
+    [
+      {
+        type: 'web',
+        url: 'https://example.com/health',
+        intervalMs: 60_000,
+        timeoutMs: 3_000,
+        maxBytes: 4096,
+        once: false,
+      },
+      'web',
+      {
+        kind: 'web',
+        url: 'https://example.com/health',
+        intervalMs: 60_000,
+        timeoutMs: 3_000,
+        maxBytes: 4096,
+        once: false,
+      },
+    ],
+  ]
+
+  for (const [trigger, type, expected] of cases) {
+    const config = translate(makeSpec({ trigger }))
+    assert.equal(config.triggerType, type)
+    assert.deepEqual(config.triggerConfig, expected, `triggerType=${type}`)
+  }
+})
+
+test('B16 §14-4: 未知 trigger.type → invalid-config（零副作用）', async () => {
+  await assertStoreError(
+    async () => translate(makeSpec({ trigger: { type: 'bogus' } })),
+    'invalid-config',
+  )
+})
+
+test('B16 §14-5: relativeMs 用 clock + timeZone 换算成本地 wall-clock', () => {
+  const utc = translate(makeSpec({ trigger: { type: 'at', relativeMs: 90_000 } }))
+  assert.deepEqual(utc.triggerConfig, { kind: 'at', at: '2026-01-01T00:01:30' })
+
+  const shanghai = translate(makeSpec({ trigger: { type: 'at', relativeMs: 3_600_000 } }), {
+    timeZone: 'Asia/Shanghai',
+  })
+  // 2026-01-01T00:00:00Z = 上海 08:00；+1h = 09:00。
+  assert.deepEqual(shanghai.triggerConfig, { kind: 'at', at: '2026-01-01T09:00:00' })
+})
+
+test('B16 §14-5: 显式 at 已过去 / DST 不存在 → invalid-input', async () => {
+  await assertStoreError(
+    async () => translate(makeSpec({ trigger: { type: 'at', at: '2025-12-31T23:59:59' } })),
+    'invalid-input',
+  )
+  await assertStoreError(
+    async () =>
+      translate(makeSpec({ trigger: { type: 'at', at: '2026-03-08T02:30:00' } }), {
+        timeZone: 'America/New_York',
+      }),
+    'invalid-input',
+  )
+  await assertStoreError(
+    async () => translate(makeSpec({ trigger: { type: 'at', at: 'not-a-time' } })),
+    'invalid-input',
+  )
+})
+
+test('B16 §14-5: relativeMs/at 二选一且 relativeMs 必须正整数', async () => {
+  await assertStoreError(
+    async () => translate(makeSpec({ trigger: { type: 'at' } })),
+    'invalid-input',
+  )
+  await assertStoreError(
+    async () =>
+      translate(
+        makeSpec({ trigger: { type: 'at', at: localAt(60_000), relativeMs: 60_000 } }),
+      ),
+    'invalid-input',
+  )
+  for (const relativeMs of [0, -1, 1.5, '60000']) {
+    await assertStoreError(
+      async () => translate(makeSpec({ trigger: { type: 'at', relativeMs } })),
+      'invalid-input',
+    )
+  }
+})
+
+test('B16 §14-6/§4.5: delayMs / maxPerDay / maxTotal 走 B15 规范化（含 clamp）', () => {
+  const delayed = translate(makeSpec({ delayMs: 500 }))
+  assert.deepEqual(delayed.delayConfig, { delayMs: 1_000 })
+
+  const clamped = translate(makeSpec({ delayMs: 999_999_999 }))
+  assert.deepEqual(clamped.delayConfig, { delayMs: 86_400_000 })
+
+  const limited = translate(makeSpec({ maxPerDay: 3 }))
+  assert.deepEqual(limited.limitConfig, { maxPerDay: 3 })
+
+  const both = translate(makeSpec({ maxPerDay: 2, maxTotal: 5 }))
+  assert.deepEqual(both.limitConfig, { maxPerDay: 2, maxTotal: 5 })
+
+  assert.equal(translate(makeSpec()).delayConfig, null)
+  assert.equal(translate(makeSpec()).limitConfig, null)
+})
+
+test('B16 §10: 非法 delay/limit → invalid-config', async () => {
+  await assertStoreError(async () => translate(makeSpec({ delayMs: 0 })), 'invalid-config')
+  await assertStoreError(async () => translate(makeSpec({ delayMs: 'soon' })), 'invalid-config')
+  await assertStoreError(async () => translate(makeSpec({ maxPerDay: 0 })), 'invalid-config')
+  await assertStoreError(async () => translate(makeSpec({ maxTotal: 1.5 })), 'invalid-config')
+})
+
+test('B16 §14-8: 全局任务含 sendPrompt 糖 → 创建期 invalid-input', async () => {
+  const error = await assertStoreError(
+    async () =>
+      translate(
+        makeSpec({ actions: [{ kind: 'sendPrompt', template: 'hi' }] }),
+        { sessionId: null },
+      ),
+    'invalid-input',
+  )
+  assert.match(error.message, /sendPrompt/)
+})
+
+test('B16 §4: 非法 TaskSpec 形状/未知字段/未知动作糖 → invalid-input', async () => {
+  await assertStoreError(async () => translate(null), 'invalid-input')
+  await assertStoreError(async () => translate(makeSpec({ bogus: 1 })), 'invalid-input')
+  await assertStoreError(async () => translate(makeSpec({ trigger: null })), 'invalid-input')
+  await assertStoreError(
+    async () => translate(makeSpec({ actions: [{ kind: 'teleport' }] })),
+    'invalid-input',
+  )
+  await assertStoreError(
+    async () => translate(makeSpec({ actions: [{ kind: 'sendPrompt' }] })),
+    'invalid-input',
+  )
+  await assertStoreError(
+    async () => translate(makeSpec({ actions: [{ kind: 'sentEventPool', pool: 'p', count: 1.5 }] })),
+    'invalid-input',
+  )
+  await assertStoreError(async () => translate(makeSpec({ events: ['bad/name/extra'] })), 'invalid-input')
+  await assertStoreError(
+    async () => translate(makeSpec({ trigger: { type: 'variable', name: 'bad name' } })),
+    'invalid-input',
+  )
+  await assertStoreError(
+    async () => translate(makeSpec({ trigger: { type: 'event', events: ['bad name'] } })),
+    'invalid-input',
+  )
+})
+
+test('B16 §4.1: filter 原样保存；name/available 缺省语义', () => {
+  const config = translate(
+    makeSpec({ name: undefined, available: false, filter: 'x > 1' }),
+  )
+  assert.equal(config.filterConfig, 'x > 1')
+  assert.equal(config.available, false)
+  assert.equal(Object.hasOwn(config, 'name'), false)
+})
