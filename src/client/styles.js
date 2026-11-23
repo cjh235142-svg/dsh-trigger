@@ -22,6 +22,26 @@ export const STYLE_TEXT = `
   font-family: inherit;
   font-size: 14px;
   line-height: 1.5;
+  /* P10b #14/#15: one derived width scale.
+     cell = 88px square → grid = 7*88 + 6*4 = 640
+     calendar main = grid + card padding/border = 668
+     content max = main + gap 16 + selected-day pane 316 = 1000 */
+  --dsh-trigger-cal-cell: 88px;
+  --dsh-trigger-cal-gap: 4px;
+  --dsh-trigger-cal-grid: calc(7 * var(--dsh-trigger-cal-cell) + 6 * var(--dsh-trigger-cal-gap));
+  --dsh-trigger-cal-main: calc(var(--dsh-trigger-cal-grid) + 28px);
+  --dsh-trigger-content-max: calc(var(--dsh-trigger-cal-main) + 16px + 316px);
+}
+/* Every tab shares this width; wide windows center it instead of stretching
+   the calendar cells into wide rectangles (#14/#15). */
+.dsh-trigger-page-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  max-width: var(--dsh-trigger-content-max);
+  margin-inline: auto;
+  min-width: 0;
 }
 .dsh-trigger-header {
   display: flex;
@@ -198,6 +218,18 @@ export const STYLE_TEXT = `
   text-align: center;
 }
 .dsh-trigger-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 4px; }
+/* #14: inside the manager page, cap the month grid at the max width where a
+   date cell is a square and center it; the cell keeps width == height. */
+.dsh-trigger-page .dsh-trigger-cal-grid,
+.dsh-trigger-page .dsh-trigger-cal-weekdays {
+  max-width: var(--dsh-trigger-cal-grid);
+  margin-inline: auto;
+}
+.dsh-trigger-page .dsh-trigger-cal-cell {
+  aspect-ratio: 1 / 1;
+  min-height: 0;
+  height: auto;
+}
 .dsh-trigger-cal-cell {
   appearance: none;
   display: flex;
@@ -245,6 +277,7 @@ export const STYLE_TEXT = `
   background: var(--dsw-alias-bg-layer-3, rgba(0, 0, 0, 0.06));
   color: var(--dsw-alias-label-secondary, #5c626b);
   font-size: 10px;
+  line-height: 1.35;
 }
 .dsh-trigger-cal-chip.is-approx { font-style: italic; }
 .dsh-trigger-cal-chip-time { flex: 0 0 auto; font-variant-numeric: tabular-nums; opacity: 0.75; }
@@ -377,6 +410,7 @@ export const STYLE_TEXT = `
 .dsh-trigger-dialog-title { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
 .dsh-trigger-dialog-subtitle { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 400; color: var(--dsw-alias-label-tertiary, #8a9099); }
 .dsh-trigger-dialog-head-extra { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 0 auto; min-width: 0; }
+.dsh-trigger-dialog-head > .dsh-trigger-btn-icon { margin-left: auto; }
 .dsh-trigger-config-head-extra { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 .dsh-trigger-duration { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .dsh-trigger-duration-value { flex: 1 1 auto; min-width: 0; }
@@ -791,8 +825,9 @@ export const STYLE_TEXT = `
   display: grid;
   grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
   gap: 12px;
-  align-items: start;
+  align-items: stretch;
   min-width: 0;
+  min-height: 360px;
 }
 .dsh-trigger-pools-list {
   display: flex;
@@ -1085,6 +1120,11 @@ export const STYLE_TEXT = `
   overflow-wrap: anywhere;
 }
 
+/* Below the width where 88px squares fit (viewport ≈ 1320px with the shell
+   sidebar), keep the old natural-height cells so chips never clip. */
+@media (max-width: 1320px) {
+  .dsh-trigger-page .dsh-trigger-cal-cell { aspect-ratio: auto; min-height: 76px; }
+}
 @media (max-width: 720px) {
   .dsh-trigger-page { padding: 16px 12px 32px; }
   .dsh-trigger-dashboard { grid-template-columns: minmax(0, 1fr); }
@@ -1136,8 +1176,9 @@ export const STYLE_TEXT = `
 }
 .dsh-trigger-calendar-summaries .dsh-trigger-list { flex: 0 1 auto; }
 .dsh-trigger-calendar-selected {
-  flex: 0 0 300px;
-  max-width: 380px;
+  box-sizing: border-box;
+  flex: 0 0 316px;
+  max-width: 316px;
   min-width: 0;
   border-left: 1px solid var(--dsw-alias-border-l2, #ffffff1f);
   padding-left: 16px;

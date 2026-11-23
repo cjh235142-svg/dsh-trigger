@@ -180,6 +180,9 @@ export function ManagerPage({
 
   return (
     <div className="dsh-trigger-page" data-trigger-manager-scope="global">
+      {/* P10b #14/#15: one shared content width for every tab; wide windows
+          center it instead of stretching the calendar into wide rectangles. */}
+      <div className="dsh-trigger-page-inner">
       <header className="dsh-trigger-header">
         <div className="dsh-trigger-title-group">
           <h1 className="dsh-trigger-title">{t('manager.title')}</h1>
@@ -222,6 +225,7 @@ export function ManagerPage({
         aria-labelledby={`dsh-trigger-tab-${tab}`}
       >
         {content}
+      </div>
       </div>
 
       {config !== null && remote !== undefined ? (

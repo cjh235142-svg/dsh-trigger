@@ -29,13 +29,13 @@ export const SECURITY_SECTIONS = Object.freeze([
     field: 'webWhitelist',
     titleKey: 'security.webTitle',
     hintKey: 'security.webHint',
-    rows: 5,
+    rows: 6,
   }),
   Object.freeze({
     field: 'fakeIpCidrs',
     titleKey: 'security.fakeIpTitle',
     hintKey: 'security.fakeIpHint',
-    rows: 4,
+    rows: 6,
   }),
 ])
 
