@@ -27,6 +27,7 @@ import {
   CodeInput,
   ConfirmDialog,
   Dialog,
+  Empty,
   ErrorBar,
   Field,
   Loading,
@@ -152,8 +153,21 @@ export function TriggerConfigDialog({
       })
       .catch((failure) => {
         if (cancelled) return
+        const normalized = normalizeRemoteError(failure)
+        // A deleted/stale row must not keep showing a generic transport error:
+        // mark it missing, drop it from the parent list after the next refresh.
+        if (normalized?.code === 'trigger/not-found') {
+          setLoadStatus('missing')
+          setLoadError(normalized)
+          try {
+            store?.refreshNow?.()
+          } catch {
+            // Best effort.
+          }
+          return
+        }
         setLoadStatus('error')
-        setLoadError(normalizeRemoteError(failure))
+        setLoadError(normalized)
       })
     return () => {
       cancelled = true
@@ -349,6 +363,22 @@ export function TriggerConfigDialog({
     return (
       <Dialog open title={t('config.viewTitle')} onClose={requestClose} closeLabel={t('config.exit')}>
         <Loading label={t('loading.dashboard')} lines={5} />
+      </Dialog>
+    )
+  }
+
+  if (dialogState.mode === 'view' && loadStatus === 'missing') {
+    return (
+      <Dialog open title={t('config.viewTitle')} onClose={requestClose} closeLabel={t('config.exit')}>
+        <Empty
+          title={t('detail.deletedTitle')}
+          description={t('detail.deleted')}
+          action={(
+            <Button variant="primary" onClick={onClose}>
+              {t('config.exit')}
+            </Button>
+          )}
+        />
       </Dialog>
     )
   }

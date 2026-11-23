@@ -23,6 +23,7 @@ import {
   compareFireAt,
   compareNextAt,
   dayRangeFor,
+  filterScopeItems,
   headerCounters,
   initialSelectedDay,
   selectedBucket,
@@ -212,4 +213,24 @@ test('one call builds all three summaries and the header counters', () => {
   assert.equal(result.probes.total, 2)
   assert.deepEqual(result.timeTriggers.items.map((row) => row.taskId), ['every'])
   assert.deepEqual(result.counters, { total: 3, active: 3, paused: 0 })
+})
+
+test('calendar rows never leak across scopes (session page shows own tasks only)', () => {
+  const rows = [
+    { taskId: 'own', sessionId: 's-1' },
+    { taskId: 'global', sessionId: null },
+    { taskId: 'other', sessionId: 's-2' },
+    { taskId: 'legacy' },
+  ]
+  assert.deepEqual(
+    filterScopeItems(rows, { scopeKind: 'session', sessionId: 's-1' }).map((row) => row.taskId),
+    ['own'],
+  )
+  assert.deepEqual(
+    filterScopeItems(rows, { scopeKind: 'global', sessionId: null }).map((row) => row.taskId),
+    ['global', 'legacy'],
+  )
+  // A session page without a known session id must not fall back to every row.
+  assert.deepEqual(filterScopeItems(rows, { scopeKind: 'session', sessionId: '' }), [])
+  assert.deepEqual(filterScopeItems(null, { scopeKind: 'global' }), [])
 })

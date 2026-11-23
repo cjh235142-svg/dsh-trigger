@@ -1257,6 +1257,31 @@ async function main() {
       log('PASS  C10 TriggerConfigDialog: create mode fields + placeholder editors')
     }
 
+    /* ---- C10b TriggerConfigDialog: a stale task reads as deleted, not an error ---- */
+    {
+      const remote = B.createFakeRemote()
+      remote.failNext('trigger/not-found', { message: '任务不存在', method: 'task' })
+      const handle = await mount(h(B.TriggerConfigDialog, {
+        mode: 'view',
+        scope: 'global',
+        sessionId: null,
+        sessionLabel: null,
+        taskId: 'missing-task',
+        remote,
+        store: null,
+        t,
+        onClose: () => {},
+      }))
+      try {
+        await settle()
+        hasText(handle.container, t('detail.deletedTitle'), 'missing task shows the deleted state')
+        check(handle.container.querySelector('[role="alert"]') === null, 'missing task is not an error bar')
+      } finally {
+        await handle.unmount()
+      }
+      log('PASS  C10b TriggerConfigDialog: stale task shows deleted state')
+    }
+
     /* ---- C11 ComposerCalendarButton: small icon next to cosplay ---- */
     {
       let opened = 0

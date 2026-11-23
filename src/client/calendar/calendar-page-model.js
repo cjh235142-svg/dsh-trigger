@@ -65,6 +65,33 @@ export function calendarLayoutFor(width) {
 }
 
 /**
+ * Keep only rows that belong to the page's own scope.
+ *
+ * The Host dashboard/occurrences read merges global tasks into a session
+ * request (and the global request may carry stale session rows). The P9
+ * calendar must never show or open a trigger from the other scope, so both
+ * occurrence and delay rows are filtered by their recorded `sessionId`.
+ *
+ * @template {{ sessionId?: string | null }} T
+ * @param {T[] | null | undefined} items
+ * @param {{ scopeKind?: 'global' | 'session', sessionId?: string | null }} input
+ * @returns {T[]}
+ */
+export function filterScopeItems(items, input = {}) {
+  const rows = Array.isArray(items) ? items : []
+  const sessionId = input.sessionId
+  if (input.scopeKind === 'session') {
+    if (typeof sessionId !== 'string' || sessionId === '') return []
+    return rows.filter((row) => row !== null && typeof row === 'object' && row.sessionId === sessionId)
+  }
+  return rows.filter((row) => (
+    row !== null
+    && typeof row === 'object'
+    && (row.sessionId === null || row.sessionId === undefined)
+  ))
+}
+
+/**
  * Visible range for one calendar view cursor, in the shape `store.setRange`
  * expects.
  *
