@@ -77,6 +77,38 @@ function readOptionalService(ctx, name) {
 }
 
 /**
+ * Best-effort session title for scope labels (client sessions snapshot).
+ *
+ * The Host Remote has no session titles; the browser sessions store does.
+ * Unknown shapes fall back to `null` so callers can show the id prefix.
+ *
+ * @param {any} ctx
+ * @param {string | null | undefined} sessionId
+ * @returns {string | null}
+ */
+export function resolveSessionLabel(ctx, sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') return null
+  try {
+    const sessions = ctx?.get?.('sessions')
+    const snapshot = sessions?.list?.getSnapshot?.()
+    if (snapshot === null || typeof snapshot !== 'object') return null
+    const pools = [snapshot.byId, snapshot.sessions, snapshot.items, snapshot.list]
+    for (const pool of pools) {
+      if (pool === null || typeof pool !== 'object') continue
+      const entry = Array.isArray(pool)
+        ? pool.find((candidate) => candidate?.id === sessionId || candidate?.sessionId === sessionId)
+        : (pool[sessionId] ?? undefined)
+      if (entry === null || typeof entry !== 'object') continue
+      const label = entry.title ?? entry.name
+      if (typeof label === 'string' && label.trim() !== '') return label.trim()
+    }
+  } catch {
+    // No sessions service or unexpected snapshot shape: label is optional.
+  }
+  return null
+}
+
+/**
  * Wrap the shell translator so a missing/broken dictionary still renders the
  * key instead of throwing into React.
  *
@@ -164,6 +196,9 @@ export async function apply(ctx) {
       const store = createTriggerStore({
         remote,
         visibility: typeof document === 'undefined' ? null : document,
+        // v1.2: no auto-refresh from remote changes (tool calls / task runs).
+        // Refresh happens on plugin start, manager entry, UI writes, manual button.
+        polling: false,
       })
       // Registered before the UI slots so teardown unmounts them first (the
       // reverse-order disposer list releases slots before the store). Register
@@ -324,6 +359,7 @@ export async function apply(ctx) {
             t,
             localeService: child.locale,
             getCurrentSessionId: () => resolveActiveSessionId(child),
+            getSessionLabel: (sessionId) => resolveSessionLabel(child, sessionId),
             openTaskDetail,
           }),
         }, ManagerPage)),
@@ -362,7 +398,7 @@ export async function apply(ctx) {
             id: 'trigger-mark',
             order: 12,
             locale: MANAGER_NS,
-            inject: () => ({ store, t }),
+            inject: () => ({ store, t, open: openSessionScope }),
           },
           SessionRowMark,
         )

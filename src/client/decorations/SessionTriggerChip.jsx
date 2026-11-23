@@ -23,19 +23,21 @@ export function SessionTriggerChip({ sessionId, store, t, open = undefined }) {
   if (typeof sessionId !== 'string' || sessionId === '') return null
   const view = sessionChipText(sessionEntry(snapshot?.sessions, sessionId), now, t)
   if (view === null) return null
+  const title = `${view.title} · ${sessionId}`
   return (
     <button
       type="button"
-      className="dsh-trigger-session-chip"
+      className={`dsh-trigger-session-chip${view.idle ? ' is-idle' : ''}`}
       data-trigger-session-chip=""
-      title={view.title}
-      aria-label={view.label}
+      title={title}
+      aria-label={`${view.label} ${sessionId}`}
       onClick={() => {
         if (typeof open === 'function') open(sessionId)
       }}
     >
       <span className="dsh-trigger-session-chip-glyph" aria-hidden="true">⏱</span>
       <span className="dsh-trigger-session-chip-text">{view.label}</span>
+      <span className="dsh-trigger-session-chip-id" aria-hidden="true">{sessionId.slice(0, 8)}</span>
     </button>
   )
 }

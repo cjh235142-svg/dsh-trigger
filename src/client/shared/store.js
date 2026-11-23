@@ -1,20 +1,26 @@
 /**
- * Manager-page data store: one dashboard snapshot plus the changes poller.
+ * Manager-page data store: one dashboard snapshot, refreshed on demand.
  *
- * The store is created once per plugin load and shared by the manager page
- * (and later by the session decorations). It is deliberately framework-free;
- * `hooks.catalog` is a `useSyncExternalStore`-compatible pair.
+ * The store is created once per plugin load and shared by the manager page and
+ * the session decorations. It is deliberately framework-free; `hooks.catalog`
+ * is a `useSyncExternalStore`-compatible pair.
+ *
+ * v1.2 refresh policy (user decision): the UI does **not** auto-refresh on
+ * remote changes (model tool calls / task executions). It refreshes on plugin
+ * start, on the manager page's first entry, after a UI-initiated write
+ * (`refreshNow()`), and when the user presses the manual refresh button. The
+ * optional 2s `changes` poller is therefore disabled by the app
+ * (`polling: false`); the code keeps the poller for tests/other compositions.
  *
  * Snapshot contract (design §3.2 + P7 §1.1):
  * `{ status, scope, sessionId, from, to, limit, dashboard, revision, revisions,
  *    refreshEpoch, error, pollError, consecutiveErrors, lastUpdated, refreshing,
  *    sessions: { bySessionId, global, status, error } }`.
  *
- * `revision` is the Host's changes counter (advanced by the 2s poll), while
- * `refreshEpoch` is the local "a write just happened" counter. `refreshNow()`
- * bumps it and publishes *before* re-reading, so list views that depend on it
- * (TasksTab catalog) reload immediately after a create/update instead of
- * waiting up to one poll interval for `revision`.
+ * `revision` is the Host's changes counter (only advanced when polling is
+ * enabled), while `refreshEpoch` is the local "a refresh was requested" counter.
+ * `refreshNow()` bumps it and publishes *before* re-reading, so list views that
+ * depend on it (TasksTab catalog) reload immediately after a create/update.
  */
 
 import { normalizeSessionCatalog } from '../decorations/model.js'
@@ -83,6 +89,7 @@ export function createTriggerStore(options) {
     limit = DEFAULT_DASHBOARD_LIMIT,
     visibility = null,
     timers = null,
+    polling = true,
     initialScope = { kind: 'global' },
     from,
     to,
@@ -265,14 +272,18 @@ export function createTriggerStore(options) {
     })
   }
 
-  const poller = createPoller({
-    poll: () => remote.changes({ since: snapshot.revision }),
-    onChanged: handleChanges,
-    onError: handlePollError,
-    intervalMs,
-    timers: timers ?? undefined,
-    visibility,
-  })
+  // Opt-in poller: the app disables it (v1.2 refresh policy), tests that cover
+  // polling enable it explicitly.
+  const poller = polling
+    ? createPoller({
+        poll: () => remote.changes({ since: snapshot.revision }),
+        onChanged: handleChanges,
+        onError: handlePollError,
+        intervalMs,
+        timers: timers ?? undefined,
+        visibility,
+      })
+    : null
 
   function refreshNow() {
     if (disposed) return
@@ -281,7 +292,7 @@ export function createTriggerStore(options) {
     // waiting for the dashboard/changes reads below or the next 2s poll.
     publish({ ...snapshot, refreshEpoch: snapshot.refreshEpoch + 1 })
     void refresh()
-    if (started) poller.pollNow()
+    if (started) poller?.pollNow()
   }
 
   /**
@@ -315,19 +326,19 @@ export function createTriggerStore(options) {
     if (started || disposed) return
     started = true
     refreshNow()
-    poller.start()
+    poller?.start()
   }
 
   function stop() {
     started = false
-    poller.stop()
+    poller?.stop()
   }
 
   function dispose() {
     if (disposed) return
     disposed = true
     started = false
-    poller.dispose()
+    poller?.dispose()
     listeners.clear()
   }
 

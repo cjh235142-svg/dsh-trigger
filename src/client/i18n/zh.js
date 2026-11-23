@@ -18,6 +18,13 @@ export const zh = Object.freeze({
   'tabs.aria': '管理页面',
 
   'scope.label': '作用域',
+  'scope.currentShort': '本会话',
+  'scope.globalShort': '全局任务',
+  'scope.showingGlobal': '当前范围：全局任务',
+  'scope.showingSession': '当前会话：{label}',
+  'scope.unknownSession': '未知会话',
+  'scope.openGlobal': '查看全局任务',
+
   'scope.current': '当前会话',
   'scope.global': '全局',
   'scope.noSession': '当前没有打开中的会话，显示全局任务',
@@ -143,6 +150,8 @@ export const zh = Object.freeze({
   'tasks.sessionBadge': '会话 {id}',
   'tasks.state': '今日 {today} · 累计 {total}',
   'tasks.approxHint': '随机或轮询触发，时间不精确',
+  'tasks.created': '任务已创建',
+  'tasks.createdListOnly': '任务已创建（已切换到任务列表；当前没有可显示详情的会话）',
   'tasks.openFailed': '无法打开详情：当前没有打开的会话',
   'tasks.deleted': '任务已删除',
   'tasks.created': '任务已创建',
@@ -550,6 +559,8 @@ export const zh = Object.freeze({
   'error.gateway/input-invalid': '请求格式错误',
   'error.remote-access/denied': '没有访问权限',
 
+  'decorations.chipIdle': '触发器',
+  'decorations.chipIdleTitle': '打开本会话的触发器管理',
   'decorations.chip': '{count} 个任务 · 下次 {next}',
   'decorations.chipNoNext': '{count} 个任务',
   'decorations.chipTitle': '共 {total} 个任务，{active} 个活动',

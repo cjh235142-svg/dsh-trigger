@@ -20,13 +20,30 @@ import { sessionEntry, sessionSummary } from './model.js'
  *   sessionId?: string | null,
  *   store: any,
  *   t: (key: string, params?: Record<string, unknown>) => string,
+ *   open?: (sessionId: string) => unknown,
  * }} props
  */
-export function SessionRowMark({ sessionId, store, t }) {
+export function SessionRowMark({ sessionId, store, t, open = undefined }) {
   const snapshot = useCatalog(store)
   const summary = sessionSummary(sessionEntry(snapshot?.sessions, sessionId))
   if (!summary.hasActive) return null
   const title = t('decorations.markTitle', { count: summary.active })
+  const handleClick = (event) => {
+    event.stopPropagation()
+    if (typeof open === 'function' && typeof sessionId === 'string' && sessionId !== '') open(sessionId)
+  }
+  if (typeof open === 'function') {
+    return (
+      <button
+        type="button"
+        className="dsh-trigger-session-mark dsh-trigger-session-mark-button"
+        data-trigger-session-mark=""
+        aria-label={title}
+        title={title}
+        onClick={handleClick}
+      />
+    )
+  }
   return (
     <span
       className="dsh-trigger-session-mark"

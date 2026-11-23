@@ -15,6 +15,13 @@ export const en = Object.freeze({
   'tabs.aria': 'Management pages',
 
   'scope.label': 'Scope',
+  'scope.currentShort': 'This session',
+  'scope.globalShort': 'Global tasks',
+  'scope.showingGlobal': 'Scope: global tasks',
+  'scope.showingSession': 'Session: {label}',
+  'scope.unknownSession': 'unknown session',
+  'scope.openGlobal': 'View global tasks',
+
   'scope.current': 'Current session',
   'scope.global': 'Global',
   'scope.noSession': 'No session is open; showing global tasks',
@@ -140,6 +147,8 @@ export const en = Object.freeze({
   'tasks.sessionBadge': 'Session {id}',
   'tasks.state': 'Today {today} · total {total}',
   'tasks.approxHint': 'Random or polled trigger; the time is not exact',
+  'tasks.created': 'Task created',
+  'tasks.createdListOnly': 'Task created (switched to the task list; no session is open for the detail tab)',
   'tasks.openFailed': 'Cannot open details: no session is open',
   'tasks.deleted': 'Task deleted',
   'tasks.created': 'Task created',
@@ -547,6 +556,8 @@ export const en = Object.freeze({
   'error.gateway/input-invalid': 'Malformed request',
   'error.remote-access/denied': 'Access denied',
 
+  'decorations.chipIdle': 'Triggers',
+  'decorations.chipIdleTitle': 'Open this session\'s trigger manager',
   'decorations.chip': '{count} tasks · next {next}',
   'decorations.chipNoNext': '{count} tasks',
   'decorations.chipTitle': '{total} tasks in total, {active} active',

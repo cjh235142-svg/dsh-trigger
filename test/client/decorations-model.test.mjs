@@ -267,9 +267,11 @@ test('sessionSummary classifies empty, paused-only and active sessions', () => {
   assert.equal(sessionSummary({ total: 2, active: 1, nextAt: NOW }).hasActive, true)
 })
 
-test('sessionChipText hides empty sessions and formats count plus next run', () => {
+test('sessionChipText shows idle sessions and formats count plus next run', () => {
   assert.equal(sessionChipText(null, NOW, t), null)
-  assert.equal(sessionChipText({ total: 0, active: 0, nextAt: null }, NOW, t), null)
+  const idle = sessionChipText({ total: 0, active: 0, nextAt: null }, NOW, t)
+  assert.equal(idle.idle, true)
+  assert.equal(idle.label, '触发器')
 
   const paused = sessionChipText({ total: 2, active: 0, nextAt: null }, NOW, t)
   assert.equal(paused.label, '2 个任务')

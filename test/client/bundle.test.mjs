@@ -255,11 +255,11 @@ test('apply starts the store without mounting the manager page (P8 P1)', async (
     const store = main.inject().store
     assert.equal(store.isActive(), true, 'store started by apply, not by ManagerPage')
 
-    // The poller starts on a 0ms timer; give it one turn to call changes().
     await new Promise((resolve) => setTimeout(resolve, 50))
-    assert.ok(state.triggerCalls.includes('dashboard'), 'dashboard polled on start')
+    assert.ok(state.triggerCalls.includes('dashboard'), 'dashboard read on start')
     assert.ok(state.triggerCalls.includes('catalogSessions'), 'session catalog read on start')
-    assert.ok(state.triggerCalls.includes('changes'), 'changes polled on start')
+    // v1.2 refresh policy: the app disables the changes poller entirely.
+    assert.equal(state.triggerCalls.includes('changes'), false, 'no changes polling in the app')
   } finally {
     await dispose()
   }

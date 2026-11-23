@@ -27,10 +27,20 @@ import { DelayCard, NextRunsCard, StatsCard } from './widgets.jsx'
  *   snapshot: any,
  *   t: Function,
  *   locale: 'zh' | 'en',
+ *   scopeLabel?: string,
+ *   onShowGlobal?: () => void,
  *   onCreateTask?: () => void,
  * }} props
  */
-export function Dashboard({ store, snapshot, t, locale, onCreateTask = undefined }) {
+export function Dashboard({
+  store,
+  snapshot,
+  t,
+  locale,
+  scopeLabel = undefined,
+  onShowGlobal = undefined,
+  onCreateTask = undefined,
+}) {
   const now = useNow(30000)
   const [view, setView] = useState('month')
   const [cursor, setCursor] = useState(() => new Date(now))
@@ -78,6 +88,13 @@ export function Dashboard({ store, snapshot, t, locale, onCreateTask = undefined
 
   return (
     <>
+      <div className="dsh-trigger-scope-banner" data-trigger-scope-banner={snapshot.scope}>
+        <Chip tone="muted">{scopeLabel ?? t('scope.label')}</Chip>
+        {snapshot.scope === 'session' && onShowGlobal !== undefined ? (
+          <Button variant="link" onClick={onShowGlobal}>{t('scope.openGlobal')}</Button>
+        ) : null}
+      </div>
+
       {snapshot.error === null ? null : (
         <ErrorBar
           error={snapshot.error}

@@ -445,12 +445,18 @@ async function main() {
       'apply starts the store (decorations must not depend on the manager page)',
     )
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 50))
-    for (const method of ['dashboard', 'catalogSessions', 'changes']) {
+    for (const method of ['dashboard', 'catalogSessions']) {
       assert.ok(
         state.triggerCalls.includes(method),
-        `store polls remote.${method} right after apply (no ManagerPage mounted)`,
+        `store loads remote.${method} right after apply (decorations need data)`,
       )
     }
+    // v1.2 refresh policy: no automatic changes polling in the app.
+    assert.equal(
+      state.triggerCalls.includes('changes'),
+      false,
+      'apply does not poll changes (refresh happens on entry/write/manual)',
+    )
     assert.equal(detailProps.openTaskDetail({ scope: 'global', sessionId: null, taskId: 'task-x' }), true, 'openTaskDetail succeeds')
     assert.equal(state.openedTabs.length, 1, 'openTaskDetail opens one right-sidebar tab')
     // Cross-realm objects (apply runs inside the vm context) compare by value.

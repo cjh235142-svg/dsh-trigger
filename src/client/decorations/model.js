@@ -27,6 +27,8 @@ export const HOVER_TASK_LIMIT = 3
 /** Locale keys selected with computed keys at runtime (i18n test source of truth). */
 export const DECORATION_I18N_KEYS = Object.freeze([
   'decorations.chip',
+  'decorations.chipIdle',
+  'decorations.chipIdleTitle',
   'decorations.chipNoNext',
   'decorations.chipTitle',
   'decorations.markTitle',
@@ -180,14 +182,26 @@ export function sessionSummary(entry) {
  * @returns {{ count: number, label: string, title: string, summary: ReturnType<typeof sessionSummary> } | null}
  */
 export function sessionChipText(entry, now, t) {
+  if (entry === null || typeof entry !== 'object') return null
   const summary = sessionSummary(entry)
-  if (!summary.hasTasks) return null
+  if (!summary.hasTasks) {
+    // Always render the session entry (v1.2): a session with no tasks still
+    // needs a discoverable way into its scoped manager page.
+    return {
+      count: 0,
+      idle: true,
+      label: t('decorations.chipIdle'),
+      title: t('decorations.chipIdleTitle'),
+      summary,
+    }
+  }
   const count = summary.hasActive ? summary.active : summary.total
   const label = summary.nextAt === null
     ? t('decorations.chipNoNext', { count })
     : t('decorations.chip', { count, next: formatRelative(summary.nextAt, now, t) })
   return {
     count,
+    idle: false,
     label,
     title: t('decorations.chipTitle', { total: summary.total, active: summary.active }),
     summary,
