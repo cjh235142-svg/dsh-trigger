@@ -25,7 +25,6 @@ import { VariablesTab } from '../variables/VariablesTab.jsx'
 import {
   SESSION_PAGES,
   buildSessionStoreOptions,
-  canCreateOnPage,
   resolveFocusTaskId,
   resolveSessionPage,
   sessionStats,
@@ -51,6 +50,7 @@ const NO_STORE = Object.freeze({
  *   initialPage?: string,
  *   focusTaskId?: string | null,
  *   onOpenGlobal?: () => void,
+ *   getSessionLabel?: (sessionId: string) => string | null | undefined,
  *   onWrote?: () => void,
  *   visibility?: object | null,
  *   useTabInfo?: () => any,
@@ -66,6 +66,7 @@ export function SessionTriggerPanel({
   initialPage = undefined,
   focusTaskId = undefined,
   onOpenGlobal = undefined,
+  getSessionLabel = undefined,
   onWrote = undefined,
   visibility = undefined,
   useTabInfo = undefined,
@@ -81,6 +82,18 @@ export function SessionTriggerPanel({
   const resolvedSessionId = typeof sessionId === 'string' && sessionId !== ''
     ? sessionId
     : (typeof params?.sessionId === 'string' && params.sessionId !== '' ? params.sessionId : '')
+  // P9 UX: show the human-readable session title instead of the raw session id.
+  let resolvedSessionLabel = typeof sessionLabel === 'string' && sessionLabel.trim() !== ''
+    ? sessionLabel.trim()
+    : ''
+  if (resolvedSessionLabel === '' && typeof getSessionLabel === 'function' && resolvedSessionId !== '') {
+    try {
+      const label = getSessionLabel(resolvedSessionId)
+      if (typeof label === 'string' && label.trim() !== '') resolvedSessionLabel = label.trim()
+    } catch {
+      // A missing session store keeps the fallback title.
+    }
+  }
   const [page, setPage] = useState(resolvedPage)
   const [dialog, setDialog] = useState(null)
   const [recordTaskId, setRecordTaskId] = useState(null)
@@ -171,27 +184,43 @@ export function SessionTriggerPanel({
     <div className="dsh-trigger-session-panel" data-trigger-session-panel="">
       <header className="dsh-trigger-session-head">
         <div className="dsh-trigger-session-head-main">
-          <h2 className="dsh-trigger-session-title" title={sessionLabel ?? resolvedSessionId ?? ''}>
-            {typeof sessionLabel === 'string' && sessionLabel !== ''
-              ? sessionLabel
-              : t('sessionPanel.title')}
+          <h2 className="dsh-trigger-session-title" title={resolvedSessionId}>
+            {resolvedSessionLabel !== ''
+              ? resolvedSessionLabel
+              : t('sessionPanel.untitled')}
           </h2>
-          <code className="dsh-trigger-session-id" title={resolvedSessionId}>{resolvedSessionId}</code>
           <span className="dsh-trigger-session-stats">
             <Chip tone="muted">{`${t('stats.total')} ${stats.total}`}</Chip>
             <Chip tone="accent">{`${t('stats.active')} ${stats.active}`}</Chip>
             <Chip>{`${t('stats.paused')} ${stats.paused}`}</Chip>
           </span>
         </div>
-        <div className="dsh-trigger-session-head-actions">
-          <Button variant="quiet" onClick={() => onOpenGlobal?.()}>{t('sessionPanel.openGlobal')}</Button>
-          {canCreateOnPage(page) ? (
-            <Button variant="primary" onClick={openCreate}>{t('tasks.new')}</Button>
-          ) : null}
-        </div>
       </header>
 
       <Tabs tabs={tabs} value={page} onChange={setPage} ariaLabel={t('sessionPanel.title')} />
+
+      <div className="dsh-trigger-session-toolbar">
+        <Button variant="quiet" onClick={() => onOpenGlobal?.()}>{t('sessionPanel.openGlobal')}</Button>
+        <span className="dsh-trigger-session-toolbar-actions">
+          <Button
+            variant="default"
+            aria-label={t('common.refresh')}
+            title={t('common.refresh')}
+            onClick={() => {
+              try {
+                store?.refreshNow?.()
+              } catch {
+                // Best effort; the page-level error bar offers a retry.
+              }
+            }}
+          >
+            {t('common.refresh')}
+          </Button>
+          {page === 'calendar' ? (
+            <Button variant="primary" onClick={openCreate}>{t('tasks.new')}</Button>
+          ) : null}
+        </span>
+      </div>
 
       <div className="dsh-trigger-session-body">
         {page === 'calendar' ? (
@@ -203,6 +232,7 @@ export function SessionTriggerPanel({
             locale={locale}
             scopeKind="session"
             sessionId={resolvedSessionId}
+            embedded
             onOpenConfig={openConfig}
             onCreateTask={openCreate}
             onOpenRecords={openRecords}
@@ -249,7 +279,7 @@ export function SessionTriggerPanel({
           mode={dialog.mode}
           scope={dialog.scope ?? 'session'}
           sessionId={dialog.scope === 'global' ? null : (dialog.sessionId ?? resolvedSessionId)}
-          sessionLabel={sessionLabel}
+          sessionLabel={resolvedSessionLabel !== '' ? resolvedSessionLabel : null}
           taskId={dialog.taskId ?? null}
           remote={remote}
           store={store}

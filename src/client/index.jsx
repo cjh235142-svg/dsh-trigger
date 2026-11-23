@@ -102,7 +102,9 @@ function readOptionalService(ctx, name) {
 export function resolveSessionLabel(ctx, sessionId) {
   if (typeof sessionId !== 'string' || sessionId === '') return null
   try {
-    const sessions = ctx?.get?.('sessions')
+    // Cordis client services are only visible through `inject`; read the direct
+    // context property first (`ctx.get` alone returns undefined for them).
+    const sessions = ctx?.sessions ?? ctx?.get?.('sessions')
     const snapshot = sessions?.list?.getSnapshot?.()
     if (snapshot === null || typeof snapshot !== 'object') return null
     const pools = [snapshot.byId, snapshot.sessions, snapshot.items, snapshot.list]
@@ -286,6 +288,7 @@ export async function apply(ctx) {
             remote,
             t,
             localeService: child.locale,
+            getSessionLabel: (sessionId) => resolveSessionLabel(child, sessionId),
             onOpenGlobal: () => {
               // 互斥：先收起会话面板，再进全局页的日历汇总。
               try {

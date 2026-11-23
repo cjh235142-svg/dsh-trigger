@@ -458,7 +458,9 @@ export function TriggerConfigDialog({
             className={`dsh-trigger-config-fields${readonly ? ' dsh-trigger-config-readonly' : ''}`}
             disabled={readonly || submitting}
           >
-            <Field label={t('config.name')} htmlFor="dsh-trigger-config-name" hint={t('config.namePlaceholder')} error={errorOf('name')}>
+            <section className="dsh-trigger-config-section">
+              <h3 className="dsh-trigger-config-section-title">{t('config.sectionTrigger')}</h3>
+              <Field label={t('config.name')} htmlFor="dsh-trigger-config-name" hint={t('config.namePlaceholder')} error={errorOf('name')}>
               <input
                 id="dsh-trigger-config-name"
                 data-config-focus="true"
@@ -495,9 +497,13 @@ export function TriggerConfigDialog({
               showTypeSelect={false}
               eventRows={form.triggerType === 'event' ? eventRows : undefined}
               onEventRowsChange={form.triggerType === 'event' ? changeEventRows : undefined}
-            />
+              />
 
-            <div className="dsh-trigger-field">
+            </section>
+
+            <section className="dsh-trigger-config-section">
+              <h3 className="dsh-trigger-config-section-title">{t('config.sectionFilter')}</h3>
+              <div className="dsh-trigger-field">
               <Field label={t('config.filter')} htmlFor="dsh-trigger-config-filter" error={errorOf('filter')}>
                 <Textarea
                   id="dsh-trigger-config-filter"
@@ -511,8 +517,11 @@ export function TriggerConfigDialog({
               <Button variant="quiet" disabled title={t('config.editorSoon')} aria-label={t('config.editorSoon')}>
                 {t('config.openFilterEditor')}
               </Button>
-            </div>
+              </div>
+            </section>
 
+            <section className="dsh-trigger-config-section">
+              <h3 className="dsh-trigger-config-section-title">{t('config.sectionDelay')}</h3>
             <div className="dsh-trigger-field">
               <span className="dsh-trigger-field-label">{t('config.delay')}</span>
               <div className="dsh-trigger-form-row">
@@ -535,7 +544,10 @@ export function TriggerConfigDialog({
                 </Field>
               </div>
             </div>
+            </section>
 
+            <section className="dsh-trigger-config-section">
+              <h3 className="dsh-trigger-config-section-title">{t('config.sectionActions')}</h3>
             <div className="dsh-trigger-field">
               <Field label={t('config.actions')} htmlFor="dsh-trigger-config-actions" error={errorOf('actions')}>
                 <CodeInput
@@ -550,6 +562,7 @@ export function TriggerConfigDialog({
                 {t('config.openActionEditor')}
               </Button>
             </div>
+            </section>
           </fieldset>
         </div>
       </Dialog>

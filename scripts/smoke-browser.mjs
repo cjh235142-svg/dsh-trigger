@@ -702,6 +702,10 @@ async function main() {
         try {
           hasText(handle.container, needle, `calendar ${name} state`)
           check(handle.container.querySelector('[role="dialog"]') === null, `calendar ${name} has no day dialog`)
+          if (name === 'ready') {
+            check(handle.container.querySelector('.dsh-trigger-cal-cell.is-today') !== null, 'today cell is marked')
+            check(handle.container.querySelector('.dsh-trigger-cal-cell.is-selected') !== null, 'selected day cell is marked')
+          }
         } finally {
           await handle.unmount()
         }
@@ -1203,7 +1207,8 @@ async function main() {
       try {
         const root = handle.container.querySelector('[data-trigger-session-panel]')
         check(root !== null, 'session panel root rendered')
-        hasText(handle.container, B.SESSION_A, 'session panel shows the full session id')
+        hasText(handle.container, 'Alpha', 'session panel shows the readable session name')
+        check(!textOf(handle.container).includes(B.SESSION_A), 'session panel hides the raw session id')
         const tabs = [...handle.container.querySelectorAll('[role="tab"]')]
         check(tabs.length === 4, `session panel has four pages (got ${tabs.length})`)
         check(handle.container.querySelector('.dsh-trigger-calendar-page') !== null, 'default page is the calendar')
@@ -1246,6 +1251,11 @@ async function main() {
         hasText(handle.container, t('config.filter'), 'filter field')
         hasText(handle.container, t('config.delay'), 'delay field')
         hasText(handle.container, t('config.actions'), 'actions field')
+        const sections = handle.container.querySelectorAll('.dsh-trigger-config-section')
+        check(sections.length === 4, `four config sections (got ${sections.length})`)
+        for (const key of ['config.sectionTrigger', 'config.sectionFilter', 'config.sectionDelay', 'config.sectionActions']) {
+          hasText(handle.container, t(key), `${key} section title`)
+        }
         const placeholderButtons = [...handle.container.querySelectorAll('button')]
           .filter((button) => button.disabled === true && button.title === t('config.editorSoon'))
         check(placeholderButtons.length === 2, `filter/action editor buttons are placeholders (got ${placeholderButtons.length})`)

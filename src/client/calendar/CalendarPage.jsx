@@ -56,6 +56,7 @@ import {
  *   onOpenConfig?: (target: { taskId: string, scope: 'global' | 'session', sessionId: string | null }) => void,
  *   onCreateTask?: () => void,
  *   onOpenRecords?: (taskId?: string | null) => void,
+ *   embedded?: boolean,
  * }} props
  */
 export function CalendarPage({
@@ -69,6 +70,7 @@ export function CalendarPage({
   onOpenConfig = undefined,
   onCreateTask = undefined,
   onOpenRecords = undefined,
+  embedded = false,
 }) {
   const scope = scopeKind === 'session' ? 'session' : 'global'
   const scopeSessionId = scope === 'session' && typeof sessionId === 'string' && sessionId !== ''
@@ -167,42 +169,45 @@ export function CalendarPage({
       data-trigger-calendar-page={scope}
       data-trigger-calendar-layout={layout}
     >
-      <header className="dsh-trigger-calendar-header">
-        <div className="dsh-trigger-calendar-heading">
-          <h2 className="dsh-trigger-calendar-title">{t('tabs.calendar')}</h2>
-          <div className="dsh-trigger-calendar-counters">
-            <Chip>{`${t('stats.total')} ${counters.total}`}</Chip>
-            <Chip>{`${t('stats.active')} ${counters.active}`}</Chip>
-            <Chip>{`${t('stats.paused')} ${counters.paused}`}</Chip>
-            {updatedAt === null || updatedAt === undefined ? null : (
-              <span className="dsh-trigger-footnote">
-                {t('common.updatedAt', { time: formatDateTime(updatedAt, locale) })}
-              </span>
+{embedded ? null : (
+          <header className="dsh-trigger-calendar-header">
+          <div className="dsh-trigger-calendar-heading">
+            <h2 className="dsh-trigger-calendar-title">{t('tabs.calendar')}</h2>
+            <div className="dsh-trigger-calendar-counters">
+              <Chip>{`${t('stats.total')} ${counters.total}`}</Chip>
+              <Chip>{`${t('stats.active')} ${counters.active}`}</Chip>
+              <Chip>{`${t('stats.paused')} ${counters.paused}`}</Chip>
+              {updatedAt === null || updatedAt === undefined ? null : (
+                <span className="dsh-trigger-footnote">
+                  {t('common.updatedAt', { time: formatDateTime(updatedAt, locale) })}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="dsh-trigger-calendar-header-actions">
+            {onOpenRecords === undefined ? null : (
+              <Button variant="quiet" onClick={() => onOpenRecords?.(null)}>
+                {t('sessionPanel.page.records')}
+              </Button>
+            )}
+            <Button
+              variant="default"
+              aria-label={t('common.refresh')}
+              title={t('common.refresh')}
+              onClick={refresh}
+            >
+              <RefreshIcon />
+              <span className="dsh-trigger-refresh-label">{t('common.refresh')}</span>
+            </Button>
+            {onCreateTask === undefined ? null : (
+              <Button variant="primary" onClick={onCreateTask}>
+                {t('tasks.new')}
+              </Button>
             )}
           </div>
-        </div>
-        <div className="dsh-trigger-calendar-header-actions">
-          {onOpenRecords === undefined ? null : (
-            <Button variant="quiet" onClick={() => onOpenRecords?.(null)}>
-              {t('sessionPanel.page.records')}
-            </Button>
-          )}
-          <Button
-            variant="default"
-            aria-label={t('common.refresh')}
-            title={t('common.refresh')}
-            onClick={refresh}
-          >
-            <RefreshIcon />
-            <span className="dsh-trigger-refresh-label">{t('common.refresh')}</span>
-          </Button>
-          {onCreateTask === undefined ? null : (
-            <Button variant="primary" onClick={onCreateTask}>
-              {t('tasks.new')}
-            </Button>
-          )}
-        </div>
-      </header>
+        </header>
+      )}
+
 
       {snapshot?.status === 'error' && snapshot?.error !== null && snapshot?.error !== undefined ? (
         <ErrorBar
