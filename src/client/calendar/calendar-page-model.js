@@ -170,7 +170,10 @@ export function summarizeDelays(delays, limit = SUMMARY_LIMIT) {
 }
 
 /**
- * Probe summary: `shell` / `web` tasks by `nextAt` (null last), design §6.
+ * Probe summary: scheduled `shell` / `web` tasks by `nextAt`, design §6.
+ *
+ * Only rows with a real next run are "upcoming": an expired one-shot (or any
+ * unscheduled task) must not surface here with a dash.
  *
  * @param {Array<{ triggerType?: string, nextAt?: unknown }> | null | undefined} tasks
  * @param {number} [limit]
@@ -178,13 +181,16 @@ export function summarizeDelays(delays, limit = SUMMARY_LIMIT) {
  */
 export function summarizeProbes(tasks, limit = SUMMARY_LIMIT) {
   const rows = (Array.isArray(tasks) ? tasks : []).filter((task) =>
-    PROBE_TRIGGER_TYPES.includes(task?.triggerType))
+    PROBE_TRIGGER_TYPES.includes(task?.triggerType) && Number.isFinite(task?.nextAt))
   rows.sort((left, right) => compareNextAt(left?.nextAt, right?.nextAt))
   return summarizeList(rows, limit)
 }
 
 /**
- * Upcoming time-trigger summary by `nextAt` (null last), design §6.
+ * Upcoming time-trigger summary by `nextAt`, design §6.
+ *
+ * Only scheduled rows count as "upcoming" (`nextAt` finite); expired one-shot
+ * tasks stay visible in the trigger list as 已过期 but never in this card.
  *
  * @param {Array<{ triggerType?: string, nextAt?: unknown }> | null | undefined} tasks
  * @param {number} [limit]
@@ -192,7 +198,7 @@ export function summarizeProbes(tasks, limit = SUMMARY_LIMIT) {
  */
 export function summarizeTimeTriggers(tasks, limit = SUMMARY_LIMIT) {
   const rows = (Array.isArray(tasks) ? tasks : []).filter((task) =>
-    TIME_TRIGGER_TYPES.includes(task?.triggerType))
+    TIME_TRIGGER_TYPES.includes(task?.triggerType) && Number.isFinite(task?.nextAt))
   rows.sort((left, right) => compareNextAt(left?.nextAt, right?.nextAt))
   return summarizeList(rows, limit)
 }

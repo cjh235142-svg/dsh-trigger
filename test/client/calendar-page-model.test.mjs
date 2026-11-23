@@ -149,8 +149,19 @@ test('probe summary keeps shell/web only, by nextAt with nulls last', () => {
   ]
   const summary = summarizeProbes(tasks)
   assert.deepEqual(summary.items.map((row) => row.taskId), ['web-soon', 'shell-mid', 'shell-late'])
-  assert.equal(summary.total, 4)
+  // Unscheduled/expired rows are not "upcoming".
+  assert.equal(summary.total, 3)
   assert.deepEqual(summarizeProbes([]), { items: [], total: 0 })
+})
+
+test('time-trigger summary excludes expired one-shot at tasks without a next run', () => {
+  const tasks = [
+    task({ taskId: 'expired-at', triggerType: 'at', nextAt: null }),
+    task({ taskId: 'future-at', triggerType: 'at', nextAt: 100 }),
+  ]
+  const summary = summarizeTimeTriggers(tasks)
+  assert.deepEqual(summary.items.map((row) => row.taskId), ['future-at'])
+  assert.equal(summary.total, 1)
 })
 
 test('time-trigger summary keeps the five time types by nextAt', () => {
