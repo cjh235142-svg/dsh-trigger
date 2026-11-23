@@ -3,8 +3,11 @@
  * actions and the "new task" entry point.
  *
  * The catalog read is a pure Remote read with no store mutation; `snapshot`
- * comes from the manager page's `useCatalog` and supplies the scope plus the
- * revision that triggers a re-read after any write (contract §8).
+ * comes from the manager page's `useCatalog` and supplies the scope plus two
+ * re-read triggers: the Host `revision` (2s changes poll) and the local
+ * `refreshEpoch` (bumped synchronously by `store.refreshNow()` after any write).
+ * Depending on the epoch is what makes a just-created task appear immediately
+ * instead of after up to one poll interval.
  */
 
 import { useEffect, useMemo, useState } from 'react'
@@ -69,12 +72,13 @@ export function TasksTab({
 
   const requestKey = `${scope}:${scopeSessionId ?? ''}`
   const revision = typeof snapshot?.revision === 'number' ? snapshot.revision : 0
+  const refreshEpoch = typeof snapshot?.refreshEpoch === 'number' ? snapshot.refreshEpoch : 0
   const catalogState = useAsync(
     async () => {
       if (!hasRemoteMethod(remote, 'catalog')) return null
       return { key: requestKey, value: await remote.catalog(request) }
     },
-    [remote, request, requestKey, revision, reload],
+    [remote, request, requestKey, revision, refreshEpoch, reload],
     { initial: null },
   )
 
@@ -153,6 +157,9 @@ export function TasksTab({
 
       if (outcome.ok === true) {
         setNotice(t(key === 'delete' ? 'tasks.deleted' : key === 'toggle' ? 'tasks.toggled' : 'tasks.runQueued'))
+        // `runTaskWrite` already bumped `refreshEpoch`; `reload` is kept as a
+        // local fallback for a store-less render (the useAsync request
+        // sequence discards whichever response is stale).
         setReload((value) => value + 1)
       } else if (outcome.cancelled !== true) {
         setError(outcome.error)

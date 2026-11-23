@@ -71,6 +71,18 @@ function makeForm(triggerType, trigger = {}, overrides = {}) {
   }
 }
 
+/**
+ * `validateForm` requires at least one serializable action; this helper keeps
+ * the trigger/field-focused assertions below unaffected by that UI rule while
+ * still letting a test override `actions` explicitly.
+ */
+function makeValidForm(triggerType, trigger = {}, overrides = {}) {
+  return makeForm(triggerType, trigger, {
+    actions: [{ kind: 'expression', source: 'sendEvent("ok")' }],
+    ...overrides,
+  })
+}
+
 function spyT() {
   const calls = []
   const t = (key, params) => {
@@ -480,21 +492,21 @@ test('the patch/trigger field set stays inside the frozen contract', () => {
 
 test('validateForm accepts a valid form of every trigger type', () => {
   const forms = [
-    makeForm('at', { at: '2026-12-01T09:30:00' }, { atMode: 'absolute' }),
-    makeForm('at', { relativeMs: '1500' }, { atMode: 'relative' }),
-    makeForm('after', { delayMs: '1000' }),
-    makeForm('periodic', { intervalMs: '60000', jitterMs: '1000' }),
-    makeForm('random', {
+    makeValidForm('at', { at: '2026-12-01T09:30:00' }, { atMode: 'absolute' }),
+    makeValidForm('at', { relativeMs: '1500' }, { atMode: 'relative' }),
+    makeValidForm('after', { delayMs: '1000' }),
+    makeValidForm('periodic', { intervalMs: '60000', jitterMs: '1000' }),
+    makeValidForm('random', {
       intervalMs: '60000',
       randomKind: 'uniform',
       randomMinMs: '1000',
       randomMaxMs: '2000',
     }),
-    makeForm('cron', { expression: '0 9 * * *' }),
-    makeForm('event', { eventsText: 'evt.one' }),
-    makeForm('variable', { name: 'flag' }),
-    makeForm('shell', { command: 'ls', intervalMs: '60000' }),
-    makeForm('web', { url: 'https://example.com', intervalMs: '60000' }),
+    makeValidForm('cron', { expression: '0 9 * * *' }),
+    makeValidForm('event', { eventsText: 'evt.one' }),
+    makeValidForm('variable', { name: 'flag' }),
+    makeValidForm('shell', { command: 'ls', intervalMs: '60000' }),
+    makeValidForm('web', { url: 'https://example.com', intervalMs: '60000' }),
   ]
   for (const form of forms) {
     const result = validateForm(form)
@@ -504,24 +516,24 @@ test('validateForm accepts a valid form of every trigger type', () => {
 })
 
 test('validateForm reports trigger type/at errors', () => {
-  assert.deepEqual(validateForm(makeForm('nope')).errors, { triggerType: 'validation.triggerType' })
+  assert.deepEqual(validateForm(makeValidForm('nope')).errors, { triggerType: 'validation.triggerType' })
   assert.deepEqual(
-    validateForm(makeForm('at', { at: '' }, { atMode: 'absolute' })).errors,
+    validateForm(makeValidForm('at', { at: '' }, { atMode: 'absolute' })).errors,
     { 'trigger.at': 'validation.required' },
   )
   assert.deepEqual(
-    validateForm(makeForm('at', { at: 'tomorrow' }, { atMode: 'absolute' })).errors,
+    validateForm(makeValidForm('at', { at: 'tomorrow' }, { atMode: 'absolute' })).errors,
     { 'trigger.at': 'validation.at' },
   )
   assert.deepEqual(
-    validateForm(makeForm('at', { relativeMs: '0' }, { atMode: 'relative' })).errors,
+    validateForm(makeValidForm('at', { relativeMs: '0' }, { atMode: 'relative' })).errors,
     { 'trigger.relativeMs': 'validation.relativeRange' },
   )
   // Contract §3.6: any positive integer millisecond is accepted; B16/B11 round
   // up to the next whole second. The client must not demand >= 1000ms.
   for (const relativeMs of ['1', '999', '1000']) {
     assert.deepEqual(
-      validateForm(makeForm('at', { relativeMs }, { atMode: 'relative' })).errors,
+      validateForm(makeValidForm('at', { relativeMs }, { atMode: 'relative' })).errors,
       {},
       `relativeMs ${relativeMs} must be accepted`,
     )
@@ -530,23 +542,23 @@ test('validateForm reports trigger type/at errors', () => {
 
 test('validateForm reports interval/jitter/random/cron/event/variable errors', () => {
   assert.deepEqual(
-    validateForm(makeForm('after', { delayMs: '0' })).errors,
+    validateForm(makeValidForm('after', { delayMs: '0' })).errors,
     { 'trigger.delayMs': 'validation.range' },
   )
   assert.deepEqual(
-    validateForm(makeForm('periodic', { intervalMs: '999' })).errors,
+    validateForm(makeValidForm('periodic', { intervalMs: '999' })).errors,
     { 'trigger.intervalMs': 'validation.range' },
   )
   assert.deepEqual(
-    validateForm(makeForm('periodic', { intervalMs: '60000', jitterMs: '70000' })).errors,
+    validateForm(makeValidForm('periodic', { intervalMs: '60000', jitterMs: '70000' })).errors,
     { 'trigger.jitterMs': 'validation.jitter' },
   )
   assert.deepEqual(
-    validateForm(makeForm('random', { intervalMs: '60000' })).errors,
+    validateForm(makeValidForm('random', { intervalMs: '60000' })).errors,
     { 'trigger.randomKind': 'validation.randomKind' },
   )
   assert.deepEqual(
-    validateForm(makeForm('random', {
+    validateForm(makeValidForm('random', {
       intervalMs: '60000',
       randomKind: 'uniform',
       randomMinMs: '5000',
@@ -555,11 +567,11 @@ test('validateForm reports interval/jitter/random/cron/event/variable errors', (
     { 'trigger.randomMinMs': 'validation.randomRange' },
   )
   assert.deepEqual(
-    validateForm(makeForm('cron', { expression: '0 9 * *' })).errors,
+    validateForm(makeValidForm('cron', { expression: '0 9 * *' })).errors,
     { 'trigger.expression': 'validation.cron' },
   )
   assert.deepEqual(
-    validateForm(makeForm('periodic', {
+    validateForm(makeValidForm('periodic', {
       intervalMs: '60000',
       randomKind: 'uniform',
       randomMinMs: '5000',
@@ -568,30 +580,30 @@ test('validateForm reports interval/jitter/random/cron/event/variable errors', (
     { 'trigger.randomMinMs': 'validation.randomRange' },
   )
   assert.deepEqual(
-    validateForm(makeForm('event', { eventsText: '\n  \n' })).errors,
+    validateForm(makeValidForm('event', { eventsText: '\n  \n' })).errors,
     { 'trigger.events': 'validation.events' },
   )
   assert.deepEqual(
-    validateForm(makeForm('variable', { name: '1bad' })).errors,
+    validateForm(makeValidForm('variable', { name: '1bad' })).errors,
     { 'trigger.name': 'validation.varName' },
   )
 })
 
 test('validateForm reports probe and numeric field errors', () => {
   assert.deepEqual(
-    validateForm(makeForm('shell', { command: '  ', intervalMs: '60000' })).errors,
+    validateForm(makeValidForm('shell', { command: '  ', intervalMs: '60000' })).errors,
     { 'trigger.command': 'validation.command' },
   )
   assert.deepEqual(
-    validateForm(makeForm('shell', { command: 'ls', intervalMs: '' })).errors,
+    validateForm(makeValidForm('shell', { command: 'ls', intervalMs: '' })).errors,
     { 'trigger.intervalMs': 'validation.required' },
   )
   assert.deepEqual(
-    validateForm(makeForm('web', { url: 'ftp://example.com', intervalMs: '60000' })).errors,
+    validateForm(makeValidForm('web', { url: 'ftp://example.com', intervalMs: '60000' })).errors,
     { 'trigger.url': 'validation.url' },
   )
   assert.deepEqual(
-    validateForm(makeForm('shell', {
+    validateForm(makeValidForm('shell', {
       command: 'ls',
       intervalMs: '60000',
       burstEnabled: true,
@@ -601,22 +613,22 @@ test('validateForm reports probe and numeric field errors', () => {
     { 'trigger.burstIntervalMs': 'validation.burst' },
   )
   assert.deepEqual(
-    validateForm(makeForm('web', { url: 'https://example.com', intervalMs: '60000' }, { delayMs: 'abc' })).errors,
+    validateForm(makeValidForm('web', { url: 'https://example.com', intervalMs: '60000' }, { delayMs: 'abc' })).errors,
     { delayMs: 'validation.number' },
   )
   assert.deepEqual(
-    validateForm(makeForm('web', { url: 'https://example.com', intervalMs: '60000' }, { maxPerDay: '1.5' })).errors,
+    validateForm(makeValidForm('web', { url: 'https://example.com', intervalMs: '60000' }, { maxPerDay: '1.5' })).errors,
     { maxPerDay: 'validation.integer' },
   )
   assert.deepEqual(
-    validateForm(makeForm('web', { url: 'https://example.com', intervalMs: '60000' }, { maxTotal: '0' })).errors,
+    validateForm(makeValidForm('web', { url: 'https://example.com', intervalMs: '60000' }, { maxTotal: '0' })).errors,
     { maxTotal: 'validation.range' },
   )
 })
 
 test('validateForm rejects sendPrompt on a global task', () => {
   assert.deepEqual(
-    validateForm(makeForm('after', { delayMs: '1000' }, {
+    validateForm(makeValidForm('after', { delayMs: '1000' }, {
       scope: 'global',
       sessionId: null,
       actions: [{ kind: 'sendPrompt', template: 'hi' }],
@@ -627,13 +639,13 @@ test('validateForm rejects sendPrompt on a global task', () => {
 
 test('validateForm reports invalid actions', () => {
   assert.deepEqual(
-    validateForm(makeForm('after', { delayMs: '1000' }, {
+    validateForm(makeValidForm('after', { delayMs: '1000' }, {
       actions: [{ kind: 'sendPrompt', template: '  ' }],
     })).errors,
     { actions: 'validation.actions' },
   )
   assert.deepEqual(
-    validateForm(makeForm('after', { delayMs: '1000' }, {
+    validateForm(makeValidForm('after', { delayMs: '1000' }, {
       actions: [
         { kind: 'setVar', name: 'bad name', expression: '1' },
         { kind: 'unknown' },
@@ -642,16 +654,39 @@ test('validateForm reports invalid actions', () => {
     { actions: 'validation.actions' },
   )
   assert.deepEqual(
-    validateForm(makeForm('after', { delayMs: '1000' }, {
+    validateForm(makeValidForm('after', { delayMs: '1000' }, {
       actions: [{ kind: 'sentEventPool', pool: 'p', count: 'x' }],
     })).errors,
     { actions: 'validation.actions' },
   )
 })
 
+test('validateForm requires at least one serializable action', () => {
+  // Empty list → the form-level "actions required" error (UI constraint only).
+  assert.deepEqual(
+    validateForm(makeForm('after', { delayMs: '1000' }, { actions: [] })).errors,
+    { actions: 'validation.actionsRequired' },
+  )
+  // An empty draft serializes to nothing, so it does not satisfy the rule.
+  assert.deepEqual(
+    validateForm(makeForm('after', { delayMs: '1000' }, {
+      actions: [{ kind: 'sendPrompt', template: '   ' }],
+    })).errors,
+    { actions: 'validation.actions' },
+  )
+  // One valid action is enough, and `buildSpec` still accepts an empty list
+  // because the Host contract allows it (only the form blocks submission).
+  const valid = makeForm('after', { delayMs: '1000' }, {
+    actions: [{ kind: 'expression', source: 'sendEvent("ok")' }],
+  })
+  assert.deepEqual(validateForm(valid).errors, {})
+  assert.deepEqual(buildSpec(valid).actions, [{ kind: 'expression', source: 'sendEvent("ok")' }])
+  assert.deepEqual(buildSpec(makeForm('after', { delayMs: '1000' })).actions, [])
+})
+
 test('validateForm reports invalid filter only when it cannot be a string', () => {
   assert.deepEqual(
-    validateForm(makeForm('after', { delayMs: '1000' }, { filter: 42 })).errors,
+    validateForm(makeValidForm('after', { delayMs: '1000' }, { filter: 42 })).errors,
     { filter: 'validation.filter' },
   )
 })
@@ -877,17 +912,17 @@ test('validateForm only validates web-only maxBytes in the web branch', () => {
   // Regression (P1): an invalid web `maxBytes` used to keep failing after the
   // user switched to shell, where the field is not rendered — an invisible
   // error blocked submit forever.
-  const shell = makeForm('shell', { command: 'ls', intervalMs: '60000', maxBytes: 'not-a-number' })
+  const shell = makeValidForm('shell', { command: 'ls', intervalMs: '60000', maxBytes: 'not-a-number' })
   assert.deepEqual(validateForm(shell).errors, {})
 
-  const web = makeForm('web', {
+  const web = makeValidForm('web', {
     url: 'https://example.com',
     intervalMs: '60000',
     maxBytes: '0',
   })
   assert.deepEqual(validateForm(web).errors, { 'trigger.maxBytes': 'validation.range' })
 
-  const webValid = makeForm('web', {
+  const webValid = makeValidForm('web', {
     url: 'https://example.com',
     intervalMs: '60000',
     maxBytes: '4096',
@@ -897,16 +932,16 @@ test('validateForm only validates web-only maxBytes in the web branch', () => {
 
 test('task-level delayMs uses the 1s contract minimum', () => {
   assert.deepEqual(
-    validateForm(makeForm('after', { delayMs: '1000' }, { delayMs: '999' })).errors,
+    validateForm(makeValidForm('after', { delayMs: '1000' }, { delayMs: '999' })).errors,
     { delayMs: 'validation.range' },
   )
   assert.deepEqual(
-    validateForm(makeForm('after', { delayMs: '1000' }, { delayMs: '1000' })).errors,
+    validateForm(makeValidForm('after', { delayMs: '1000' }, { delayMs: '1000' })).errors,
     {},
   )
   // The boundary is still within the 24h contract maximum.
   assert.deepEqual(
-    validateForm(makeForm('after', { delayMs: '1000' }, { delayMs: '86400001' })).errors,
+    validateForm(makeValidForm('after', { delayMs: '1000' }, { delayMs: '86400001' })).errors,
     { delayMs: 'validation.range' },
   )
 })

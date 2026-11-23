@@ -314,18 +314,6 @@ export function TaskForm({
                 />
               </div>
 
-              {form.triggerType === 'event' || form.triggerType === 'variable' ? null : (
-                <Field label={t('form.events')} htmlFor={`${uid}-events`} hint={t('form.eventsHint')} error={errorOf('events')}>
-                  <Textarea
-                    id={`${uid}-events`}
-                    rows={3}
-                    placeholder={t('form.eventsPlaceholder')}
-                    value={form.eventsText ?? ''}
-                    onChange={(event) => update({ eventsText: event.target.value })}
-                  />
-                </Field>
-              )}
-
               <Field label={t('form.filter')} htmlFor={`${uid}-filter`} hint={t('form.filterHint')} error={errorOf('filter')}>
                 <Textarea
                   id={`${uid}-filter`}

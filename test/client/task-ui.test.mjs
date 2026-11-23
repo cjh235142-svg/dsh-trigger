@@ -88,6 +88,7 @@ const VALIDATION_KEYS = [
   'validation.jitter',
   'validation.burst',
   'validation.actions',
+  'validation.actionsRequired',
   'validation.globalSendPrompt',
   'validation.filter',
 ]
@@ -119,7 +120,6 @@ const UI_KEYS = [
   'form.more',
   'form.less',
   'form.available',
-  'form.events',
   'form.filter',
   'form.actions',
   'form.submitCreate',
@@ -196,6 +196,17 @@ test('all P4 locale keys exist in zh and en', () => {
 
 test('zh and en stay key-for-key identical after P4 additions', () => {
   assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort())
+})
+
+test('the misleading task-level events form field has no locale keys', () => {
+  // Only the event trigger owns an events field (`field.events`); the task-level
+  // "listening events" field was removed from the form (UI constraint).
+  for (const key of ['form.events', 'form.eventsHint', 'form.eventsPlaceholder']) {
+    assert.equal(key in zh, false, `stale zh ${key}`)
+    assert.equal(key in en, false, `stale en ${key}`)
+  }
+  assert.equal(typeof zh['field.events'], 'string')
+  assert.equal(typeof en['field.events'], 'string')
 })
 
 /* ------------------------------------------------------------ confirm */

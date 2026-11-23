@@ -54,6 +54,7 @@ test('initial snapshot is idle with a today..+7d range', () => {
   assert.equal(snapshot.dashboard, null)
   assert.equal(snapshot.error, null)
   assert.equal(snapshot.revision, 0)
+  assert.equal(snapshot.refreshEpoch, 0)
   assert.equal(snapshot.from, startOfDay(NOW).getTime())
   assert.equal(snapshot.to, addDays(startOfDay(NOW), 7).getTime())
   assert.equal(snapshot.limit, 20)
@@ -82,6 +83,45 @@ test('start refreshes, notifies subscribers and reaches ready', async () => {
   })
   assert.ok(seen.includes('loading') && seen.includes('ready'))
   unsubscribe()
+  store.dispose()
+})
+
+test('refreshNow bumps refreshEpoch synchronously, before the re-read resolves', async () => {
+  const pending = []
+  const remote = baseRemote({
+    dashboard: (request) => {
+      const deferred = createDeferred()
+      pending.push({ request, deferred })
+      return deferred.promise
+    },
+    changes: async () => ({ revision: 0, changed: false }),
+  })
+  const store = createStore(remote)
+  const seen = []
+  store.subscribe(() => seen.push(store.getSnapshot().refreshEpoch))
+
+  assert.equal(store.getSnapshot().refreshEpoch, 0)
+  store.refreshNow()
+  // The epoch is published synchronously (write-then-refresh contract): list
+  // views depending on it re-read before the deferred dashboard settles.
+  assert.equal(store.getSnapshot().refreshEpoch, 1)
+  assert.equal(seen[0], 1)
+  // The dashboard read itself is scheduled in a microtask; the epoch already
+  // notified before it was even issued.
+  await flush()
+  assert.equal(pending.length, 1)
+
+  pending[0].deferred.resolve(makeDashboard())
+  await flush()
+  assert.equal(store.getSnapshot().refreshEpoch, 1)
+
+  // A second write bumps again; the 2s changes poll does not touch the epoch.
+  store.refreshNow()
+  assert.equal(store.getSnapshot().refreshEpoch, 2)
+  await flush()
+  pending[1].deferred.resolve(makeDashboard())
+  await flush()
+  assert.equal(store.getSnapshot().refreshEpoch, 2)
   store.dispose()
 })
 

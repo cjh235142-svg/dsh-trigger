@@ -7,8 +7,14 @@
  *
  * Snapshot contract (design §3.2 + P7 §1.1):
  * `{ status, scope, sessionId, from, to, limit, dashboard, revision, revisions,
- *    error, pollError, consecutiveErrors, lastUpdated, refreshing,
+ *    refreshEpoch, error, pollError, consecutiveErrors, lastUpdated, refreshing,
  *    sessions: { bySessionId, global, status, error } }`.
+ *
+ * `revision` is the Host's changes counter (advanced by the 2s poll), while
+ * `refreshEpoch` is the local "a write just happened" counter. `refreshNow()`
+ * bumps it and publishes *before* re-reading, so list views that depend on it
+ * (TasksTab catalog) reload immediately after a create/update instead of
+ * waiting up to one poll interval for `revision`.
  */
 
 import { normalizeSessionCatalog } from '../decorations/model.js'
@@ -101,6 +107,7 @@ export function createTriggerStore(options) {
     dashboard: null,
     revision: 0,
     revisions: { changes: 0 },
+    refreshEpoch: 0,
     error: null,
     pollError: null,
     consecutiveErrors: 0,
@@ -269,6 +276,10 @@ export function createTriggerStore(options) {
 
   function refreshNow() {
     if (disposed) return
+    // Publish the epoch bump first: subscribers that key off `refreshEpoch`
+    // (the tasks list) re-read on this synchronous notification, without
+    // waiting for the dashboard/changes reads below or the next 2s poll.
+    publish({ ...snapshot, refreshEpoch: snapshot.refreshEpoch + 1 })
     void refresh()
     if (started) poller.pollNow()
   }

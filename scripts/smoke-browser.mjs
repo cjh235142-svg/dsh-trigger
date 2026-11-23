@@ -329,6 +329,7 @@ function buildRenderBundle() {
     `export { TriggerDeliveryChip } from ${src('decorations/TriggerDeliveryChip.jsx')}`,
     `export { TriggerSettingsSection } from ${src('settings/SettingsSection.jsx')}`,
     `export { createTriggerStore } from ${src('shared/store.js')}`,
+    `export { useCatalog } from ${src('shared/hooks.js')}`,
     `export { createSessionTaskCache } from ${src('decorations/session-cache.js')}`,
     `export { createFakeRemote, FAKE_METHODS } from ${src('shared/fake-remote.js')}`,
     `export { createTriggerRemote } from ${src('shared/remote.js')}`,
@@ -730,10 +731,109 @@ async function main() {
           }
         }
         check(B.TRIGGER_TYPES.length === 9, 'nine trigger kinds in the model')
+
+        // Task-level "listening events" was removed from More options: only the
+        // event trigger owns an events field (`field.events`). The misleading
+        // field and its locale keys must be gone.
+        for (const key of ['form.events', 'form.eventsHint', 'form.eventsPlaceholder']) {
+          check(!(key in B.zh), `${key} removed from zh`)
+          check(!(key in B.en), `${key} removed from en`)
+        }
+        await selectValue(select, 'event')
+        check(
+          handle.container.querySelector('textarea[id$="-events"]') !== null,
+          'event trigger keeps its own events field',
+        )
+        await selectValue(select, 'after')
+        const moreButton = [...handle.container.querySelectorAll('button')]
+          .find((button) => textOf(button).includes(t('form.more')))
+        check(moreButton !== undefined, 'More options button exists')
+        await click(moreButton)
+        await settle(1)
+        const optionalSection = handle.container.querySelector('.dsh-trigger-form-optional')
+        check(optionalSection !== null, 'More options expanded')
+        check(
+          optionalSection.querySelector('textarea[id$="-events"]') === null,
+          'task-level events field is not rendered in More options',
+        )
+        check(
+          !textOf(optionalSection).includes(t('form.events')),
+          'task-level events label is absent from More options',
+        )
+
+        // Empty actions must block submission (UI-only rule; Host still accepts
+        // an empty actions array). Submitting reveals the actions editor.
+        const formElement = handle.container.querySelector('form.dsh-trigger-form')
+        check(formElement !== null, 'TaskForm form element exists')
+        await act(async () => {
+          formElement.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
+        })
+        await settle()
+        hasText(handle.container, t('validation.actionsRequired'), 'empty actions block create')
+        check(
+          remote.calls.filter((call) => call.method === 'createTask').length === 0,
+          'blocked submit never calls createTask',
+        )
       } finally {
         await handle.unmount()
       }
-      log(`PASS  C3 TaskForm: ${B.TRIGGER_TYPES.length} trigger kinds render without throwing`)
+      log(`PASS  C3 TaskForm: ${B.TRIGGER_TYPES.length} trigger kinds + no task-level events + actions required`)
+    }
+
+    /* ---- TasksTab: write-triggered refreshEpoch reloads the catalog at once ---- */
+    {
+      let items = [{
+        taskId: 'task-old-0001',
+        name: 'Old task',
+        triggerType: 'after',
+        available: true,
+        sessionId: null,
+        nextAt: null,
+        version: 1,
+        state: {},
+      }]
+      const remote = B.createFakeRemote()
+      let catalogReads = 0
+      remote.catalog = async () => {
+        catalogReads += 1
+        return { items: items.map((item) => ({ ...item })) }
+      }
+      const store = B.createTriggerStore({ remote, now: () => B.FIXED_NOW, visibility: null })
+      store.start()
+
+      function LiveTasksTab() {
+        const snapshot = B.useCatalog(store)
+        return h(B.TasksTab, { store, remote, snapshot, t, locale: 'zh', sessionId: null })
+      }
+
+      const handle = await mount(h(LiveTasksTab))
+      try {
+        hasText(handle.container, 'Old task', 'initial catalog row')
+        const readsBefore = catalogReads
+        items = [...items, {
+          taskId: 'task-new-0002',
+          name: 'New task',
+          triggerType: 'after',
+          available: true,
+          sessionId: null,
+          nextAt: null,
+          version: 1,
+          state: {},
+        }]
+        const epochBefore = store.getSnapshot().refreshEpoch
+        await act(async () => {
+          store.refreshNow()
+          await new Promise((resolvePromise) => setTimeout(resolvePromise, 0))
+        })
+        await settle()
+        check(store.getSnapshot().refreshEpoch === epochBefore + 1, 'refreshNow bumps refreshEpoch')
+        check(catalogReads > readsBefore, 'tasks catalog re-read after refreshNow')
+        hasText(handle.container, 'New task', 'created task appears without waiting for the 2s poll')
+      } finally {
+        await handle.unmount()
+        store.dispose()
+      }
+      log('PASS  C3b TasksTab: write-triggered refreshEpoch reloads the catalog immediately')
     }
 
     /* ---- Records / Variables / Pools / Security: loading, empty, error ---- */

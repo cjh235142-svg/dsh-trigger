@@ -963,6 +963,13 @@ export function validateForm(form) {
         break
       }
     }
+    // A task with no action does nothing when it triggers, so the form requires
+    // at least one *serializable* action (empty drafts do not count). This is a
+    // pure UI constraint: the Host still accepts an empty `actions` array
+    // (contract §3.6) and model tools are unaffected.
+    if (serializeActions(source.actions).length === 0) {
+      fail(errors, 'actions', 'validation.actionsRequired')
+    }
   }
 
   switch (source.triggerType) {
