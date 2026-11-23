@@ -39,7 +39,6 @@ import {
   calendarLayoutFor,
   calendarRequestKey,
   dayRangeFor,
-  filterScopeItems,
   initialSelectedDay,
   selectedBucket,
   selectedDayItems,
@@ -124,17 +123,10 @@ export function CalendarPage({
   )
 
   const dashboard = snapshot?.dashboard
-  // The Host read may merge the other scope's rows into the dashboard; the P9
-  // page only shows its own scope (a leaked row would open a missing task).
-  const scopeFilter = { scopeKind: scope, sessionId: scopeSessionId }
-  const occurrences = useMemo(
-    () => filterScopeItems(dashboard?.occurrences, scopeFilter),
-    [dashboard, scope, scopeSessionId],
-  )
-  const delays = useMemo(
-    () => filterScopeItems(dashboard?.delays, scopeFilter),
-    [dashboard, scope, scopeSessionId],
-  )
+  // P9: the Host dashboard reads only the requested scope (backend exact), so
+  // the page renders the rows as-is; no client-side cross-scope filtering.
+  const occurrences = Array.isArray(dashboard?.occurrences) ? dashboard.occurrences : []
+  const delays = Array.isArray(dashboard?.delays) ? dashboard.delays : []
   const tasks = Array.isArray(catalogState.data?.items) ? catalogState.data.items : []
   const buckets = useMemo(
     () => occurrencesToCells(occurrences, null, { maxPerCell: view === 'month' ? 3 : 50 }),

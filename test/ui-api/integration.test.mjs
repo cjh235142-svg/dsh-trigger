@@ -350,7 +350,17 @@ test('真实 harness：dashboard/stats.sessions 含已加载会话（零任务�
     from: T0,
     to: T0 + 3_600_000,
   })
-  assert.equal(board.stats.total, 1)
+  // P9 起 global 看板只统计全局任务；会话任务不混入。
+  assert.equal(board.stats.total, 0)
   assert.equal(board.stats.sessions, 1)
+
+  const sessionBoard = await service.dashboard({
+    scope: 'session',
+    sessionId: 'sess-1',
+    from: T0,
+    to: T0 + 3_600_000,
+  })
+  assert.equal(sessionBoard.stats.total, 1)
+  assert.equal(sessionBoard.stats.sessions, 1)
   assert.ok(Array.isArray(board.occurrences))
 })

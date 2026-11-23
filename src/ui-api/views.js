@@ -142,22 +142,18 @@ export function createViews(deps) {
   }
 
   /**
-   * 看板目标 scopes：session = [会话, global]；global = [global, ...已加载会话]。
+   * 看板目标 scope：P9 起看板只统计当前 scope 自身（session = 该会话，global = 仅全局任务）。
+   * session 与会话列表的合并统计由 `catalogSessions`/前端汇总页负责，不再混入看板。
    *
    * @param {{ kind: 'session' | 'global', sessionId: string | null }} scope
    * @returns {(string | null)[]}
    */
   function dashboardScopes(scope) {
-    if (scope.kind === 'global') {
-      const sessions = taskStorage.listSessions()
-      const sorted = Array.isArray(sessions) ? [...sessions].sort() : []
-      return [null, ...sorted]
-    }
-    return [scope.sessionId, null]
+    return scope.kind === 'global' ? [null] : [scope.sessionId]
   }
 
   /**
-   * 汇总看板（P2 §5.1）。
+   * 汇总看板（P2 §5.1；P9 起精确 scope，不再跨 scope 聚合）。
    *
    * @param {{ scope: { kind: 'session' | 'global', sessionId: string | null }, request: Record<string, unknown> }} input
    */
@@ -230,12 +226,12 @@ export function createViews(deps) {
     }
 
     const total = tasks.length
-    // `sessions` = scopes 中非 null 的会话数（含零任务会话）：
-    // session scope 恒为 1；global scope = listSessions().length（dashboardScopes 已展开）。
-    const sessionCount = scopes.reduce(
-      (count, sessionId) => (sessionId === null ? count : count + 1),
-      0,
-    )
+    // `sessions` 仍保留为“已加载会话数”统计（P9 页面不用它；汇总页后续可能用）：
+    // session scope 恒为 1；global scope = listSessions().length（含零任务会话）。
+    const loadedSessions = taskStorage.listSessions()
+    const sessionCount = scope.kind === 'global'
+      ? (Array.isArray(loadedSessions) ? loadedSessions.length : 0)
+      : 1
     const stats = {
       total,
       active,

@@ -101,7 +101,7 @@ function makeDashboardHarness() {
   return h
 }
 
-test('dashboard(session): 合并会话 + global，排序/limit/stats 正确', async () => {
+test('dashboard(session): 只统计本会话（P9 精确 scope，不合并 global）', async () => {
   const h = makeDashboardHarness()
   const from = T0
   const to = T0 + 3_600_000
@@ -109,45 +109,37 @@ test('dashboard(session): 合并会话 + global，排序/limit/stats 正确', as
 
   assert.deepEqual(
     h.calls.occurrences.map((options) => options.sessionId),
-    ['sess-1', null],
+    ['sess-1'],
   )
-  for (const options of h.calls.occurrences) {
-    assert.equal(options.includeGlobal, false)
-    assert.equal(options.from, from)
-    assert.equal(options.to, to)
-  }
+  const [occurrencesCall] = h.calls.occurrences
+  assert.equal(occurrencesCall.includeGlobal, false)
+  assert.equal(occurrencesCall.from, from)
+  assert.equal(occurrencesCall.to, to)
 
   assert.deepEqual(
     result.occurrences.map((occurrence) => [occurrence.taskId, occurrence.at]),
-    [
-      ['task-global-cron', T0 + 10_000],
-      ['task-global-cron', T0 + 20_000],
-      ['task-session-after', T0 + 30_000],
-    ],
+    [['task-session-after', T0 + 30_000]],
   )
   assert.deepEqual(result.delays, [
     { taskId: 'task-session-after', sessionId: 'sess-1', name: '喝水', fireAt: T0 + 30_000 },
   ])
   assert.deepEqual(
     result.nextRuns.map((item) => [item.taskId, item.nextAt, item.nextApproximate]),
-    [
-      ['task-global-cron', T0 + 10_000, false],
-      ['task-session-after', T0 + 30_000, false],
-    ],
+    [['task-session-after', T0 + 30_000, false]],
   )
   assert.deepEqual(result.stats, {
-    total: 3,
-    active: 2,
-    paused: 1,
-    executedToday: 3,
-    executedTotal: 14,
-    byTriggerType: { after: 1, cron: 1, event: 1 },
+    total: 1,
+    active: 1,
+    paused: 0,
+    executedToday: 2,
+    executedTotal: 5,
+    byTriggerType: { after: 1 },
     sessions: 1,
   })
   assertLossless(result)
 })
 
-test('dashboard(global): 聚合 global + 所有已加载会话，按 session 去重', async () => {
+test('dashboard(global): 只统计全局任务（P9 精确 scope，不聚合会话）', async () => {
   const h = makeDashboardHarness()
   h.data.sessions = ['sess-2', 'sess-1']
   h.setTasks('sess-2', [
@@ -170,19 +162,18 @@ test('dashboard(global): 聚合 global + 所有已加载会话，按 session 去
     to: T0 + 3_600_000,
   })
 
-  // global 在前，然后按会话 id 排序。
   assert.deepEqual(
     h.calls.listTasks.map((options) => options.sessionId),
-    [null, 'sess-1', 'sess-2'],
+    [null],
   )
-  assert.equal(result.stats.total, 4)
-  assert.equal(result.stats.sessions, 2)
-  assert.deepEqual(result.stats.byTriggerType, { after: 1, cron: 1, event: 1, periodic: 1 })
+  assert.equal(result.stats.total, 2)
+  assert.equal(result.stats.sessions, 2, '已加载会话数仍统计（供汇总页使用）')
+  assert.deepEqual(result.stats.byTriggerType, { cron: 1, event: 1 })
   assert.deepEqual(
     result.nextRuns.map((item) => item.taskId),
-    ['task-session-2', 'task-global-cron', 'task-session-after'],
+    ['task-global-cron'],
   )
-  assert.equal(result.nextRuns[0].nextApproximate, true)
+  assert.equal(result.occurrences.every((occurrence) => occurrence.sessionId === null), true)
   assertLossless(result)
 })
 
@@ -207,8 +198,8 @@ test('dashboard.stats.sessions: session scope 恒 1；global 含零任务会话'
     from: T0,
     to: T0 + 1_000,
   })
-  assert.equal(globalResult.stats.total, 1)
-  assert.equal(globalResult.stats.sessions, 2, '零任务会话也计入 sessions')
+  assert.equal(globalResult.stats.total, 0, 'global 精确 scope 不包含会话任务')
+  assert.equal(globalResult.stats.sessions, 2, '已加载会话数仍计入 sessions（含零任务会话）')
   assertLossless(globalResult)
 })
 

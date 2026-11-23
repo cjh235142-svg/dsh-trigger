@@ -201,7 +201,8 @@ evaluateAction({ action, scope, callerSessionId }) // => { kind:'allow' } | { ki
 | `changes` | `{ since }` | `{ revision, changed }` | 轮询；§2.6 |
 
 - `scope` 省略 = `'session'`；`scope:'session'` 必须给非空 `sessionId`；`scope:'global'` 忽略 `sessionId`。
-- `dashboard`/`catalogSessions` 的全局视图 = 全局作用域 + **所有已加载会话**（`taskStorage.listSessions()`）；单会话查询不遍历其他会话。
+- `dashboard` 从 P9 起**精确 scope**：session = 该会话自身，global = 仅全局任务（不再跨 scope 聚合；“损坏条目”根因即旧聚合把全局任务混进会话日历）。
+- `catalogSessions` 仍是**跨会话聚合**：global 视图 = 全局 + 所有已加载会话（`taskStorage.listSessions()`），供会话 chip 与后续汇总页使用。
 - `dashboard.limit` 默认 20，clamp **1..200**（非法 → invalid-input；客户端传更大值静默截断到 200）。
 - `history` 的 `sessionId` 用目标 scope；全局任务记录在 `null` scope。
 - `variables` 的 `name` 返回**裸名**，`value` 为标量；`prefix` 过滤裸名（不匹配 fullName）。
@@ -438,7 +439,7 @@ createUiApi({ ctx, TypertRemoteService, createRemoteError, registerManifest, dep
 3. **authz 封装**（`test/ui-api/authz.test.mjs`）
    - allow 直接过；ask 无 confirmed → RemoteError `trigger/confirm-required` + `details.action`；asked + confirmed → 过；deny + confirmed → 仍 `trigger/forbidden`；不可确认 action 的 confirmed 被忽略。
 4. **视图**（`test/ui-api/views.test.mjs`）
-   - dashboard：session/global scope 合并、occurrences 截断、delays/nextRuns 排序与 limit、stats 统计、62 天/from>to 校验。
+   - dashboard：精确 scope（session=本会话/global=仅全局）、occurrences 截断、delays/nextRuns 排序与 limit、stats 统计、62 天/from>to 校验。
    - catalog/catalogSessions/task（not-found）/history（result 非法）/variables（global 合并/prefix）/pools/poolPreview（count clamp）/security/runtimeInfo/changes（revision）。
    - 无损 JSON：每个返回值 JSON roundtrip 相等、无 `undefined`。
 5. **写方法**（`test/ui-api/writes.test.mjs`）
@@ -497,7 +498,7 @@ createUiApi({ ctx, TypertRemoteService, createRemoteError, registerManifest, dep
 | D-P2-7 | `runTaskNow` 投 inbox trigger 消息（不直接执行） | 与正常触发同一管线（filter/delay/limit/记录/事件），保证行为一致 |
 | D-P2-8 | `setTaskAvailable` 用 update patch `{available}` 实现，不新增 B16 命令 | 现有 update 已完整覆盖；避免扩生命周期命令面 |
 | D-P2-9 | B16 `listTasks` 增 `nextApproximate`、`taskDetail` 增 `triggerConfig` | 看板需要"约"标注，编辑器需要 canonical trigger 配置；列表保持轻量 |
-| D-P2-10 | 全局看板聚合"全局 + 所有已加载会话" | 用户切到全局时应看到整体；`catalogSessions` 提供按会话摘要 |
+| D-P2-10 | ~~全局看板聚合"全局 + 所有已加载会话"~~ → P9 改为精确 scope | 旧聚合把全局任务混入会话日历，P9 分离全局/会话后无消费方；跨会话概览由 `catalogSessions`/汇总页承担 |
 | D-P2-11 | 任务/变量写必须 `postCommand(inbox, command)`，不能直接 `lifecycle.handleCommand` | `handleCommand` 无锁，串行只由 inbox handler 提供；直接调用会绕过"写与分发互斥"（审计 P0） |
 | D-P2-12 | 读方法也走 `evaluateAction`（当前全 allow） | 统一 fail-closed 与未来策略扩展；行为无变化 |
 | D-P2-13 | manifest 在 `lifecycle.start()` 之后注册；host.typert 不完整时跳过 B20 而非装配失败 | 避免端点先于启动恢复可见；headless/不完整环境不影响插件其余功能 |
