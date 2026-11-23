@@ -198,6 +198,38 @@ export function nextRunLabel(entry, now, t) {
 }
 
 /**
+ * Next-run presentation for one task row.
+ *
+ * A one-shot `at` task whose time already passed is not rescheduled by the
+ * Host (startup deliberately keeps the config but does not back-fill missed
+ * occurrences), so `nextAt` stays null forever. Show that explicitly instead
+ * of the generic dash; other null-next cases (event/variable triggers, paused
+ * tasks) keep the dash.
+ *
+ * @param {{ nextAt?: unknown, nextApproximate?: boolean, triggerType?: string, available?: boolean } | null | undefined} entry
+ * @param {number} now
+ * @param {(key: string, params?: Record<string, unknown>) => string} t
+ * @returns {{ label: string, expired: boolean, title?: string }}
+ */
+export function nextRunView(entry, now, t) {
+  const label = nextRunLabel(entry, now, t)
+  if (label !== DASH) return { label, expired: false }
+  if (
+    entry !== null
+    && entry !== undefined
+    && entry.triggerType === 'at'
+    && entry.available !== false
+  ) {
+    return {
+      label: t('tasks.nextRunExpired'),
+      expired: true,
+      title: t('tasks.nextRunExpiredHint'),
+    }
+  }
+  return { label, expired: false }
+}
+
+/**
  * Localized label for a Remote error code, falling back to `error.unknown`.
  *
  * @param {(key: string) => string} t

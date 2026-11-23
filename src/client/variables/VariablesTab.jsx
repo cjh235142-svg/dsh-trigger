@@ -135,6 +135,8 @@ export function VariablesTab({
   t,
   sessionId = null,
   markGlobalScope = false,
+  hideToolbarCreate = false,
+  createSignal = 0,
 }) {
   const remoteReady = hasRemoteMethod(remote, 'variables')
   const confirmation = useConfirm()
@@ -164,6 +166,14 @@ export function VariablesTab({
 
   const tokenRef = useRef(0)
   const previousScopeRef = useRef(scopeKey)
+
+  // Session-panel toolbar owns the create button (P9 UI alignment); the panel
+  // bumps `createSignal` to open the same editor this tab owns.
+  useEffect(() => {
+    if (createSignal > 0) beginCreate()
+    // `createSignal` is the only trigger; `beginCreate` is a hoisted function.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createSignal])
 
   // Debounced local search (design §1: 250ms).
   useEffect(() => {
@@ -548,9 +558,11 @@ export function VariablesTab({
           <span className="dsh-trigger-footnote">
             {t('variables.count', { count: visible.length })}
           </span>
-          <Button variant="primary" disabled={busy} onClick={beginCreate}>
-            {t('variables.new')}
-          </Button>
+          {hideToolbarCreate ? null : (
+            <Button variant="primary" disabled={busy} onClick={beginCreate}>
+              {t('variables.new')}
+            </Button>
+          )}
         </div>
       </div>
 

@@ -1223,6 +1223,19 @@ async function main() {
         await click(listButton)
         await settle()
         check(handle.container.querySelector('.dsh-trigger-tasks') !== null, 'list page renders the shared list view')
+        // Unified create placement: session toolbar owns "New task"; the inner
+        // list toolbar no longer duplicates it.
+        const listToolbarText = textOf(handle.container.querySelector('.dsh-trigger-session-toolbar'))
+        check(listToolbarText.includes(t('tasks.new')), 'list page create button lives in the session toolbar')
+        const innerListCreate = [...handle.container.querySelectorAll('.dsh-trigger-tasks .dsh-trigger-toolbar button')]
+          .filter((button) => textOf(button).includes(t('tasks.new')))
+        check(innerListCreate.length === 0, 'list toolbar no longer renders its own create button')
+        const varsButton = tabs.find((tab) => textOf(tab).includes(t('sessionPanel.page.variables')))
+        check(varsButton !== undefined, 'variables page tab exists')
+        await click(varsButton)
+        await settle()
+        const varsToolbarText = textOf(handle.container.querySelector('.dsh-trigger-session-toolbar'))
+        check(varsToolbarText.includes(t('variables.new')), 'variables page create button lives in the session toolbar')
       } finally {
         await handle.unmount()
       }
@@ -1251,6 +1264,9 @@ async function main() {
         hasText(handle.container, t('config.filter'), 'filter field')
         hasText(handle.container, t('config.delay'), 'delay field')
         hasText(handle.container, t('config.actions'), 'actions field')
+        check(handle.container.querySelector('.dsh-trigger-dialog-head-extra') !== null, 'title bar carries session/actions')
+        check(handle.container.querySelector('.dsh-trigger-config-infobar') === null, 'old infobar row removed')
+        check(handle.container.querySelectorAll('.dsh-trigger-duration select').length >= 2, 'duration fields expose unit selects')
         const sections = handle.container.querySelectorAll('.dsh-trigger-config-section')
         check(sections.length === 4, `four config sections (got ${sections.length})`)
         for (const key of ['config.sectionTrigger', 'config.sectionFilter', 'config.sectionDelay', 'config.sectionActions']) {

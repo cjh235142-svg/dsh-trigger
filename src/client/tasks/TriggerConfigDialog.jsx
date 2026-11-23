@@ -31,21 +31,18 @@ import {
   ErrorBar,
   Field,
   Loading,
-  NumberInput,
   Select,
   Textarea,
 } from '../shared/ui.jsx'
 import { hasRemoteMethod, runTaskCreate, runTaskWrite } from './actions.js'
+import { DurationInput } from './DurationInput.jsx'
 import { TriggerFields } from './TriggerFields.jsx'
 import {
-  DELAY_UNITS,
   actionsFromText,
   actionsText,
   buildCreateRequest,
   buildUpdateRequest,
   createEmptyForm,
-  delayPartsFromMs,
-  delayPartsToMs,
   dialogChrome,
   displayName,
   eventRowsFromText,
@@ -97,7 +94,6 @@ export function TriggerConfigDialog({
     dialogState.mode === 'create' ? createEmptyForm({ scope, sessionId }) : null,
   )
   const [initialForm, setInitialForm] = useState(() => form)
-  const [delayParts, setDelayParts] = useState(() => delayPartsFromMs(form?.delayMs))
   const [eventRows, setEventRows] = useState(() => eventRowsFromText(form?.trigger?.eventsText))
   const [actionText, setActionText] = useState(() => actionsText(form?.actions))
   const [loadStatus, setLoadStatus] = useState(dialogState.mode === 'create' ? 'ready' : 'loading')
@@ -146,7 +142,6 @@ export function TriggerConfigDialog({
         const next = formFromDetail(detail)
         setForm(next)
         setInitialForm(next)
-        setDelayParts(delayPartsFromMs(next.delayMs))
         setEventRows(eventRowsFromText(next.trigger?.eventsText))
         setActionText(actionsText(next.actions))
         setLoadStatus('ready')
@@ -227,13 +222,6 @@ export function TriggerConfigDialog({
       return next
     })
     update({ trigger: { ...form.trigger, eventsText: events.join('\n') } })
-  }
-
-  /** @param {{ value: string, unit: string }} next */
-  function changeDelay(next) {
-    setDelayParts(next)
-    const ms = delayPartsToMs(next.value, next.unit)
-    clearAndUpdate({ delayMs: ms === null ? '' : String(ms) }, ['delayMs'])
   }
 
   /** @param {string} text */
@@ -357,7 +345,6 @@ export function TriggerConfigDialog({
         ? sessionLabel
         : t('sessionPanel.untitled'))
   const typeOptions = TRIGGER_TYPES.map((type) => ({ value: type, label: t(`triggerType.${type}`) }))
-  const unitOptions = DELAY_UNITS.map((unit) => ({ value: unit.value, label: t(unit.labelKey) }))
 
   if (dialogState.mode === 'view' && loadStatus === 'loading') {
     return (
@@ -407,6 +394,17 @@ export function TriggerConfigDialog({
         title={t(chrome.titleKey)}
         onClose={requestClose}
         closeLabel={t('config.exit')}
+        headExtra={(
+          <div className="dsh-trigger-config-head-extra">
+            <span className="dsh-trigger-config-head-scope" title={scopeText}>{scopeText}</span>
+            {chrome.canDelete ? (
+              <Button variant="quiet" className="dsh-trigger-btn-danger" disabled={submitting} onClick={() => { void remove() }}>
+                {t('config.delete')}
+              </Button>
+            ) : null}
+            <span className="dsh-trigger-chip" title={taskId ?? ''}>{displayName(form, taskId)}</span>
+          </div>
+        )}
         footer={(
           <>
             <Button
@@ -435,18 +433,6 @@ export function TriggerConfigDialog({
         )}
       >
         <div className="dsh-trigger-config">
-          <div className="dsh-trigger-config-infobar">
-            <span className="dsh-trigger-footnote">{scopeText}</span>
-            <span className="dsh-trigger-config-infobar-actions">
-              {chrome.canDelete ? (
-                <Button variant="quiet" className="dsh-trigger-btn-danger" disabled={submitting} onClick={() => { void remove() }}>
-                  {t('config.delete')}
-                </Button>
-              ) : null}
-              <span className="dsh-trigger-chip" title={taskId ?? ''}>{displayName(form, taskId)}</span>
-            </span>
-          </div>
-
           {serverError === null ? null : (
             <ErrorBar error={serverError} label={errorLabel(t, serverError.code)} />
           )}
@@ -523,26 +509,15 @@ export function TriggerConfigDialog({
             <section className="dsh-trigger-config-section">
               <h3 className="dsh-trigger-config-section-title">{t('config.sectionDelay')}</h3>
             <div className="dsh-trigger-field">
-              <span className="dsh-trigger-field-label">{t('config.delay')}</span>
-              <div className="dsh-trigger-form-row">
-                <Field label={t('config.delayValue')} htmlFor="dsh-trigger-config-delay" error={errorOf('delayMs')}>
-                  <NumberInput
-                    id="dsh-trigger-config-delay"
-                    min={0}
-                    step={1}
-                    value={delayParts.value}
-                    onChange={(event) => changeDelay({ ...delayParts, value: event.target.value })}
-                  />
-                </Field>
-                <Field label={t('config.delayUnit')} htmlFor="dsh-trigger-config-delay-unit">
-                  <Select
-                    id="dsh-trigger-config-delay-unit"
-                    value={delayParts.unit}
-                    options={unitOptions}
-                    onChange={(event) => changeDelay({ ...delayParts, unit: event.target.value })}
-                  />
-                </Field>
-              </div>
+              <Field label={t('config.delay')} htmlFor="dsh-trigger-config-delay" error={errorOf('delayMs')}>
+                <DurationInput
+                  id="dsh-trigger-config-delay"
+                  min={0}
+                  t={t}
+                  value={form.delayMs ?? ''}
+                  onChange={(value) => clearAndUpdate({ delayMs: value }, ['delayMs'])}
+                />
+              </Field>
             </div>
             </section>
 

@@ -14,6 +14,7 @@ import {
   formatMonthTitle,
   formatRelative,
   nextRunLabel,
+  nextRunView,
   sessionLabel,
   taskLabel,
 } from '../../src/client/shared/format.js'
@@ -136,3 +137,17 @@ function makeEn() {
     'time.daysAgo': '{count}d ago',
   }
 }
+
+test('nextRunView marks an expired one-shot at task instead of a dash', () => {
+  const now = new Date(2026, 10, 22, 10, 0, 0).getTime()
+  assert.deepEqual(
+    nextRunView({ nextAt: null, triggerType: 'at', available: true }, now, t),
+    { label: '已过期', expired: true, title: '一次性定时任务的时间已过，Host 不会补发；请编辑为未来时间或删除。' },
+  )
+  assert.deepEqual(
+    nextRunView({ nextAt: null, triggerType: 'event', available: true }, now, t),
+    { label: '—', expired: false },
+  )
+  assert.equal(nextRunView({ nextAt: now + 60_000, triggerType: 'at', available: true }, now, t).expired, false)
+  assert.equal(nextRunView({ nextAt: null, triggerType: 'at', available: false }, now, t).label, '—')
+})

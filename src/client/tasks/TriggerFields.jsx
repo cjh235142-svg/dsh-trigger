@@ -11,6 +11,7 @@ import { useId } from 'react'
 import {
   TRIGGER_TYPES,
 } from './model.js'
+import { DurationInput } from './DurationInput.jsx'
 import {
   Button,
   Checkbox,
@@ -116,12 +117,12 @@ export function TriggerFields({
               required
               error={errorOf('trigger.relativeMs')}
             >
-              <NumberInput
+              <DurationInput
                 id={`${uid}-relative`}
                 min={1}
-                step={1}
+                t={t}
                 value={trigger.relativeMs ?? ''}
-                onChange={(event) => setTrigger('relativeMs', event.target.value)}
+                onChange={(value) => setTrigger('relativeMs', value)}
               />
             </Field>
           ) : (
@@ -144,13 +145,13 @@ export function TriggerFields({
           required
           error={errorOf('trigger.delayMs')}
         >
-          <NumberInput
-            id={`${uid}-after-delay`}
-            min={1000}
-            step={1}
-            value={trigger.delayMs ?? ''}
-            onChange={(event) => setTrigger('delayMs', event.target.value)}
-          />
+          <DurationInput
+                id={`${uid}-after-delay`}
+                min={1000}
+                t={t}
+                value={trigger.delayMs ?? ''}
+                onChange={(value) => setTrigger('delayMs', value)}
+              />
         </Field>
       ) : null}
 
@@ -163,22 +164,22 @@ export function TriggerFields({
             required
             error={errorOf('trigger.intervalMs')}
           >
-            <NumberInput
-              id={`${uid}-interval`}
-              min={1000}
-              step={1}
-              value={trigger.intervalMs ?? ''}
-              onChange={(event) => setTrigger('intervalMs', event.target.value)}
-            />
+            <DurationInput
+                id={`${uid}-interval`}
+                min={1000}
+                t={t}
+                value={trigger.intervalMs ?? ''}
+                onChange={(value) => setTrigger('intervalMs', value)}
+              />
           </Field>
           <Field label={t('field.jitterMs')} htmlFor={`${uid}-jitter`} error={errorOf('trigger.jitterMs')}>
-            <NumberInput
-              id={`${uid}-jitter`}
-              min={0}
-              step={1}
-              value={trigger.jitterMs ?? ''}
-              onChange={(event) => setTrigger('jitterMs', event.target.value)}
-            />
+            <DurationInput
+                id={`${uid}-jitter`}
+                min={0}
+                t={t}
+                value={trigger.jitterMs ?? ''}
+                onChange={(value) => setTrigger('jitterMs', value)}
+              />
           </Field>
         </>
       ) : null}
@@ -202,41 +203,45 @@ export function TriggerFields({
           {trigger.randomKind === 'uniform' ? (
             <div className="dsh-trigger-form-row">
               <Field label={t('field.randomMinMs')} htmlFor={`${uid}-random-min`} required error={errorOf('trigger.randomMinMs')}>
-                <NumberInput
-                  id={`${uid}-random-min`}
-                  min={1}
-                  value={trigger.randomMinMs ?? ''}
-                  onChange={(event) => setTrigger('randomMinMs', event.target.value)}
-                />
+                <DurationInput
+                id={`${uid}-random-min`}
+                min={1}
+                t={t}
+                value={trigger.randomMinMs ?? ''}
+                onChange={(value) => setTrigger('randomMinMs', value)}
+              />
               </Field>
               <Field label={t('field.randomMaxMs')} htmlFor={`${uid}-random-max`} required error={errorOf('trigger.randomMaxMs')}>
-                <NumberInput
-                  id={`${uid}-random-max`}
-                  min={1}
-                  value={trigger.randomMaxMs ?? ''}
-                  onChange={(event) => setTrigger('randomMaxMs', event.target.value)}
-                />
+                <DurationInput
+                id={`${uid}-random-max`}
+                min={1}
+                t={t}
+                value={trigger.randomMaxMs ?? ''}
+                onChange={(value) => setTrigger('randomMaxMs', value)}
+              />
               </Field>
             </div>
           ) : null}
           {trigger.randomKind === 'normal' || trigger.randomKind === 'exponential' ? (
             <div className="dsh-trigger-form-row">
               <Field label={t('field.randomMeanMs')} htmlFor={`${uid}-random-mean`} required error={errorOf('trigger.randomMeanMs')}>
-                <NumberInput
-                  id={`${uid}-random-mean`}
-                  min={1}
-                  value={trigger.randomMeanMs ?? ''}
-                  onChange={(event) => setTrigger('randomMeanMs', event.target.value)}
-                />
+                <DurationInput
+                id={`${uid}-random-mean`}
+                min={1}
+                t={t}
+                value={trigger.randomMeanMs ?? ''}
+                onChange={(value) => setTrigger('randomMeanMs', value)}
+              />
               </Field>
               {trigger.randomKind === 'normal' ? (
                 <Field label={t('field.randomStddevMs')} htmlFor={`${uid}-random-stddev`} required error={errorOf('trigger.randomStddevMs')}>
-                  <NumberInput
-                    id={`${uid}-random-stddev`}
-                    min={0}
-                    value={trigger.randomStddevMs ?? ''}
-                    onChange={(event) => setTrigger('randomStddevMs', event.target.value)}
-                  />
+                  <DurationInput
+                id={`${uid}-random-stddev`}
+                min={0}
+                t={t}
+                value={trigger.randomStddevMs ?? ''}
+                onChange={(value) => setTrigger('randomStddevMs', value)}
+              />
                 </Field>
               ) : null}
             </div>
@@ -361,20 +366,21 @@ export function TriggerFields({
               required
               error={errorOf('trigger.intervalMs')}
             >
-              <NumberInput
+              <DurationInput
                 id={`${uid}-probe-interval`}
                 min={1000}
-                step={1}
+                t={t}
                 value={trigger.intervalMs ?? ''}
-                onChange={(event) => setTrigger('intervalMs', event.target.value)}
+                onChange={(value) => setTrigger('intervalMs', value)}
               />
             </Field>
             <Field label={t('field.timeoutMs')} htmlFor={`${uid}-timeout`} error={errorOf('trigger.timeoutMs')}>
-              <NumberInput
+              <DurationInput
                 id={`${uid}-timeout`}
                 min={1}
+                t={t}
                 value={trigger.timeoutMs ?? ''}
-                onChange={(event) => setTrigger('timeoutMs', event.target.value)}
+                onChange={(value) => setTrigger('timeoutMs', value)}
               />
             </Field>
             {type === 'web' ? (
@@ -418,20 +424,22 @@ export function TriggerFields({
           {trigger.burstEnabled === true ? (
             <div className="dsh-trigger-form-row">
               <Field label={t('field.burstIntervalMs')} htmlFor={`${uid}-burst-interval`} error={errorOf('trigger.burstIntervalMs')}>
-                <NumberInput
-                  id={`${uid}-burst-interval`}
-                  min={1}
-                  value={trigger.burstIntervalMs ?? ''}
-                  onChange={(event) => setTrigger('burstIntervalMs', event.target.value)}
-                />
+                <DurationInput
+                id={`${uid}-burst-interval`}
+                min={1}
+                t={t}
+                value={trigger.burstIntervalMs ?? ''}
+                onChange={(value) => setTrigger('burstIntervalMs', value)}
+              />
               </Field>
               <Field label={t('field.burstWindowMs')} htmlFor={`${uid}-burst-window`} error={errorOf('trigger.burstWindowMs')}>
-                <NumberInput
-                  id={`${uid}-burst-window`}
-                  min={1}
-                  value={trigger.burstWindowMs ?? ''}
-                  onChange={(event) => setTrigger('burstWindowMs', event.target.value)}
-                />
+                <DurationInput
+                id={`${uid}-burst-window`}
+                min={1}
+                t={t}
+                value={trigger.burstWindowMs ?? ''}
+                onChange={(value) => setTrigger('burstWindowMs', value)}
+              />
               </Field>
             </div>
           ) : null}

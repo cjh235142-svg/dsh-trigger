@@ -12,7 +12,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 
-import { errorLabel, formatDateTime, nextRunLabel, taskLabel } from '../shared/format.js'
+import { errorLabel, formatDateTime, nextRunView, taskLabel } from '../shared/format.js'
 import { useAsync, useConfirm, useNow } from '../shared/hooks.js'
 import { Button, Chip, ConfirmDialog, Empty, ErrorBar, Loading, Select, Table } from '../shared/ui.jsx'
 import { runTaskWrite, hasRemoteMethod } from './actions.js'
@@ -35,6 +35,7 @@ import {
  *   locale: 'zh' | 'en',
  *   sessionId?: string | null,
  *   includeGlobal?: boolean,
+ *   hideToolbarCreate?: boolean,
  *   onCreateTask?: () => void,
  *   openTaskDetail?: (options: { scope: string, sessionId: string | null, taskId: string }) => void,
  * }} props
@@ -47,6 +48,7 @@ export function TasksTab({
   locale,
   sessionId = null,
   includeGlobal = true,
+  hideToolbarCreate = false,
   onCreateTask = undefined,
   openTaskDetail = undefined,
 }) {
@@ -251,11 +253,17 @@ export function TasksTab({
       key: 'next',
       title: t('tasks.col.next'),
       width: '140px',
-      render: (task) => (
-        <span className="dsh-trigger-row-time" title={task.nextApproximate === true ? t('tasks.approxHint') : undefined}>
-          {nextRunLabel(task, now, t)}
-        </span>
-      ),
+      render: (task) => {
+        const view = nextRunView(task, now, t)
+        return (
+          <span
+            className={`dsh-trigger-row-time${view.expired ? ' is-expired' : ''}`}
+            title={view.title ?? (task.nextApproximate === true ? t('tasks.approxHint') : undefined)}
+          >
+            {view.label}
+          </span>
+        )
+      },
     },
     {
       key: 'version',
@@ -351,7 +359,7 @@ export function TasksTab({
         </div>
         <div className="dsh-trigger-toolbar-group">
           <span className="dsh-trigger-footnote">{t('tasks.count', { count: visible.length })}</span>
-          {onCreateTask === undefined ? null : (
+          {onCreateTask === undefined || hideToolbarCreate ? null : (
             <Button variant="primary" onClick={onCreateTask}>{t('tasks.new')}</Button>
           )}
         </div>

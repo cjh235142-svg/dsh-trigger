@@ -195,6 +195,8 @@ export const zh = Object.freeze({
   'tasks.col.status': '状态',
   'tasks.col.name': '名称',
   'tasks.col.type': '类型',
+  'tasks.nextRunExpired': '已过期',
+  'tasks.nextRunExpiredHint': '一次性定时任务的时间已过，Host 不会补发；请编辑为未来时间或删除。',
   'tasks.col.next': '下次执行',
   'tasks.col.version': '版本',
   'tasks.col.lastRun': '上次执行',

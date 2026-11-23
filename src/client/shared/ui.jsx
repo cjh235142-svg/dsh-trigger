@@ -283,7 +283,7 @@ export function ErrorBar({ error, onRetry = undefined, retryLabel = undefined, l
 /**
  * @param {{ open: boolean, title: string, onClose: () => void, children?: any, footer?: any, closeLabel?: string }} props
  */
-export function Dialog({ open, title, onClose, children = null, footer = null, closeLabel = 'Close', className = '', initialFocusSelector = undefined }) {
+export function Dialog({ open, title, onClose, children = null, footer = null, closeLabel = 'Close', className = '', initialFocusSelector = undefined, headExtra = null }) {
   const titleId = useId()
   const dialogRef = useRef(null)
   const restoreFocusRef = useRef(null)
@@ -356,6 +356,7 @@ export function Dialog({ open, title, onClose, children = null, footer = null, c
       >
         <div className="dsh-trigger-dialog-head">
           <h3 className="dsh-trigger-dialog-title" id={titleId}>{title}</h3>
+          {headExtra === null ? null : <div className="dsh-trigger-dialog-head-extra">{headExtra}</div>}
           <Button variant="icon" aria-label={closeLabel} onClick={onClose}>
             <CloseIcon />
           </Button>

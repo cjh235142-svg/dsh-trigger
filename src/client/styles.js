@@ -278,6 +278,7 @@ export const STYLE_TEXT = `
 .dsh-trigger-row-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .dsh-trigger-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .dsh-trigger-row-meta { color: var(--dsw-alias-label-tertiary, #8a9099); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-trigger-row-time.is-expired { color: var(--dsw-alias-state-warn-primary, #d97706); }
 .dsh-trigger-row-time { color: var(--dsw-alias-label-secondary, #5c626b); font-size: 11px; white-space: nowrap; }
 
 .dsh-trigger-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -368,8 +369,14 @@ export const STYLE_TEXT = `
   overflow: hidden;
 }
 .dsh-trigger-dialog:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #4d6bfe); outline-offset: 2px; }
-.dsh-trigger-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.08)); }
-.dsh-trigger-dialog-title { margin: 0; font-size: 14px; font-weight: 600; }
+.dsh-trigger-dialog-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.08)); }
+.dsh-trigger-dialog-title { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.dsh-trigger-dialog-head-extra { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.dsh-trigger-config-head-extra { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.dsh-trigger-config-head-scope { min-width: 0; color: var(--dsw-alias-label-tertiary, #8a9099); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-trigger-duration { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dsh-trigger-duration-value { flex: 1 1 auto; min-width: 0; }
+.dsh-trigger-duration-unit { flex: 0 0 92px; width: 92px; }
 .dsh-trigger-dialog-body { padding: 12px 16px; overflow: auto; }
 .dsh-trigger-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.08)); }
 

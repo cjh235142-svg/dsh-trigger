@@ -11,7 +11,7 @@
 
 import { useEffect } from 'react'
 
-import { nextRunLabel } from '../shared/format.js'
+import { nextRunView } from '../shared/format.js'
 import { useCatalog, useNow, useSessionTasks } from '../shared/hooks.js'
 import { hoverItems, sessionEntry, sessionSummary, taskTarget, triggerTypeLabel } from './model.js'
 
@@ -76,7 +76,8 @@ export function SessionHoverCard({
         <div className="dsh-trigger-session-hover-note">{t('decorations.hoverEmpty')}</div>
       ) : (
         shown.map((item) => {
-          const next = item.nextAt === null ? null : nextRunLabel(item, now, t)
+          const nextView = nextRunView(item, now, t)
+          const next = nextView.label === '—' ? null : nextView.label
           const meta = [triggerTypeLabel(t, item.triggerType), next]
             .filter((part) => typeof part === 'string' && part !== '')
             .join(' · ')
@@ -85,7 +86,11 @@ export function SessionHoverCard({
               key={item.taskId}
               type="button"
               className="dsh-trigger-session-hover-row"
-              title={next === null ? item.label : t('decorations.hoverNext', { time: next })}
+              title={nextView.expired
+                ? nextView.title
+                : next === null
+                  ? item.label
+                  : t('decorations.hoverNext', { time: next })}
               onClick={() => {
                 if (typeof openTaskDetail === 'function') {
                   openTaskDetail(taskTarget(item, sessionId))

@@ -192,6 +192,8 @@ export const en = Object.freeze({
   'tasks.col.status': 'Status',
   'tasks.col.name': 'Name',
   'tasks.col.type': 'Type',
+  'tasks.nextRunExpired': 'Expired',
+  'tasks.nextRunExpiredHint': 'The one-shot time has passed and the Host will not back-fill it; edit to a future time or delete the task.',
   'tasks.col.next': 'Next run',
   'tasks.col.version': 'Version',
   'tasks.col.lastRun': 'Last run',

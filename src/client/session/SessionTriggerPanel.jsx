@@ -97,6 +97,7 @@ export function SessionTriggerPanel({
   const [page, setPage] = useState(resolvedPage)
   const [dialog, setDialog] = useState(null)
   const [recordTaskId, setRecordTaskId] = useState(null)
+  const [variableCreateSignal, setVariableCreateSignal] = useState(0)
 
   // Entry navigation (openTab params) can switch the visible page/task later.
   useEffect(() => {
@@ -216,8 +217,16 @@ export function SessionTriggerPanel({
           >
             {t('common.refresh')}
           </Button>
-          {page === 'calendar' ? (
+          {page === 'calendar' || page === 'list' ? (
             <Button variant="primary" onClick={openCreate}>{t('tasks.new')}</Button>
+          ) : null}
+          {page === 'variables' ? (
+            <Button
+              variant="primary"
+              onClick={() => setVariableCreateSignal((value) => value + 1)}
+            >
+              {t('variables.new')}
+            </Button>
           ) : null}
         </span>
       </div>
@@ -247,6 +256,7 @@ export function SessionTriggerPanel({
             locale={locale}
             sessionId={resolvedSessionId}
             includeGlobal={false}
+            hideToolbarCreate
             onCreateTask={openCreate}
             openTaskDetail={openConfig}
           />
@@ -258,6 +268,8 @@ export function SessionTriggerPanel({
             t={t}
             sessionId={resolvedSessionId}
             markGlobalScope
+            hideToolbarCreate
+            createSignal={variableCreateSignal}
           />
         ) : null}
         {page === 'records' ? (
