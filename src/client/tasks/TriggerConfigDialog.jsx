@@ -524,6 +524,14 @@ export function TriggerConfigDialog({
             <section className="dsh-trigger-config-section">
               <h3 className="dsh-trigger-config-section-title">{t('config.sectionActions')}</h3>
             <div className="dsh-trigger-field">
+              <Checkbox
+                label={t('form.deliveryHint')}
+                checked={form.deliveryHint !== false}
+                onChange={(checked) => setFormField('deliveryHint', checked)}
+              />
+              <p className="dsh-trigger-field-hint">{t('form.deliveryHintHint')}</p>
+            </div>
+            <div className="dsh-trigger-field">
               <Field label={t('config.actions')} htmlFor="dsh-trigger-config-actions" error={errorOf('actions')}>
                 <CodeInput
                   id="dsh-trigger-config-actions"
