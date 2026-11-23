@@ -219,6 +219,7 @@ export function makeTask({
   version = 1,
   name,
   triggerType,
+  deliveryHint,
 } = {}) {
   /** @type {Record<string, unknown>} */
   const compiled = {}
@@ -240,6 +241,9 @@ export function makeTask({
   }
   if (triggerType !== undefined) {
     config.triggerType = triggerType
+  }
+  if (deliveryHint !== undefined) {
+    config.deliveryHint = deliveryHint
   }
 
   return Object.freeze({
@@ -611,8 +615,8 @@ export function makeDelivery(options = {}) {
   const calls = []
   return {
     calls,
-    async sendPrompt(sessionId, prompt, meta) {
-      calls.push({ sessionId, prompt, meta })
+    async sendPrompt(sessionId, prompt, meta, deliveryOptions) {
+      calls.push({ sessionId, prompt, meta, options: deliveryOptions })
       const failure = options.failOn?.(sessionId, prompt)
       if (failure) {
         throw failure instanceof Error ? failure : new Error('delivery failed')

@@ -362,6 +362,8 @@ export const zh = Object.freeze({
   'form.namePlaceholder': '例如：每日晨报',
   'form.nameHint': '留空时显示任务 ID 前 8 位。',
   'form.available': '启用任务',
+  'form.deliveryHint': '投递时注明触发器来源',
+  'form.deliveryHintHint': '默认开启：投递正文外包一层标记，提示 agent 这是触发器消息；关闭后直接投递原文。',
   'form.filter': '过滤表达式（可选）',
   'form.filterHint': '触发后先求值；为空表示始终通过。',
   'form.actions': '动作',

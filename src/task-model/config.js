@@ -43,6 +43,7 @@ const ALLOWED_FIELDS = new Set([
   'actionConfig',
   'delayConfig',
   'limitConfig',
+  'deliveryHint',
 ]);
 
 /**
@@ -155,6 +156,9 @@ export function validateTaskConfig(config) {
   if (config.available !== undefined && typeof config.available !== 'boolean') {
     throw invalidInput('task config.available 只允许 boolean');
   }
+  if (config.deliveryHint !== undefined && typeof config.deliveryHint !== 'boolean') {
+    throw invalidInput('task config.deliveryHint 只允许 boolean');
+  }
 
   if (typeof config.triggerType !== 'string' || config.triggerType.length === 0) {
     throw invalidInput('task config.triggerType 必须是非空字符串');
@@ -216,6 +220,9 @@ export function normalizeTaskConfig(config) {
   };
   if (jsonConfig.name !== undefined) {
     normalized.name = jsonConfig.name;
+  }
+  if (jsonConfig.deliveryHint !== undefined) {
+    normalized.deliveryHint = jsonConfig.deliveryHint;
   }
   return /** @type {Readonly<import('../contracts/index.js').TaskConfig>} */ (
     deepFreeze(normalized)

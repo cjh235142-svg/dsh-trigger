@@ -69,6 +69,12 @@ test('B15 §14-1: 基本执行 → 副作用、状态与 executed 记录', async
     promptPreviews: ['hello', 'world'],
   })
 
+  // 缺省任务投递加围栏（B15 传 framing:true）。
+  assert.deepEqual(
+    deps.delivery.calls.map(({ options }) => options),
+    [{ framing: true }, { framing: true }],
+  )
+
   // 提示词按序交付（§P1：sendPrompt 第三参 meta 一并回归）。
   assert.deepEqual(deps.delivery.calls.map(({ sessionId, prompt }) => ({ sessionId, prompt })), [
     { sessionId: 'sess-1', prompt: 'hello' },
@@ -120,6 +126,24 @@ test('B15 §10: executed 记录带有限长投递提示词预览（截断 + 最�
   assert.equal(record.detail.promptPreviews[1].length, 201)
   assert.equal(record.detail.promptPreviews[1].endsWith('…'), true)
   assert.deepEqual(record.detail.promptPreviews.slice(2), ['a', 'b', 'c'])
+})
+
+test('B15 §10: 任务 config.deliveryHint=false → 投递围栏关闭（framing:false）', async () => {
+  const deps = makeDispatcher()
+  const task = makeTask({
+    taskId: 'opt-out',
+    deliveryHint: false,
+    action: () => ({ changes: new Map(), events: [], prompts: ['原文'] }),
+  })
+  deps.taskStorage.add(task)
+
+  assert.equal(
+    await deps.dispatcher.handleTrigger(
+      makeTriggerMessage({ taskId: 'opt-out', sessionId: 'sess-1', taskVersion: 1 }),
+    ),
+    RESULT.OK,
+  )
+  assert.deepEqual(deps.delivery.calls[0].options, { framing: false })
 })
 
 test('B15 §14-2/§14-3: filter 不通过 → skipped 记录、无副作用；未配置 filter/action 仍算执行', async () => {

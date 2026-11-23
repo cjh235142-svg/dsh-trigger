@@ -23,6 +23,7 @@ const CREATE_OPTIONAL_FIELDS = Object.freeze([
   'delayMs',
   'maxPerDay',
   'maxTotal',
+  'deliveryHint',
 ])
 
 /** trigger_update.patch 允许的字段（trigger 提供则整体替换）。 */
@@ -35,6 +36,7 @@ export const PATCH_FIELDS = Object.freeze([
   'delayMs',
   'maxPerDay',
   'maxTotal',
+  'deliveryHint',
   'trigger',
 ])
 
@@ -144,6 +146,10 @@ export function specFromTask(task) {
     maxPerDay: limitConfig?.maxPerDay ?? null,
     maxTotal: limitConfig?.maxTotal ?? null,
     available: config.available !== false,
+  }
+  // 只在任务显式配置过时回读：缺省语义 = true，不必给旧任务补字段。
+  if (config.deliveryHint !== undefined) {
+    spec.deliveryHint = config.deliveryHint
   }
   if (config.name !== undefined) {
     spec.name = config.name

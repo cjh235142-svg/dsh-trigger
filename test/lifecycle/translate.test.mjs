@@ -366,6 +366,16 @@ test('B16 §4: 非法 TaskSpec 形状/未知字段/未知动作糖 → invalid-i
   )
 })
 
+test('B16 §4.1: deliveryHint 原样翻译；非法类型/缺省语义', () => {
+  assert.equal(translate(makeSpec({ deliveryHint: false })).deliveryHint, false)
+  assert.equal(translate(makeSpec({ deliveryHint: true })).deliveryHint, true)
+  assert.equal('deliveryHint' in translate(makeSpec()), false)
+  assert.throws(
+    () => translate(makeSpec({ deliveryHint: 'no' })),
+    (error) => error.name === 'StoreError' && error.code === 'invalid-input',
+  )
+})
+
 test('B16 §4.1: filter 原样保存；name/available 缺省语义', () => {
   const config = translate(
     makeSpec({ name: undefined, available: false, filter: 'x > 1' }),

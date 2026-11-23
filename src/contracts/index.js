@@ -153,6 +153,7 @@ export function isOpt(value) {
  * @property {number | null} [delayMs] 任务级触发后延时
  * @property {number | null} [maxPerDay] 每日次数上限（内部条件）
  * @property {number | null} [maxTotal] 总次数上限（内部条件）
+ * @property {boolean} [deliveryHint] 投递时加“触发器消息”围栏；缺省 true（false = 原文投递）
  * @property {string} [taskId] 仅测试/内部导入用
  */
 
@@ -220,6 +221,7 @@ export function isOpt(value) {
  * @property {string | null} actionConfig
  * @property {object | null} delayConfig
  * @property {object | null} limitConfig
+ * @property {boolean} [deliveryHint] 仅当显式配置时出现；缺省语义 = true
  * @property {TaskState | null} state 无状态记录为 null（工具输出要求无损 JSON）
  */
 
@@ -550,8 +552,13 @@ export function isOpt(value) {
 /**
  * 会话交付接口（B19 实现，B15 调用）。
  *
+ * @typedef {object} SessionDeliveryOptions
+ * @property {boolean} [framing] 是否给消息加“触发器投递”围栏（缺省 true）
+ */
+
+/**
  * @typedef {object} SessionDelivery
- * @property {(sessionId: string, prompt: string, meta?: DeliveryMeta) => void | Promise<void>} sendPrompt
+ * @property {(sessionId: string, prompt: string, meta?: DeliveryMeta, options?: SessionDeliveryOptions) => void | Promise<void>} sendPrompt
  */
 
 /**
@@ -787,6 +794,7 @@ export function isOpt(value) {
  * @property {string | null} [actionConfig] 表达式源码，B16 编译
  * @property {object | null} [delayConfig] B15 解释；形状见《分发引擎设计.md》§3.1
  * @property {object | null} [limitConfig] B15 解释；形状见《分发引擎设计.md》§3.2
+ * @property {boolean} [deliveryHint] 投递时加“触发器消息”围栏；缺省 true
  */
 
 /**

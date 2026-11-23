@@ -193,6 +193,9 @@ export function toTaskView(task) {
   if (config.name !== undefined) {
     view.name = config.name
   }
+  if (config.deliveryHint !== undefined) {
+    view.deliveryHint = config.deliveryHint
+  }
   return /** @type {import('../contracts/index.js').TaskView} */ (view)
 }
 

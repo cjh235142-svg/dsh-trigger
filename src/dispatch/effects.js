@@ -190,12 +190,15 @@ export function createEffects({ stateStore, runStore, delivery, clock, logger, o
       meta.taskName = task.config.name
     }
 
+    // 任务级开关（缺省 true）：true = 围栏注明“触发器投递”，false = 原文投递。
+    const framing = task.config?.deliveryHint !== false
+
     for (const prompt of prompts) {
       if (typeof prompt !== 'string') {
         continue
       }
       try {
-        await delivery.sendPrompt(task.sessionId, prompt, meta)
+        await delivery.sendPrompt(task.sessionId, prompt, meta, { framing })
       } catch (error) {
         logger.error(
           `dispatch: 提示词交付失败（taskId=${task.taskId}，${errorMessage(error)}）`,

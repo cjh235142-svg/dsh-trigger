@@ -33,6 +33,26 @@ test('B18 §10-2: trigger_create 原样组装 task.create（仅 trigger 字段�
   assert.deepEqual(h.lifecycle.ensureScopeCalls, [])
 })
 
+test('B18 §10-2: trigger_create 透传 deliveryHint（缺省不下发 = Host 默认开）', async () => {
+  const h = makeHarness()
+  h.inbox.setResponder(() => ({ task: { taskId: 't-1', version: 1 } }))
+
+  await h.get('trigger_create').execute({
+    trigger: { type: 'after', delayMs: 1000 },
+    deliveryHint: false,
+  }, makeExec())
+
+  assert.deepEqual(commandsOf(h.inbox)[0].spec, {
+    trigger: { type: 'after', delayMs: 1000 },
+    deliveryHint: false,
+  })
+
+  await h.get('trigger_create').execute({
+    trigger: { type: 'after', delayMs: 1000 },
+  }, makeExec())
+  assert.equal('deliveryHint' in commandsOf(h.inbox)[1].spec, false)
+})
+
 test('B18 §10-2: trigger_create 的 scope 翻译成 sessionId（global → null）', async () => {
   const h = makeHarness()
   const tool = h.get('trigger_create')

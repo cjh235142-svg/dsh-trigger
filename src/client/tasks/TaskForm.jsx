@@ -314,6 +314,15 @@ export function TaskForm({
                 />
               </div>
 
+              <div className="dsh-trigger-field">
+                <Checkbox
+                  label={t('form.deliveryHint')}
+                  checked={form.deliveryHint !== false}
+                  onChange={(checked) => update({ deliveryHint: checked })}
+                />
+                <p className="dsh-trigger-field-hint">{t('form.deliveryHintHint')}</p>
+              </div>
+
               <Field label={t('form.filter')} htmlFor={`${uid}-filter`} hint={t('form.filterHint')} error={errorOf('filter')}>
                 <Textarea
                   id={`${uid}-filter`}

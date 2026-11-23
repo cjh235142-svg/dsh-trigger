@@ -120,6 +120,8 @@ const UI_KEYS = [
   'form.more',
   'form.less',
   'form.available',
+  'form.deliveryHint',
+  'form.deliveryHintHint',
   'form.filter',
   'form.actions',
   'form.submitCreate',

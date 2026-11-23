@@ -184,6 +184,17 @@ test('B09 config: B09 不补事件前缀，裸名原样保存', () => {
   assert.deepEqual(config.triggerEvents, ['weather.rain', 'var:mood']);
 });
 
+test('B09 config: deliveryHint 只允许 boolean，且缺省不补字段', () => {
+  for (const deliveryHint of [null, 0, 1, 'true', {}]) {
+    assert.throws(() => normalizeTaskConfig(makeConfig({ deliveryHint })), (error) =>
+      isStoreError(error, 'invalid-input'),
+    );
+  }
+  const config = normalizeTaskConfig(makeConfig({ deliveryHint: false }));
+  assert.equal(config.deliveryHint, false);
+  assert.equal('deliveryHint' in normalizeTaskConfig(makeConfig({})), false);
+});
+
 test('B09 config: available 只允许 boolean（缺省 true）', () => {
   for (const available of [null, 0, 1, 'true', {}]) {
     assert.throws(() => normalizeTaskConfig(makeConfig({ available })), (error) =>

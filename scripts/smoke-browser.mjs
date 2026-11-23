@@ -766,6 +766,16 @@ async function main() {
           !textOf(optionalSection).includes(t('form.events')),
           'task-level events label is absent from More options',
         )
+        // Delivery framing switch: default on, uncheckable, with helper copy.
+        const hintLabels = [...optionalSection.querySelectorAll('label.dsh-trigger-checkbox')]
+        const hintLabel = hintLabels.find((label) => textOf(label).includes(t('form.deliveryHint')))
+        check(hintLabel !== undefined, 'delivery hint checkbox exists in More options')
+        const hintInput = hintLabel.querySelector('input[type="checkbox"]')
+        check(hintInput.checked === true, 'delivery hint defaults to on')
+        hasText(optionalSection, t('form.deliveryHintHint'), 'delivery hint helper text')
+        await click(hintLabel)
+        await settle(1)
+        check(hintInput.checked === false, 'delivery hint checkbox can be turned off')
 
         // Empty actions must block submission (UI-only rule; Host still accepts
         // an empty actions array). Submitting reveals the actions editor.

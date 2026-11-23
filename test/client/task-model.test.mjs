@@ -410,6 +410,7 @@ test('buildSpec maps form-level fields and never leaks UI-only fields', () => {
     delayMs: 5000,
     maxPerDay: 2,
     maxTotal: 10,
+    deliveryHint: true,
   })
   for (const key of ['scope', 'sessionId', 'taskId', 'triggerType', 'moreOpen', 'atMode', 'trigger']) {
     if (key === 'trigger') continue
@@ -431,7 +432,7 @@ test('buildSpec sends explicit null/empty filter and actions when empty', () => 
 
 /* ------------------------------------------------------------ buildPatch */
 
-const PATCH_FIELDS = ['name', 'available', 'trigger', 'events', 'filter', 'actions', 'delayMs', 'maxPerDay', 'maxTotal']
+const PATCH_FIELDS = ['name', 'available', 'trigger', 'events', 'filter', 'actions', 'delayMs', 'maxPerDay', 'maxTotal', 'deliveryHint']
 
 test('buildPatch sends a full replacement patch within the contract fields', () => {
   const form = makeForm('cron', { expression: '0 9 * * *' }, {
@@ -454,6 +455,22 @@ test('buildPatch sends a full replacement patch within the contract fields', () 
   assert.equal(patch.delayMs, 5000)
   assert.equal(patch.maxPerDay, 2)
   assert.equal(patch.maxTotal, null)
+  // 缺省 = 开（回读不解析：只是选项，不解析围栏正文）。
+  assert.equal(patch.deliveryHint, true)
+})
+
+test('deliveryHint round-trips form, spec and patch (default on, opt-out kept)', () => {
+  const optedOut = formFromDetail(detail({ deliveryHint: false }))
+  assert.equal(optedOut.deliveryHint, false)
+  assert.equal(buildSpec(optedOut).deliveryHint, false)
+  assert.equal(buildPatch(optedOut, detail()).deliveryHint, false)
+
+  // detail 里没有该字段（旧任务）→ 表单默认开启，提交时显式写 true。
+  assert.equal(BASE.deliveryHint, true)
+  assert.equal(buildSpec(BASE).deliveryHint, true)
+
+  // 关闭开关算脏字段，会触发"未保存"提示。
+  assert.equal(isFormDirty({ ...BASE, deliveryHint: false }, BASE), true)
 })
 
 test('buildPatch can express clearing filter/actions/events/limits', () => {

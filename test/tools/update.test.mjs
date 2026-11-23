@@ -67,6 +67,19 @@ test('B18 §10-4: 读当前任务 → 重建 base spec → patch 覆盖 → task
   assert.deepEqual(result, { ok: true, task: { taskId: 't-1', version: 4 } })
 })
 
+test('B18 §10-4: deliveryHint 只在任务显式配置过时回读；patch 可改写', async () => {
+  const h = makeHarness()
+  seedAfterTask(h, { deliveryHint: false })
+  h.inbox.setResponder(() => ({ task: { taskId: 't-1', version: 4 } }))
+
+  await h.get('trigger_update').execute({ taskId: 't-1', patch: { name: '改名' } }, makeExec())
+  assert.equal(commandsOf(h.inbox)[0].spec.deliveryHint, false)
+  assert.equal(commandsOf(h.inbox)[0].spec.name, '改名')
+
+  await h.get('trigger_update').execute({ taskId: 't-1', patch: { deliveryHint: true } }, makeExec())
+  assert.equal(commandsOf(h.inbox)[1].spec.deliveryHint, true)
+})
+
 test('B18 §10-4: canonical → spec 还原（at/event/variable/shell + 缺省 null 字段）', async () => {
   const h = makeHarness()
   const tool = h.get('trigger_update')

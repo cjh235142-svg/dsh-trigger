@@ -32,6 +32,7 @@ const SPEC_FIELDS = new Set([
   'delayMs',
   'maxPerDay',
   'maxTotal',
+  'deliveryHint',
   'taskId',
 ])
 
@@ -499,6 +500,9 @@ export function translateTaskSpec(spec, options) {
   if (spec.available !== undefined && typeof spec.available !== 'boolean') {
     throw invalidInput('spec.available 只允许 boolean')
   }
+  if (spec.deliveryHint !== undefined && typeof spec.deliveryHint !== 'boolean') {
+    throw invalidInput('spec.deliveryHint 只允许 boolean')
+  }
   if (!isPlainObject(spec.trigger)) {
     throw invalidInput('spec.trigger 必须是 plain object')
   }
@@ -535,6 +539,9 @@ export function translateTaskSpec(spec, options) {
   }
   if (name !== undefined) {
     config.name = name
+  }
+  if (spec.deliveryHint !== undefined) {
+    config.deliveryHint = spec.deliveryHint
   }
   return config
 }

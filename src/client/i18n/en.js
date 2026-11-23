@@ -359,6 +359,8 @@ export const en = Object.freeze({
   'form.namePlaceholder': 'e.g. Morning report',
   'form.nameHint': 'When empty, the first 8 characters of the task ID are shown.',
   'form.available': 'Task enabled',
+  'form.deliveryHint': 'Mark deliveries as trigger messages',
+  'form.deliveryHintHint': 'On by default: the delivered text is wrapped in a marker so the agent knows it came from a trigger. Turn off to deliver the raw text.',
   'form.filter': 'Filter expression (optional)',
   'form.filterHint': 'Evaluated after the trigger; empty always passes.',
   'form.actions': 'Actions',

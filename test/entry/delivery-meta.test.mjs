@@ -23,7 +23,7 @@ function makeDelivery() {
 
 test('delivery-meta: 无 meta → source={kind:"trigger"}（旧行为不变）', async () => {
   const { h, delivery } = makeDelivery()
-  await delivery.sendPrompt('sess-1', '你好')
+  await delivery.sendPrompt('sess-1', '你好', null, { framing: false })
 
   assert.deepEqual(h.messages[0], {
     content: [{ type: 'text', text: '你好' }],
@@ -41,7 +41,7 @@ test('delivery-meta: 完整 meta → source 含全部白名单字段，firedAt �
     triggerType: 'after',
     firedAt: 1_700_000_123_456.9,
     isDelayWake: true,
-  })
+  }, { framing: false })
 
   assert.deepEqual(h.messages[0].source, {
     kind: 'trigger',
@@ -50,7 +50,7 @@ test('delivery-meta: 完整 meta → source 含全部白名单字段，firedAt �
     triggerType: 'after',
     firedAt: 1_700_000_123_456,
     isDelayWake: true,
-  })
+  }, { framing: false })
 })
 
 test('delivery-meta: 非法字段被丢弃，未知键不进入 source', async () => {

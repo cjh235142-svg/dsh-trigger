@@ -465,6 +465,7 @@ export function emptyForm(options = {}) {
     trigger: { ...emptyTrigger(), delayMs: '60000' },
     name: '',
     available: true,
+    deliveryHint: true,
     eventsText: '',
     filter: '',
     actions: [],
@@ -569,6 +570,7 @@ export function formFromDetail(detail) {
     trigger,
     name: typeof source.name === 'string' ? source.name : '',
     available: source.available !== false,
+    deliveryHint: source.deliveryHint !== false,
     eventsText: eventText,
     filter: typeof source.filterConfig === 'string' ? source.filterConfig : '',
     actions: typeof actionConfig === 'string' && actionConfig.trim() !== ''
@@ -715,6 +717,7 @@ export function buildSpec(form) {
   const spec = { trigger: buildTrigger(source) }
 
   spec.available = source.available !== false
+  spec.deliveryHint = source.deliveryHint !== false
   // Preserve the user's name verbatim (including leading/trailing spaces); only
   // the emptiness check uses `.trim()`, so an all-whitespace name is omitted.
   const name = rawText(source.name)
@@ -756,6 +759,7 @@ export function buildPatch(form, _original = undefined) {
     delayMs: optionalInteger(source.delayMs) ?? null,
     maxPerDay: optionalInteger(source.maxPerDay) ?? null,
     maxTotal: optionalInteger(source.maxTotal) ?? null,
+    deliveryHint: source.deliveryHint !== false,
   }
   if (typeof spec.name === 'string') patch.name = spec.name
   return patch
@@ -771,6 +775,7 @@ const DIRTY_FORM_FIELDS = Object.freeze([
   'atMode',
   'name',
   'available',
+  'deliveryHint',
   'eventsText',
   'filter',
   'delayMs',

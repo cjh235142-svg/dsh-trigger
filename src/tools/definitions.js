@@ -304,6 +304,10 @@ export function createDefinitions(options) {
           maxPerDay: { type: 'integer', description: '每日执行次数上限' },
           maxTotal: { type: 'integer', description: '总执行次数上限' },
           available: { type: 'boolean', description: '是否启用；缺省 true' },
+          deliveryHint: {
+            type: 'boolean',
+            description: '投递时加“[TRIGGER DELIVERY]”围栏提示 agent 这是触发器消息；缺省 true，false = 原文投递',
+          },
         },
         output: JSON_OUTPUT,
         async execute(args, exec) {
@@ -356,7 +360,7 @@ export function createDefinitions(options) {
             additionalProperties: true,
             required: true,
             description:
-              '要修改的字段：available/name/events/filter/actions/delayMs/maxPerDay/maxTotal/trigger（trigger 需完整规格）',
+              '要修改的字段：available/name/events/filter/actions/delayMs/maxPerDay/maxTotal/deliveryHint/trigger（trigger 需完整规格）',
           },
         },
         output: JSON_OUTPUT,
