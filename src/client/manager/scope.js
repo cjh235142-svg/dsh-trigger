@@ -18,7 +18,7 @@
  */
 export function resolveActiveSessionId(ctx) {
   try {
-    const sessions = ctx?.get?.('sessions')
+    const sessions = ctx?.sessions ?? ctx?.get?.('sessions')
     const snapshot = sessions?.list?.getSnapshot?.()
     const rows = snapshot?.byId
     if (rows === null || typeof rows !== 'object') return null

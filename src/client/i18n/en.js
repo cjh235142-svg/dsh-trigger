@@ -57,7 +57,7 @@ export const en = Object.freeze({
   'dashboard.emptyDescriptionGlobal': 'Create a global or session trigger to see the aggregated calendar, delayed tasks and statistics here.',
   'dashboard.emptyAction': 'Create task',
   'dashboard.legend': '~ = approximate time',
-  'dashboard.hint': 'Dashboard refreshes every 2 seconds',
+  'dashboard.hint': 'Refreshes when you enter the page or modify tasks; use Refresh for external changes',
   'dashboard.pollDegraded': 'Auto refresh is degraded; retrying',
 
   'calendar.month': 'Month',
@@ -148,7 +148,6 @@ export const en = Object.freeze({
   'tasks.state': 'Today {today} · total {total}',
   'tasks.approxHint': 'Random or polled trigger; the time is not exact',
   'tasks.created': 'Task created',
-  'tasks.createdListOnly': 'Task created (switched to the task list; no session is open for the detail tab)',
   'tasks.openFailed': 'Cannot open details: no session is open',
   'tasks.deleted': 'Task deleted',
   'tasks.created': 'Task created',

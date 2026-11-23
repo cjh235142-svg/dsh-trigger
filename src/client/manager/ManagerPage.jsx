@@ -263,11 +263,13 @@ export function ManagerPage({
               sessionId: task.sessionId ?? null,
               taskId: task.taskId,
             }
-            // Land on the task list so the created task is visible even when
-            // no conversation/sidebar session exists to host the detail tab.
+            // Land on the task list so the created task is visible. The detail
+            // tab lives in the conversation's right sidebar, which is not
+            // mounted while the global manager page is showing — attempting it
+            // is best-effort and must not produce a "no session" error notice.
             setTab('tasks')
-            const opened = openTaskDetail?.(target) === true
-            setNotice(t(opened ? 'tasks.created' : 'tasks.createdListOnly'))
+            openTaskDetail?.(target)
+            setNotice(t('tasks.created'))
           }}
         />
       ) : null}

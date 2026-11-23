@@ -97,12 +97,12 @@ test('committed lib/client.js registers a working CJS factory', () => {
   assert.equal(exports.TASK_TAB_KIND, 'trigger-task')
 })
 
-test('hard inject list keeps optional UI packages out (P7 D-P7-5)', () => {
+test('hard inject list includes the UI packages the decorations require (v1.3)', () => {
   const { exports } = loadClientBundle()
   assert.ok(Array.isArray(exports.inject))
   assert.deepEqual(
     [...exports.inject].sort(),
-    ['locale', 'remote', 'sidebarRight', 'sidebarRightTabs', 'slots'],
+    ['layout', 'locale', 'remote', 'sessions', 'sidebarRight', 'sidebarRightTabs', 'slots', 'uiConversation', 'uiWorkspace'],
   )
 })
 
@@ -214,12 +214,12 @@ function createFakeCtx(options = {}) {
   return { ctx, state }
 }
 
-test('apply without optional UI packages still registers manager, sidebar and detail', async () => {
+test('apply without UI services (fake ctx skips gating) still registers manager, sidebar and detail', async () => {
   const { ctx, state } = createFakeCtx()
   const { exports } = loadClientBundle()
 
   const dispose = await exports.apply(ctx)
-  assert.deepEqual([...state.injected], ['remote.trigger', 'slots', 'locale', 'sidebarRight', 'sidebarRightTabs'])
+  assert.deepEqual([...state.injected], ['remote.trigger', 'slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'uiConversation', 'sessions', 'layout', 'uiWorkspace'])
   assert.ok(state.seats.includes('main'), 'manager page seat')
   assert.ok(state.seats.includes('sidebar.panellist'), 'sidebar entry seat')
   assert.ok(state.seats.includes('sidebar.right.pane.tab'), 'task detail body seat')

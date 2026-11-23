@@ -50,10 +50,12 @@ export const TASK_TAB_KIND = 'trigger-task'
  * this list: it only exists after `$mount`, so the plugin waits for it with
  * `ctx.inject` inside `apply`.
  *
- * `uiConversation`, `sessions` and `layout` are deliberately NOT hard
- * dependencies (P7 §2, D-P7-5): profiles without those UI packages still get
- * the manager page, the task detail tab and the sidebar entry. `apply` reads
- * them through `ctx.get()` and only skips the decorations they own.
+ * `uiConversation`, `sessions` and `layout` are required for the P7 entry
+ * decorations (session chip / row marks / chat marker / scope switching). On
+ * this Host, Cordis services only become visible to a plugin context through
+ * `inject`; `ctx.get()` alone returns undefined. They are therefore part of
+ * the service list again (v1.3): the standard Web profile always provides
+ * them; a host without them cannot render the shell decorations anyway.
  */
 export const inject = [
   'remote',
@@ -61,6 +63,10 @@ export const inject = [
   'locale',
   'sidebarRight',
   'sidebarRightTabs',
+  'uiConversation',
+  'sessions',
+  'layout',
+  'uiWorkspace',
 ]
 
 /**
@@ -69,6 +75,14 @@ export const inject = [
  * @returns {any | null}
  */
 function readOptionalService(ctx, name) {
+  try {
+    // Injected Cordis services are exposed as context properties on the client;
+    // `ctx.get()` does not necessarily surface them there.
+    const direct = ctx?.[name]
+    if (direct !== undefined && direct !== null) return direct
+  } catch {
+    // Fall through to the registry read.
+  }
   try {
     return typeof ctx?.get === 'function' ? ctx.get(name) ?? null : null
   } catch {
@@ -171,6 +185,10 @@ export async function apply(ctx) {
       'locale',
       'sidebarRight',
       'sidebarRightTabs',
+      'uiConversation',
+      'sessions',
+      'layout',
+      'uiWorkspace',
     ], (child) => {
       const t = safeT(child.locale.bind(MANAGER_NS))
       const tPanel = safeT(child.locale.bind(NS))
@@ -181,6 +199,7 @@ export async function apply(ctx) {
         uiConversation: readOptionalService(child, 'uiConversation'),
         sessions: readOptionalService(child, 'sessions'),
         layout: readOptionalService(child, 'layout'),
+        uiWorkspace: readOptionalService(child, 'uiWorkspace'),
       }
       for (const name of Object.keys(services)) {
         if (services[name] === null) warnServiceUnavailable(name)
@@ -233,15 +252,38 @@ export async function apply(ctx) {
           ? options.sessionId
           : null
         if (scope === 'session' && sessionId === null) return false
+        const open = () => child.sidebarRight.openTab(TASK_TAB_KIND, {
+          params: { scope, sessionId, taskId },
+          revealIfOpened: true,
+        })
         try {
-          child.sidebarRight.openTab(TASK_TAB_KIND, {
-            params: { scope, sessionId, taskId },
-            revealIfOpened: true,
-          })
+          open()
           return true
         } catch {
-          // No on-screen session / no sidebar: the manager page still works.
-          return false
+          // The right sidebar only exists while a conversation is on screen.
+          // The manager page is a global panel, so switch to the task's Session
+          // first (host-native path, same as ui-schedule opening its detail).
+          const targetSessionId = scope === 'session' ? sessionId : resolveActiveSessionId(child)
+          if (typeof targetSessionId !== 'string' || targetSessionId === '') return false
+          try {
+            services.layout?.selectPanel?.(null)
+          } catch {
+            // No layout service: try the workspace switch anyway.
+          }
+          try {
+            services.uiWorkspace?.openSession?.(targetSessionId)
+          } catch {
+            return false
+          }
+          // The conversation mounts on the next frame; retry once after it.
+          setTimeout(() => {
+            try {
+              open()
+            } catch {
+              // Still no sidebar (e.g. no session view); silently give up.
+            }
+          }, 200)
+          return true
         }
       }
 
@@ -381,6 +423,9 @@ export async function apply(ctx) {
               sessionId: typeof sessionId === 'string' && sessionId !== ''
                 ? sessionId
                 : resolveActiveSessionId(child),
+              // Slot injection can run before the main view retains a session;
+              // the chip resolves it again on every render.
+              getSessionId: () => resolveActiveSessionId(child),
               store,
               t,
               open: openSessionScope,

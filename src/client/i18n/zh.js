@@ -60,7 +60,7 @@ export const zh = Object.freeze({
   'dashboard.emptyDescriptionGlobal': '创建全局任务或会话任务后，这里会汇总显示日历、Delay 任务与执行统计。',
   'dashboard.emptyAction': '创建任务',
   'dashboard.legend': '约 = 时间不精确',
-  'dashboard.hint': '看板每 2 秒自动刷新',
+  'dashboard.hint': '进入页面或修改任务后自动刷新；外部变更请点“刷新”',
   'dashboard.pollDegraded': '自动刷新暂时不可用，正在重试',
 
   'calendar.month': '月',
@@ -151,7 +151,6 @@ export const zh = Object.freeze({
   'tasks.state': '今日 {today} · 累计 {total}',
   'tasks.approxHint': '随机或轮询触发，时间不精确',
   'tasks.created': '任务已创建',
-  'tasks.createdListOnly': '任务已创建（已切换到任务列表；当前没有可显示详情的会话）',
   'tasks.openFailed': '无法打开详情：当前没有打开的会话',
   'tasks.deleted': '任务已删除',
   'tasks.created': '任务已创建',

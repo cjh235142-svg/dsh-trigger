@@ -49,10 +49,19 @@ test('createTriggerRemote forwards all 24 methods unchanged', async () => {
   const remote = createTriggerRemote({ ctx: { remote: host } })
   assert.deepEqual(Object.keys(remote).sort(), [...CONTRACT_METHODS].sort())
 
+  const zeroArg = new Set(
+    INVOCATION_SPECS.filter((spec) => spec.parameters.length === 0).map((spec) => spec.method),
+  )
   for (const method of CONTRACT_METHODS) {
     const request = { method, nested: { value: 1 } }
     const result = await remote[method](request)
     assert.equal(host.calls.at(-1).method, method)
+    if (zeroArg.has(method)) {
+      // Typert enforces exact argument counts: zero-parameter methods are called
+      // with no argument at all.
+      assert.equal(host.calls.at(-1).request, undefined, `${method} forwards no argument`)
+      continue
+    }
     // Identity: no copying, renaming, or defaults.
     assert.equal(host.calls.at(-1).request, request)
     assert.equal(result.request, request)
@@ -66,6 +75,26 @@ test('createTriggerRemote preserves omitted arguments as undefined', async () =>
   await remote.changes()
   assert.equal(host.calls.at(-2).request, undefined)
   assert.equal(host.calls.at(-1).request, undefined)
+})
+
+test('createTriggerRemote calls zero-parameter methods without an argument', async () => {
+  const host = createHostNamespace()
+  const remote = createTriggerRemote({ ctx: { remote: host } })
+  await remote.catalogSessions()
+  await remote.pools()
+  await remote.security()
+  await remote.runtimeInfo()
+  assert.deepEqual(host.calls.map((call) => call.request), [undefined, undefined, undefined, undefined])
+})
+
+test('createTriggerRemote unwraps Typert RemoteResult and throws its error', async () => {
+  const host = {
+    dashboard: async () => ({ ok: true, value: { items: [1] } }),
+    pools: async () => ({ ok: false, error: { code: 'trigger/storage-error', message: 'boom' } }),
+  }
+  const remote = createTriggerRemote({ ctx: { remote: { trigger: host } } })
+  assert.deepEqual(await remote.dashboard({ from: 1, to: 2 }), { items: [1] })
+  await assert.rejects(remote.pools(), (error) => error.code === 'trigger/storage-error')
 })
 
 test('createTriggerRemote honours a non-default namespace', async () => {

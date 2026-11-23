@@ -7,7 +7,7 @@
  * the Host owns scope defaults, limits and validation.
  */
 
-import { REMOTE_NAMESPACE } from '../../ui-api/remote-spec.js'
+import { INVOCATION_SPECS, REMOTE_NAMESPACE } from '../../ui-api/remote-spec.js'
 
 /** Remote namespace managed by this plugin. */
 export const REMOTE_NAMESPACE_KEY = REMOTE_NAMESPACE
@@ -144,10 +144,42 @@ export function createTriggerRemote({ ctx, namespace = REMOTE_NAMESPACE }) {
   if (service === undefined || service === null || typeof service !== 'object') {
     throw new Error(`remote.${namespace} is not mounted`)
   }
+  // Typert enforces exact argument counts: a descriptor with no parameters is
+  // called with zero arguments (`trigger/pools expected 0 argument(s), got 1`).
+  const zeroArg = new Set(
+    INVOCATION_SPECS
+      .filter((spec) => spec.parameters.length === 0)
+      .map((spec) => spec.method),
+  )
+  /**
+   * Call one mounted method. Typert's mounted client namespace returns a
+   * `RemoteResult` wrapper (`{ok:true,value}` / `{ok:false,error}`), not the
+   * business value: unwrap it here so the rest of the app (and the contract
+   * facade) always sees plain values and thrown RemoteErrors. A plain return
+   * (fake remote used by tests) is passed through unchanged.
+   *
+   * @param {string} method
+   * @param {any[]} args
+   * @returns {Promise<any>}
+   */
+  async function invoke(method, args) {
+    const result = await service[method](...args)
+    if (result !== null && typeof result === 'object'
+      && typeof result.ok === 'boolean'
+      && (Object.prototype.hasOwnProperty.call(result, 'value')
+        || Object.prototype.hasOwnProperty.call(result, 'error'))) {
+      if (result.ok === true) return result.value
+      throw result.error
+    }
+    return result
+  }
+
   /** @type {Record<string, (request?: any) => Promise<any>>} */
   const remote = {}
   for (const method of REMOTE_METHODS) {
-    remote[method] = (request) => service[method](request)
+    remote[method] = zeroArg.has(method)
+      ? () => invoke(method, [])
+      : (request) => invoke(method, [request])
   }
   return remote
 }

@@ -118,10 +118,13 @@ export const STYLE_TEXT = `
 
 .dsh-trigger-tabs {
   display: flex;
+  flex: 0 0 auto;
+  min-height: 39px;
   align-items: center;
   gap: 4px;
   border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.08));
   overflow-x: auto;
+  overflow-y: hidden;
 }
 .dsh-trigger-tab {
   appearance: none;

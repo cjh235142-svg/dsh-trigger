@@ -407,7 +407,7 @@ async function main() {
   const module = loadClientModule()
   assert.deepEqual(
     [...module.exports.inject].sort(),
-    ['locale', 'remote', 'sidebarRight', 'sidebarRightTabs', 'slots'],
+    ['layout', 'locale', 'remote', 'sessions', 'sidebarRight', 'sidebarRightTabs', 'slots', 'uiConversation', 'uiWorkspace'],
     'inject list',
   )
   log(`PASS  A  module factory: id=${module.id} apply()+inject(${module.exports.inject.length})`)
