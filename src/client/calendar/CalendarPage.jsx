@@ -140,6 +140,9 @@ export function CalendarPage({
   )
   const selectedItems = selectedDayItems(selectedBucket(buckets, selected.key))
   const layout = calendarLayoutFor(containerWidth)
+  // Summary cards: three per row when there is room, otherwise one per row —
+  // never an orphan 2+1 row (P9 UX fix).
+  const summaryColumns = containerWidth >= 480 ? 'is-three-cols' : 'is-one-col'
   const loading = dashboard === null || dashboard === undefined
 
   /** Open the in-place config dialog for one trigger row. */
@@ -247,7 +250,7 @@ export function CalendarPage({
                 onSelectDay={selectDay}
               />
             </Card>
-            <div className="dsh-trigger-calendar-summaries">
+            <div className={`dsh-trigger-calendar-summaries ${summaryColumns}`}>
               <DelayCard
                 items={summaries.delays.items}
                 now={now}

@@ -204,10 +204,14 @@ export const STYLE_TEXT = `
   flex-direction: column;
   gap: 3px;
   min-height: 76px;
-  padding: 5px 6px;
-  border: 1px solid transparent;
+  padding: 4px 5px;
+  /* Constant 2px border on every cell: the selected state only changes the
+     border color, so its content never shifts. */
+  border: 2px solid transparent;
   border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-1, rgba(0, 0, 0, 0.015));
+  /* Slightly lighter than the calendar card so standalone day tiles read as
+     separate squares even though weekday labels are centered. */
+  background: var(--dsw-alias-bg-layer-2, rgba(255, 255, 255, 0.05));
   color: inherit;
   font: inherit;
   text-align: left;
@@ -216,19 +220,14 @@ export const STYLE_TEXT = `
 }
 .dsh-trigger-cal-cell:hover { border-color: var(--dsw-alias-border-l3, rgba(0, 0, 0, 0.16)); }
 .dsh-trigger-cal-cell:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #4d6bfe); outline-offset: 1px; }
-.dsh-trigger-cal-cell.is-outside { opacity: 0.45; }
+.dsh-trigger-cal-cell.is-outside { opacity: 0.45; background: transparent; }
 .dsh-trigger-cal-cell.is-today {
   background: var(--dsw-alias-state-business-primary, #4d6bfe);
   border-color: transparent;
   color: #fff;
 }
 .dsh-trigger-cal-cell.is-selected {
-  border: 2px solid var(--dsw-alias-state-business-primary, #4d6bfe);
-  padding: 4px 5px;
-}
-.dsh-trigger-cal-cell.is-selected.is-today {
-  border-color: #fff;
-  box-shadow: 0 0 0 2px var(--dsw-alias-state-business-primary, #4d6bfe);
+  border-color: var(--dsw-alias-state-business-primary, #4d6bfe);
 }
 .dsh-trigger-cal-day { font-size: 11px; font-weight: 600; color: var(--dsw-alias-label-secondary, #5c626b); }
 .dsh-trigger-cal-cell.is-today .dsh-trigger-cal-day { color: #fff; }
@@ -255,13 +254,12 @@ export const STYLE_TEXT = `
   flex-direction: column;
   gap: 4px;
   min-height: 120px;
-  padding: 6px;
-  border: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.08));
+  padding: 5px;
+  border: 2px solid var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.08));
   border-radius: 8px;
 }
 .dsh-trigger-week-day.is-today { background: var(--dsw-alias-state-business-primary, #4d6bfe); border-color: transparent; color: #fff; }
-.dsh-trigger-week-day.is-selected { border: 2px solid var(--dsw-alias-state-business-primary, #4d6bfe); padding: 5px; }
-.dsh-trigger-week-day.is-selected.is-today { border-color: #fff; box-shadow: 0 0 0 2px var(--dsw-alias-state-business-primary, #4d6bfe); }
+.dsh-trigger-week-day.is-selected { border-color: var(--dsw-alias-state-business-primary, #4d6bfe); }
 .dsh-trigger-week-day.is-today .dsh-trigger-week-head { color: #fff; }
 .dsh-trigger-week-day.is-today .dsh-trigger-cal-chip { background: rgba(255, 255, 255, 0.22); color: #fff; }
 .dsh-trigger-week-head { font-size: 11px; color: var(--dsw-alias-label-secondary, #5c626b); }
@@ -1106,10 +1104,12 @@ export const STYLE_TEXT = `
 .dsh-trigger-calendar-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .dsh-trigger-calendar-summaries {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
   align-items: stretch;
 }
+/* All three in one row, or all stacked — never 2+1 (design P9 §12). */
+.dsh-trigger-calendar-summaries.is-three-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dsh-trigger-calendar-summaries.is-one-col { grid-template-columns: minmax(0, 1fr); }
 .dsh-trigger-calendar-summaries > .dsh-trigger-card { display: flex; flex-direction: column; min-width: 0; }
 .dsh-trigger-calendar-summaries .dsh-trigger-card-body {
   display: flex;
@@ -1177,7 +1177,7 @@ export const STYLE_TEXT = `
 .dsh-trigger-config-dialog { display: flex; flex-direction: column; gap: 12px; width: min(720px, 92vw); max-height: 88vh; overflow: auto; }
 .dsh-trigger-config-infobar { display: flex; align-items: center; gap: 8px; justify-content: space-between; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: var(--dsw-alias-interactive-bg-hover, #ffffff0a); font-size: 12px; }
 .dsh-trigger-config-infobar-actions { display: flex; gap: 6px; }
-.dsh-trigger-config-fields { display: flex; flex-direction: column; gap: 12px; }
+.dsh-trigger-config-fields { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .dsh-trigger-config-section {
   display: flex;
   flex-direction: column;

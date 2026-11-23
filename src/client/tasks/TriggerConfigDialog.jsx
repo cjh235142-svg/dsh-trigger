@@ -353,9 +353,9 @@ export function TriggerConfigDialog({
 
   const scopeText = targetScope === 'global'
     ? t('scope.globalFixed')
-    : sessionLabel !== null && sessionLabel !== undefined && sessionLabel !== ''
-      ? `${sessionLabel} (${targetSessionId})`
-      : String(targetSessionId ?? '')
+    : (sessionLabel !== null && sessionLabel !== undefined && sessionLabel !== ''
+        ? sessionLabel
+        : t('sessionPanel.untitled'))
   const typeOptions = TRIGGER_TYPES.map((type) => ({ value: type, label: t(`triggerType.${type}`) }))
   const unitOptions = DELAY_UNITS.map((unit) => ({ value: unit.value, label: t(unit.labelKey) }))
 
