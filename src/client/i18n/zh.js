@@ -247,6 +247,7 @@ export const zh = Object.freeze({
 
   'records.filter.task': '任务',
   'records.filter.allTasks': '全部任务',
+  'records.filter.unknownTask': '任务 {id}（已删除）',
   'records.filter.result': '结果',
   'records.filter.time': '时间范围',
   'records.filter.today': '今天',

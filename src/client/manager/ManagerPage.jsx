@@ -112,6 +112,16 @@ export function ManagerPage({
     if (taskId !== null) setConfig({ mode: 'view', taskId })
   }
 
+  /**
+   * Manual tab switch: drop the one-shot "open records for this task" intent.
+   * Without this the filter from a previous 「触发记录」 click survived every
+   * later Records-tab visit until a full page refresh (#20).
+   */
+  const changeTab = (next) => {
+    setRecordTaskId(null)
+    setTab(resolveTabKey(next))
+  }
+
   /** Open the create dialog in place; global scope is fixed (design §2.1/§5). */
   const requestCreate = () => {
     if (typeof openConfig === 'function') {
@@ -208,7 +218,7 @@ export function ManagerPage({
         </div>
       </header>
 
-      <Tabs tabs={tabs} value={tab} onChange={setTab} ariaLabel={t('tabs.aria')} />
+      <Tabs tabs={tabs} value={tab} onChange={changeTab} ariaLabel={t('tabs.aria')} />
       {storeError === null ? null : (
         <ErrorBar
           error={storeError}

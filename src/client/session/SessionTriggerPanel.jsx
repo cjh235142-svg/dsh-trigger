@@ -172,6 +172,17 @@ export function SessionTriggerPanel({
     setPage('records')
   }
 
+  /**
+   * Manual page switch: clear the one-shot task filter intent so a later
+   * Records visit is not stuck on the previous 「触发记录」 task (#20).
+   *
+   * @param {string} next
+   */
+  function changePage(next) {
+    setRecordTaskId(null)
+    setPage(next)
+  }
+
   function handleSaved() {
     try {
       store.refreshNow()
@@ -198,7 +209,7 @@ export function SessionTriggerPanel({
         </div>
       </header>
 
-      <Tabs tabs={tabs} value={page} onChange={setPage} ariaLabel={t('sessionPanel.title')} />
+      <Tabs tabs={tabs} value={page} onChange={changePage} ariaLabel={t('sessionPanel.title')} />
 
       <div className="dsh-trigger-session-toolbar">
         <Button variant="quiet" onClick={() => onOpenGlobal?.()}>{t('sessionPanel.openGlobal')}</Button>

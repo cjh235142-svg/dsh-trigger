@@ -945,12 +945,41 @@ async function main() {
                 'Security ready renders the editor',
               )
             }
+            if (state === 'ready' && tab.name === 'Records') {
+              // P10b #20: filters carry visible labels so an auto-applied task
+              // filter (from 「触发记录」) is obviously a filter.
+              for (const key of ['records.filter.task', 'records.filter.result', 'records.filter.time']) {
+                hasText(handle.container, t(key), `Records filter label ${key}`)
+              }
+            }
           } finally {
             await handle.unmount()
           }
         }
       }
       log('PASS  C4 Records/Variables/Pools/Security: loading + empty + error + ready')
+    }
+
+    /* ---- C4b Records one-shot task filter: unknown/deleted task label ---- */
+    {
+      const remote = B.createFakeRemote()
+      const handle = await mount(h(B.RecordsTab, {
+        remote,
+        snapshot: snapshotFor(),
+        t,
+        locale: 'zh',
+        initialTaskId: '962c7e14-0000-0000-0000-000000000000',
+      }))
+      try {
+        hasText(
+          handle.container,
+          t('records.filter.unknownTask', { id: '962c7e14' }),
+          'deleted task filter is labelled instead of a bare id',
+        )
+      } finally {
+        await handle.unmount()
+      }
+      log('PASS  C4b RecordsTaskFilter: deleted task filter is explained')
     }
 
     /* ---- shared store for the P7 decorations ----

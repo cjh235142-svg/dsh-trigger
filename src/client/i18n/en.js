@@ -244,6 +244,7 @@ export const en = Object.freeze({
 
   'records.filter.task': 'Task',
   'records.filter.allTasks': 'All tasks',
+  'records.filter.unknownTask': 'Task {id} (deleted)',
   'records.filter.result': 'Result',
   'records.filter.time': 'Time range',
   'records.filter.today': 'Today',

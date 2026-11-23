@@ -131,6 +131,23 @@ export function RecordsTab({
     ? filterState.values
     : { ...filterState.values, taskId: '' }
 
+  // `initialTaskId` is a one-shot navigation intent. The manager unmounts the
+  // tab on switch, but the session panel keeps it mounted: apply the intent when
+  // the prop arrives so 「触发记录」 also filters while already on this page.
+  const appliedInitialTaskRef = useRef(null)
+  useEffect(() => {
+    if (typeof initialTaskId !== 'string' || initialTaskId === '') return
+    if (appliedInitialTaskRef.current === initialTaskId) return
+    appliedInitialTaskRef.current = initialTaskId
+    setFilterState((previous) => ({
+      scopeKey,
+      values: {
+        ...(previous.scopeKey === scopeKey ? previous.values : DEFAULT_RECORD_FILTERS),
+        taskId: initialTaskId,
+      },
+    }))
+  }, [initialTaskId, scopeKey])
+
   const [page, setPage] = useState(createHistoryState)
   const [firstPage, setFirstPage] = useState({ token: null, status: 'idle', error: null })
   const [retryToken, setRetryToken] = useState(0)
@@ -383,7 +400,10 @@ export function RecordsTab({
   )
   const taskOptions = [{ value: '', label: t('records.filter.allTasks') }]
   if (filters.taskId !== '' && !sortedTasks.some((task) => task.taskId === filters.taskId)) {
-    taskOptions.push({ value: filters.taskId, label: filters.taskId.slice(0, 8) })
+    taskOptions.push({
+      value: filters.taskId,
+      label: t('records.filter.unknownTask', { id: filters.taskId.slice(0, 8) }),
+    })
   }
   for (const task of sortedTasks) {
     taskOptions.push({ value: task.taskId, label: taskLabel(task) })
@@ -473,24 +493,33 @@ export function RecordsTab({
     <div className="dsh-trigger-records">
       <div className="dsh-trigger-toolbar">
         <div className="dsh-trigger-toolbar-group">
-          <Select
-            aria-label={t('records.filter.task')}
-            value={filters.taskId}
-            options={taskOptions}
-            onChange={(event) => patchFilters({ taskId: event.target.value })}
-          />
-          <Select
-            aria-label={t('records.filter.result')}
-            value={filters.result}
-            options={resultOptions}
-            onChange={(event) => patchFilters({ result: event.target.value })}
-          />
-          <Select
-            aria-label={t('records.filter.time')}
-            value={filters.range}
-            options={timeOptions}
-            onChange={(event) => patchFilters({ range: event.target.value })}
-          />
+          <label className="dsh-trigger-filter-labeled">
+            <span className="dsh-trigger-filter-label">{t('records.filter.task')}</span>
+            <Select
+              aria-label={t('records.filter.task')}
+              value={filters.taskId}
+              options={taskOptions}
+              onChange={(event) => patchFilters({ taskId: event.target.value })}
+            />
+          </label>
+          <label className="dsh-trigger-filter-labeled">
+            <span className="dsh-trigger-filter-label">{t('records.filter.result')}</span>
+            <Select
+              aria-label={t('records.filter.result')}
+              value={filters.result}
+              options={resultOptions}
+              onChange={(event) => patchFilters({ result: event.target.value })}
+            />
+          </label>
+          <label className="dsh-trigger-filter-labeled">
+            <span className="dsh-trigger-filter-label">{t('records.filter.time')}</span>
+            <Select
+              aria-label={t('records.filter.time')}
+              value={filters.range}
+              options={timeOptions}
+              onChange={(event) => patchFilters({ range: event.target.value })}
+            />
+          </label>
           {filters.range === 'custom' ? (
             <span className="dsh-trigger-records-dates">
               <Input
