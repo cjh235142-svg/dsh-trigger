@@ -209,8 +209,29 @@ export function sessionChipText(entry, now, t) {
 }
 
 /**
+ * Resolve the header-chip view for one session, even when the catalog snapshot
+ * does not contain the row yet (a session created after the last store refresh).
+ *
+ * v1.2 keeps the session entry permanently discoverable, so a missing catalog
+ * row must render the idle chip instead of nothing; a missing session id still
+ * renders nothing.
+ *
+ * @param {{ bySessionId?: Record<string, any> } | null | undefined} sessions
+ * @param {string | null | undefined} sessionId
+ * @param {number} now
+ * @param {(key: string, params?: Record<string, unknown>) => string} t
+ * @returns {ReturnType<typeof sessionChipText>}
+ */
+export function sessionChipView(sessions, sessionId, now, t) {
+  if (typeof sessionId !== 'string' || sessionId === '') return null
+  const entry = sessionEntry(sessions, sessionId)
+  if (entry !== null) return sessionChipText(entry, now, t)
+  return sessionChipText({ total: 0, active: 0, nextAt: null }, now, t)
+}
+
+/**
  * Task list for the hover card: de-duplicated by task id, real next runs first
- * (ascending), unscheduled tasks last, capped at `limit`.
+ * (ascending), unscheduled tasks last, capped by `limit`.
  *
  * @param {unknown} tasks
  * @param {number} [limit]

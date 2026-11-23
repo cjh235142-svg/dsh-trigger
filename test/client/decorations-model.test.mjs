@@ -23,6 +23,7 @@ import {
   mergeTurnSources,
   normalizeSessionCatalog,
   sessionChipText,
+  sessionChipView,
   sessionEntry,
   sessionSummary,
   taskTarget,
@@ -285,6 +286,25 @@ test('sessionChipText shows idle sessions and formats count plus next run', () =
 test('sessionChipText ignores invalid nextAt values', () => {
   const view = sessionChipText({ total: 1, active: 1, nextAt: Number.NaN }, NOW, t)
   assert.equal(view.label, '1 个任务')
+})
+
+test('sessionChipView keeps a new session discoverable before the catalog lists it', () => {
+  const sessions = normalizeSessionCatalog({
+    items: [{ sessionId: SESSION_A, total: 2, active: 1, nextAt: NOW + 5 * 60000 }],
+  })
+  const known = sessionChipView(sessions, SESSION_A, NOW, t)
+  assert.equal(known.idle, false)
+  assert.equal(known.label, '1 个任务 · 下次 5 分钟后')
+
+  // A session created after the last catalog refresh has no row yet.
+  const missing = sessionChipView(sessions, SESSION_B, NOW, t)
+  assert.equal(missing.idle, true)
+  assert.equal(missing.label, '触发器')
+  assert.equal(missing.summary.total, 0)
+
+  assert.equal(sessionChipView(null, SESSION_B, NOW, t).idle, true)
+  assert.equal(sessionChipView(sessions, '', NOW, t), null)
+  assert.equal(sessionChipView(sessions, null, NOW, t), null)
 })
 
 /* -------------------------------------------------------------- hover */

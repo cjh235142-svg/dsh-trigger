@@ -424,7 +424,8 @@ export async function apply(ctx) {
                 ? sessionId
                 : resolveActiveSessionId(child),
               // Slot injection can run before the main view retains a session;
-              // the chip resolves it again on every render.
+              // the chip subscribes to sessions.list and resolves it live.
+              sessions: child.sessions ?? null,
               getSessionId: () => resolveActiveSessionId(child),
               store,
               t,

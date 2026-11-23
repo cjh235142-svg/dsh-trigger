@@ -11,6 +11,7 @@
 - 跨模块契约：`backend/` 下各《…设计》文档；接口以 `src/contracts/index.js` 为准
 - P1（前端阶段的 Host 基础）：`backend/P1-宿主查询与事件详细设计.md`
 - P2（B20 Host Remote）：`backend/P2-B20-Remote详细设计.md`
+- 上游依赖问题记录：`backend/上游依赖问题-DSH压缩边界.md`（宿主 compaction 区间劈开 Turn；非本插件代码）
 
 阅读顺序（新同学/新会话）：总纲 → 实现顺序 §1–§5 → 生命周期/工具层/入口装配 → 其余模块。
 

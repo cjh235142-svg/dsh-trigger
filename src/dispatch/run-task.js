@@ -35,6 +35,34 @@ function baseDetail(context) {
   }
 }
 
+/** Prompt previews kept per record: enough to audit one delivery, bounded on disk. */
+const PROMPT_PREVIEW_LIMIT = 5
+
+/** Characters kept per prompt preview; longer prompts are cut with an ellipsis. */
+const PROMPT_PREVIEW_CHARS = 200
+
+/**
+ * Bounded previews of the delivered prompt bodies (rendered text). Records are
+ * the only plugin-owned audit trail that survives a Host context compaction,
+ * so the preview makes "what did the task deliver" answerable afterwards.
+ *
+ * @param {unknown[]} prompts
+ * @returns {string[]}
+ */
+function promptPreviews(prompts) {
+  const previews = []
+  for (const prompt of prompts) {
+    if (typeof prompt !== 'string' || prompt === '') continue
+    if (previews.length >= PROMPT_PREVIEW_LIMIT) break
+    previews.push(
+      prompt.length > PROMPT_PREVIEW_CHARS
+        ? `${prompt.slice(0, PROMPT_PREVIEW_CHARS)}…`
+        : prompt,
+    )
+  }
+  return previews
+}
+
 /**
  * @param {{ changes?: unknown }} run
  * @returns {string[]}
@@ -155,12 +183,14 @@ export async function runTask(deps, task, context) {
     const events = asArray(run.events)
     const prompts = asArray(run.prompts)
 
+    const previews = promptPreviews(prompts)
     await effects.writeState(task)
     await effects.record(task, 'executed', {
       ...baseDetail(context),
       events,
       changes: changedNames(run),
       prompts: prompts.length,
+      ...(previews.length === 0 ? {} : { promptPreviews: previews }),
     })
     await effects.deliverPrompts(task, prompts, context.trigger)
 

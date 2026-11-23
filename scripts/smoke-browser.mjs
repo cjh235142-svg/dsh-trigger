@@ -964,7 +964,8 @@ async function main() {
           await hover.unmount()
           cache.dispose()
         }
-        // Negative states: sessions without active tasks render nothing.
+        // v1.2: the session entry stays discoverable without tasks and before
+        // the catalog snapshot lists a freshly created session.
         const emptyChip = await mount(h(B.SessionTriggerChip, {
           sessionId: 'sess-none-0000',
           store: decorationStore,
@@ -973,11 +974,26 @@ async function main() {
         }))
         try {
           check(
-            emptyChip.container.querySelector('[data-trigger-session-chip]') === null,
-            'session chip hidden without tasks',
+            emptyChip.container.querySelector('[data-trigger-session-chip]') !== null,
+            'session chip rendered without tasks',
           )
+          hasText(emptyChip.container, t('decorations.chipIdle'), 'session chip idle label')
         } finally {
           await emptyChip.unmount()
+        }
+        // A missing session id still renders nothing.
+        const noSessionChip = await mount(h(B.SessionTriggerChip, {
+          sessionId: null,
+          store: decorationStore,
+          t,
+        }))
+        try {
+          check(
+            noSessionChip.container.querySelector('[data-trigger-session-chip]') === null,
+            'session chip hidden without a resolved session id',
+          )
+        } finally {
+          await noSessionChip.unmount()
         }
 
         const emptyMark = await mount(h(B.SessionRowMark, {

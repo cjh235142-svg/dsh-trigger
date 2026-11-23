@@ -66,6 +66,7 @@ test('B15 §14-1: 基本执行 → 副作用、状态与 executed 记录', async
     events: ['sess-1/e1'],
     changes: ['sess-1/x'],
     prompts: 2,
+    promptPreviews: ['hello', 'world'],
   })
 
   // 提示词按序交付（§P1：sendPrompt 第三参 meta 一并回归）。
@@ -86,6 +87,39 @@ test('B15 §14-1: 基本执行 → 副作用、状态与 executed 记录', async
     [deps.delivery.calls[0].meta, deps.delivery.calls[0].meta],
     '同一次分发共享同一份 meta',
   )
+})
+
+test('B15 §10: executed 记录带有限长投递提示词预览（截断 + 最多 5 条）', async () => {
+  const deps = makeDispatcher()
+  const longPrompt = 'x'.repeat(260)
+  const task = makeTask({
+    name: '预览',
+    action: () => ({
+      changes: new Map(),
+      events: [],
+      prompts: ['short', longPrompt, 'a', 'b', 'c', 'dropped'],
+    }),
+  })
+  deps.taskStorage.add(task)
+
+  const result = await deps.dispatcher.handleTrigger(
+    makeTriggerMessage({
+      taskId: 'task-1',
+      sessionId: 'sess-1',
+      taskVersion: 1,
+      triggerUtcTime: 1,
+    }),
+  )
+
+  assert.equal(result, RESULT.OK)
+  const [record] = deps.runStore.recordsFor('sess-1')
+  assert.equal(record.result, 'executed')
+  assert.equal(record.detail.prompts, 6)
+  assert.equal(record.detail.promptPreviews.length, 5)
+  assert.deepEqual(record.detail.promptPreviews.slice(0, 1), ['short'])
+  assert.equal(record.detail.promptPreviews[1].length, 201)
+  assert.equal(record.detail.promptPreviews[1].endsWith('…'), true)
+  assert.deepEqual(record.detail.promptPreviews.slice(2), ['a', 'b', 'c'])
 })
 
 test('B15 §14-2/§14-3: filter 不通过 → skipped 记录、无副作用；未配置 filter/action 仍算执行', async () => {

@@ -245,6 +245,15 @@ export function recordSummary(record) {
     }
     const prompts = finiteNumber(detail.prompts)
     if (prompts !== null) {
+      const previews = Array.isArray(detail.promptPreviews)
+        ? detail.promptPreviews.filter((value) => isNonEmptyString(value))
+        : []
+      if (previews.length > 0) {
+        return {
+          key: 'records.summary.promptsPreview',
+          params: { count: prompts, preview: truncateText(previews[0]) },
+        }
+      }
       return { key: 'records.summary.prompts', params: { count: prompts } }
     }
     return { key: 'records.summary.executed', params: {} }
@@ -413,11 +422,19 @@ export function detailRows(record) {
 
   const prompts = finiteNumber(detail.prompts)
   if (prompts !== null) {
-    groups.push({
-      key: 'prompts',
-      labelKey: 'records.detail.prompts',
-      rows: [{ key: 'prompts', labelKey: 'records.detail.prompts', value: prompts, kind: 'count' }],
-    })
+    const rows = [{ key: 'prompts', labelKey: 'records.detail.prompts', value: prompts, kind: 'count' }]
+    const previews = Array.isArray(detail.promptPreviews)
+      ? detail.promptPreviews.filter((value) => isNonEmptyString(value))
+      : []
+    if (previews.length > 0) {
+      rows.push({
+        key: 'promptPreviews',
+        labelKey: 'records.detail.promptPreviews',
+        value: previews,
+        kind: 'list',
+      })
+    }
+    groups.push({ key: 'prompts', labelKey: 'records.detail.prompts', rows })
   }
 
   const error = isPlainObject(detail.error) ? detail.error : null
@@ -695,6 +712,7 @@ export const RECORD_I18N_KEYS = Object.freeze([...new Set([
   'records.summary.events',
   'records.summary.changes',
   'records.summary.prompts',
+  'records.summary.promptsPreview',
   'records.summary.executed',
   'records.summary.skipped',
   'records.summary.skippedReason',
@@ -719,6 +737,7 @@ export const RECORD_I18N_KEYS = Object.freeze([...new Set([
   'records.detail.events',
   'records.detail.changes',
   'records.detail.prompts',
+  'records.detail.promptPreviews',
   'records.detail.error',
   'records.detail.errorCode',
   'records.detail.errorMessage',

@@ -11,6 +11,26 @@
  */
 
 /**
+ * Read the main-view session id from one `sessions.list` snapshot.
+ *
+ * @param {{ byId?: Record<string, any> } | null | undefined} snapshot
+ * @returns {string | null}
+ */
+export function activeSessionIdFromSnapshot(snapshot) {
+  try {
+    const rows = snapshot?.byId
+    if (rows === null || typeof rows !== 'object') return null
+    const row = Object.values(rows).find(
+      (candidate) => (candidate?.retainedBy?.mainView ?? 0) > 0,
+    )
+    const id = row?.id
+    return typeof id === 'string' && id !== '' ? id : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * Read the current session id from a shell context.
  *
  * @param {any} ctx
@@ -19,14 +39,7 @@
 export function resolveActiveSessionId(ctx) {
   try {
     const sessions = ctx?.sessions ?? ctx?.get?.('sessions')
-    const snapshot = sessions?.list?.getSnapshot?.()
-    const rows = snapshot?.byId
-    if (rows === null || typeof rows !== 'object') return null
-    const row = Object.values(rows).find(
-      (candidate) => (candidate?.retainedBy?.mainView ?? 0) > 0,
-    )
-    const id = row?.id
-    return typeof id === 'string' && id !== '' ? id : null
+    return activeSessionIdFromSnapshot(sessions?.list?.getSnapshot?.())
   } catch {
     return null
   }

@@ -356,6 +356,26 @@ test('executed summaries prefer events, then changes, then prompts', () => {
   )
 })
 
+test('executed prompt summaries prefer the delivered-prompt preview', () => {
+  assert.deepEqual(
+    recordSummary(record('executed', { prompts: 2, promptPreviews: ['hello world', 'second'] })),
+    { key: 'records.summary.promptsPreview', params: { count: 2, preview: 'hello world' } },
+  )
+  assert.deepEqual(
+    recordSummary(record('executed', { prompts: 1, promptPreviews: [] })),
+    { key: 'records.summary.prompts', params: { count: 1 } },
+  )
+  assert.deepEqual(
+    recordSummary(record('executed', { prompts: 1, promptPreviews: ['', '  '] })),
+    { key: 'records.summary.prompts', params: { count: 1 } },
+  )
+  // events/changes still win over the prompt preview in the one-line summary.
+  assert.deepEqual(
+    recordSummary(record('executed', { changes: ['x'], prompts: 1, promptPreviews: ['hi'] })),
+    { key: 'records.summary.changes', params: { count: 1, names: 'x' } },
+  )
+})
+
 test('long event/change lists are truncated with an ellipsis', () => {
   const many = Array.from({ length: 20 }, (_, index) => `event-${index}`)
   const summary = recordSummary(record('executed', { events: many }))
@@ -483,6 +503,22 @@ test('detailRows groups trigger/events/changes/prompts/error in order', () => {
   assert.equal(groups[3].rows[0].value, 2)
   assert.equal(groups[3].rows[0].kind, 'count')
   assert.deepEqual(groups[4].rows.map((row) => row.key), ['code', 'message'])
+})
+
+test('detailRows lists delivered prompt previews under the prompts group', () => {
+  const groups = detailRows(record('executed', { prompts: 2, promptPreviews: ['first', 'second'] }))
+  const prompts = groups.find((group) => group.key === 'prompts')
+  assert.deepEqual(prompts.rows.map((row) => row.key), ['prompts', 'promptPreviews'])
+  assert.equal(prompts.rows[0].value, 2)
+  assert.equal(prompts.rows[0].kind, 'count')
+  assert.deepEqual(prompts.rows[1].value, ['first', 'second'])
+  assert.equal(prompts.rows[1].kind, 'list')
+
+  const withoutPreview = detailRows(record('executed', { prompts: 1 }))
+  assert.deepEqual(
+    withoutPreview.find((group) => group.key === 'prompts').rows.map((row) => row.key),
+    ['prompts'],
+  )
 })
 
 test('detailRows drops empty values and missing groups', () => {

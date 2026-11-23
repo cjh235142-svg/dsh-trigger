@@ -72,6 +72,32 @@ export function useSessionTasks(cache, sessionId) {
 }
 
 /**
+ * Subscribe to the shell's `sessions.list` snapshot.
+ *
+ * The header chip needs this to see the main-view session appear (page load,
+ * newly created session) without waiting for an unrelated re-render.
+ *
+ * @param {{ list?: { subscribe?: Function, getSnapshot?: Function } } | null | undefined} sessionsService
+ * @returns {any}
+ */
+export function useSessionsList(sessionsService) {
+  const list = sessionsService?.list
+  const subscribe = useMemo(
+    () => (list === null || list === undefined || typeof list.subscribe !== 'function'
+      ? NOOP_SUBSCRIBE
+      : (listener) => list.subscribe(listener)),
+    [list],
+  )
+  const getSnapshot = useMemo(
+    () => (list === null || list === undefined || typeof list.getSnapshot !== 'function'
+      ? () => null
+      : () => list.getSnapshot()),
+    [list],
+  )
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
+/**
  * Re-render periodically so relative labels ("in 3m") stay fresh.
  *
  * @param {number} [intervalMs]

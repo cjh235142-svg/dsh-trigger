@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  activeSessionIdFromSnapshot,
   readCurrentSessionId,
   resolveActiveSessionId,
   resolveDefaultScope,
@@ -55,6 +56,28 @@ test('resolveActiveSessionId swallows a missing/broken shell context', () => {
     }),
     null,
   )
+})
+
+test('activeSessionIdFromSnapshot reads the sessions.list projection', () => {
+  assert.equal(
+    activeSessionIdFromSnapshot({
+      byId: { a: { id: 'a', retainedBy: { mainView: 1 } } },
+    }),
+    'a',
+  )
+  assert.equal(activeSessionIdFromSnapshot({ byId: {} }), null)
+  assert.equal(activeSessionIdFromSnapshot(null), null)
+  assert.equal(activeSessionIdFromSnapshot({ byId: null }), null)
+  assert.equal(
+    activeSessionIdFromSnapshot({ byId: { a: { id: 'a', retainedBy: { mainView: 0 } } } }),
+    null,
+  )
+  const throwing = {
+    get byId() {
+      throw new Error('projection replaced')
+    },
+  }
+  assert.equal(activeSessionIdFromSnapshot(throwing), null)
 })
 
 test('scopeForSessionId falls back to global for missing/empty ids', () => {
