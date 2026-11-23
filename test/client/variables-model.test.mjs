@@ -533,3 +533,21 @@ test('a Host ask after the client confirm asks again and retries confirmed', asy
     { scope: 'global', name: 'counter', value: null, confirmed: true },
   ])
 })
+
+/* ------------------------------------- P9 session-panel global marking */
+
+test('session panel marks global variables as read-only rows', async () => {
+  const { variableRowMode } = await import('../../src/client/session/session-model.js')
+  const globalRow = { name: 'shared.counter', value: 1, scope: 'global' }
+  const sessionRow = { name: 'local.counter', value: 2, scope: 'session' }
+  assert.deepEqual(variableRowMode(globalRow, { markGlobalScope: true }), {
+    marked: true,
+    readonly: true,
+    badgeKey: 'sessionPanel.globalVar',
+  })
+  assert.equal(variableRowMode(sessionRow, { markGlobalScope: true }).marked, false)
+  // Default (global page) must not change behaviour.
+  assert.equal(variableRowMode(globalRow, { markGlobalScope: false }).readonly, false)
+  // A global-scope dashboard never marks anything.
+  assert.equal(variableRowMode(globalRow, { markGlobalScope: true, scopeKind: 'global' }).marked, false)
+})

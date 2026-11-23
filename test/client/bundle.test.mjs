@@ -93,8 +93,8 @@ test('committed lib/client.js registers a working CJS factory', () => {
   assert.equal(exports.PANEL_KEY, 'triggers')
   assert.equal(typeof exports.apply, 'function')
   assert.equal(typeof exports.resolveActiveSessionId, 'function')
-  assert.equal(exports.TASK_TAB_ID, 'trigger-task')
-  assert.equal(exports.TASK_TAB_KIND, 'trigger-task')
+  assert.equal(exports.SESSION_PANEL_ID, 'trigger-session')
+  assert.equal(exports.SESSION_PANEL_KIND, 'trigger-session')
 })
 
 test('hard inject list includes the UI packages the decorations require (v1.3)', () => {
@@ -214,7 +214,7 @@ function createFakeCtx(options = {}) {
   return { ctx, state }
 }
 
-test('apply without UI services (fake ctx skips gating) still registers manager, sidebar and detail', async () => {
+test('apply without UI services (fake ctx skips gating) still registers manager, sidebar and the session panel', async () => {
   const { ctx, state } = createFakeCtx()
   const { exports } = loadClientBundle()
 
@@ -222,15 +222,15 @@ test('apply without UI services (fake ctx skips gating) still registers manager,
   assert.deepEqual([...state.injected], ['remote.trigger', 'slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'uiConversation', 'sessions', 'layout', 'uiWorkspace'])
   assert.ok(state.seats.includes('main'), 'manager page seat')
   assert.ok(state.seats.includes('sidebar.panellist'), 'sidebar entry seat')
-  assert.ok(state.seats.includes('sidebar.right.pane.tab'), 'task detail body seat')
-  assert.ok(state.seats.includes('sidebar.right.pane.tab.title'), 'task detail title seat')
-  assert.equal(state.tabs.length, 1, 'task detail tab remains registered')
-  assert.equal(state.tabs[0].kind, 'trigger-task')
+  assert.ok(state.seats.includes('sidebar.right.pane.tab'), 'session panel body seat')
+  assert.equal(state.tabs.length, 1, 'session panel tab type registered')
+  assert.equal(state.tabs[0].kind, 'trigger-session')
 
   // Decorations owned by the missing conversation/sessions packages are skipped.
   for (const skipped of [
     'conversation.session.header.utilities',
     'conversation.chat.turnTail',
+    'conversation.input.left',
     'sidebar.session.row.leading',
     'sidebar.session.row.hover',
   ]) {
@@ -285,9 +285,10 @@ test('apply with optional UI packages registers every decoration', async () => {
   const dispose = await exports.apply(ctx)
   for (const seat of [
     'conversation.session.header.utilities',
+    'conversation.chat.turnTail',
+    'conversation.input.left',
     'sidebar.session.row.leading',
     'sidebar.session.row.hover',
-    'conversation.chat.turnTail',
     'settings.section',
   ]) {
     assert.ok(state.seats.includes(seat), `${seat} should be registered`)

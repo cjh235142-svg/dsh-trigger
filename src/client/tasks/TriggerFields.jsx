@@ -12,6 +12,7 @@ import {
   TRIGGER_TYPES,
 } from './model.js'
 import {
+  Button,
   Checkbox,
   DateTimeInput,
   Field,
@@ -36,9 +37,21 @@ const RANDOM_KINDS = Object.freeze([
  *   t: (key: string, params?: Record<string, unknown>) => string,
  *   setTrigger: (key: string, value: any) => void,
  *   setFormField: (key: string, value: any) => void,
+ *   showTypeSelect?: boolean,
+ *   eventRows?: string[] | undefined,
+ *   onEventRowsChange?: ((rows: string[]) => void) | undefined,
  * }} props
  */
-export function TriggerFields({ form, errors, t, setTrigger, setFormField }) {
+export function TriggerFields({
+  form,
+  errors,
+  t,
+  setTrigger,
+  setFormField,
+  showTypeSelect = true,
+  eventRows = undefined,
+  onEventRowsChange = undefined,
+}) {
   const uid = useId()
   const trigger = form.trigger ?? {}
   const type = form.triggerType
@@ -60,15 +73,17 @@ export function TriggerFields({ form, errors, t, setTrigger, setFormField }) {
 
   return (
     <div className="dsh-trigger-trigger-fields">
-      <Field label={t('field.triggerType')} htmlFor={`${uid}-type`} required error={errorOf('triggerType')}>
-        <Select
-          id={`${uid}-type`}
-          data-autofocus="true"
-          value={type}
-          options={triggerOptions}
-          onChange={(event) => setFormField('triggerType', event.target.value)}
-        />
-      </Field>
+      {showTypeSelect ? (
+        <Field label={t('field.triggerType')} htmlFor={`${uid}-type`} required error={errorOf('triggerType')}>
+          <Select
+            id={`${uid}-type`}
+            data-autofocus="true"
+            value={type}
+            options={triggerOptions}
+            onChange={(event) => setFormField('triggerType', event.target.value)}
+          />
+        </Field>
+      ) : null}
 
       {type === 'at' ? (
         <>
@@ -243,14 +258,56 @@ export function TriggerFields({ form, errors, t, setTrigger, setFormField }) {
       ) : null}
 
       {type === 'event' ? (
-        <Field label={t('field.events')} htmlFor={`${uid}-events`} required error={errorOf('trigger.events')}>
-          <Textarea
-            id={`${uid}-events`}
-            rows={3}
-            value={trigger.eventsText ?? ''}
-            onChange={(event) => setTrigger('eventsText', event.target.value)}
-          />
-        </Field>
+        Array.isArray(eventRows) && typeof onEventRowsChange === 'function' ? (
+          <div className="dsh-trigger-field">
+            <span className="dsh-trigger-field-label">
+              {t('config.events')}
+              <span className="dsh-trigger-field-required" aria-hidden="true">*</span>
+            </span>
+            {errorOf('trigger.events') === undefined ? null : (
+              <p className="dsh-trigger-field-error" role="alert">{errorOf('trigger.events')}</p>
+            )}
+            <div className="dsh-trigger-event-rows">
+              {eventRows.map((row, index) => (
+                <div className="dsh-trigger-event-row" key={index}>
+                  <Input
+                    aria-label={`${t('config.events')} #${index + 1}`}
+                    placeholder={t('config.eventsPlaceholder')}
+                    value={row}
+                    onChange={(event) => {
+                      const next = eventRows.map((item, position) => (position === index ? event.target.value : item))
+                      onEventRowsChange(next)
+                    }}
+                  />
+                  <Button
+                    variant="quiet"
+                    aria-label={`${t('form.removeAction')} #${index + 1}`}
+                    onClick={() => {
+                      const next = eventRows.filter((_, position) => position !== index)
+                      onEventRowsChange(next.length === 0 ? [''] : next)
+                    }}
+                  >
+                    ×
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <div>
+              <Button variant="quiet" onClick={() => onEventRowsChange([...eventRows, ''])}>
+                + {t('config.addEvent')}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Field label={t('field.events')} htmlFor={`${uid}-events`} required error={errorOf('trigger.events')}>
+            <Textarea
+              id={`${uid}-events`}
+              rows={3}
+              value={trigger.eventsText ?? ''}
+              onChange={(event) => setTrigger('eventsText', event.target.value)}
+            />
+          </Field>
+        )
       ) : null}
 
       {type === 'variable' ? (

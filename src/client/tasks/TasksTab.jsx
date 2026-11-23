@@ -34,6 +34,7 @@ import {
  *   t: (key: string, params?: Record<string, unknown>) => string,
  *   locale: 'zh' | 'en',
  *   sessionId?: string | null,
+ *   includeGlobal?: boolean,
  *   onCreateTask?: () => void,
  *   openTaskDetail?: (options: { scope: string, sessionId: string | null, taskId: string }) => void,
  * }} props
@@ -45,6 +46,7 @@ export function TasksTab({
   t,
   locale,
   sessionId = null,
+  includeGlobal = true,
   onCreateTask = undefined,
   openTaskDetail = undefined,
 }) {
@@ -65,12 +67,12 @@ export function TasksTab({
 
   const request = useMemo(() => {
     if (canUseSessionScope) {
-      return { scope: 'session', sessionId: scopeSessionId, includeGlobal: true }
+      return { scope: 'session', sessionId: scopeSessionId, includeGlobal }
     }
     return { scope: 'global' }
-  }, [canUseSessionScope, scopeSessionId])
+  }, [canUseSessionScope, scopeSessionId, includeGlobal])
 
-  const requestKey = `${scope}:${scopeSessionId ?? ''}`
+  const requestKey = `${scope}:${scopeSessionId ?? ''}:${includeGlobal === false ? 'own' : 'all'}`
   const revision = typeof snapshot?.revision === 'number' ? snapshot.revision : 0
   const refreshEpoch = typeof snapshot?.refreshEpoch === 'number' ? snapshot.refreshEpoch : 0
   const catalogState = useAsync(

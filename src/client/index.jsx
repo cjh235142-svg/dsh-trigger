@@ -4,8 +4,8 @@
  * Mounts the shared 24-method Remote table, then registers:
  *   - `sidebar.panellist` (id `triggers`) → opens the keyed `main` page;
  *   - `main` (key `triggers`) → the manager page (`ManagerPage`);
- *   - the `trigger-task` right-sidebar page type plus its body/title seats,
- *     opened through `openTaskDetail`.
+ *   - the P9 `trigger-session` right-sidebar page (per-session trigger panel);
+ *   - navigation helpers (`shared/nav.js`) for the global page / session panel.
  *
  * Every registration is collected and released in reverse order; a failed
  * start (or plugin unload) also unmounts the Remote table. The data store is
@@ -32,18 +32,17 @@ import { createTriggerStore } from './shared/store.js'
 import { TriggerPanelIcon } from './shared/ui.jsx'
 import { injectStyles } from './styles.js'
 import { ManagerPage } from './manager/ManagerPage.jsx'
-import { TaskDetailTab, TaskDetailTitle } from './tasks/TaskDetailTab.jsx'
+import { SessionTriggerPanel } from './session/SessionTriggerPanel.jsx'
+import { ComposerCalendarButton } from './decorations/ComposerCalendarButton.jsx'
+import { SESSION_PANEL_ID, SESSION_PANEL_KIND, createTriggerNav } from './shared/nav.js'
 
 export { resolveActiveSessionId }
 
 /** Panel key/id used by both the sidebar entry and the `main` page. */
 export const PANEL_KEY = 'triggers'
 
-/** Right-sidebar page type that shows one task's detail. */
-export const TASK_TAB_ID = 'trigger-task'
-
-/** Page kind named by `ctx.sidebarRight.openTab`. */
-export const TASK_TAB_KIND = 'trigger-task'
+/** Right-sidebar page type that hosts one session's trigger panel (P9). */
+export { SESSION_PANEL_ID, SESSION_PANEL_KIND }
 
 /**
  * Shell services this module needs. `remote.trigger` is intentionally not in
@@ -206,6 +205,13 @@ export async function apply(ctx) {
       }
       const hasConversation = services.uiConversation !== null
       const hasSessions = services.sessions !== null
+      // P9 navigation: global keyed panel + per-session right-sidebar panel.
+      const nav = createTriggerNav({
+        layout: services.layout,
+        uiWorkspace: services.uiWorkspace,
+        sidebarRight: child.sidebarRight ?? null,
+        sessions: child.sessions ?? services.sessions,
+      })
 
       keep(disposers, child.locale.register(NS, DICTIONARIES))
       keep(disposers, child.locale.register(MANAGER_NS, DICTIONARIES))
@@ -232,61 +238,6 @@ export async function apply(ctx) {
       const sessionCache = createSessionTaskCache({ remote })
       keep(disposers, () => sessionCache.dispose())
 
-      /**
-       * Open (or re-navigate) the task detail tab.
-       *
-       * `scope:'global'` shows a global task from the current session's right
-       * sidebar; a task opened from another session keeps its own scope and
-       * sessionId so reads and confirmations target the right place.
-       *
-       * @param {{ scope?: 'session' | 'global', sessionId?: string | null, taskId: string }} options
-       * @returns {boolean} whether the tab was opened
-       */
-      function openTaskDetail(options) {
-        const taskId = options?.taskId
-        if (typeof taskId !== 'string' || taskId === '') return false
-        const scope = options?.scope === 'global' ? 'global' : 'session'
-        const sessionId = scope === 'session'
-          && typeof options?.sessionId === 'string'
-          && options.sessionId !== ''
-          ? options.sessionId
-          : null
-        if (scope === 'session' && sessionId === null) return false
-        const open = () => child.sidebarRight.openTab(TASK_TAB_KIND, {
-          params: { scope, sessionId, taskId },
-          revealIfOpened: true,
-        })
-        try {
-          open()
-          return true
-        } catch {
-          // The right sidebar only exists while a conversation is on screen.
-          // The manager page is a global panel, so switch to the task's Session
-          // first (host-native path, same as ui-schedule opening its detail).
-          const targetSessionId = scope === 'session' ? sessionId : resolveActiveSessionId(child)
-          if (typeof targetSessionId !== 'string' || targetSessionId === '') return false
-          try {
-            services.layout?.selectPanel?.(null)
-          } catch {
-            // No layout service: try the workspace switch anyway.
-          }
-          try {
-            services.uiWorkspace?.openSession?.(targetSessionId)
-          } catch {
-            return false
-          }
-          // The conversation mounts on the next frame; retry once after it.
-          setTimeout(() => {
-            try {
-              open()
-            } catch {
-              // Still no sidebar (e.g. no session view); silently give up.
-            }
-          }, 200)
-          return true
-        }
-      }
-
       /** Collect one slot registration, warning instead of failing the manager. */
       function seat(name, definition, component) {
         return bindSlot(
@@ -296,27 +247,6 @@ export async function apply(ctx) {
           component,
           (dispose) => keep(disposers, dispose),
         )
-      }
-
-      /**
-       * Open the manager page scoped to a session (chip click, design D-P7-2).
-       *
-       * @param {string} sessionId
-       * @returns {boolean}
-       */
-      function openSessionScope(sessionId) {
-        if (typeof sessionId !== 'string' || sessionId === '') return false
-        try {
-          store.setScope({ kind: 'session', sessionId })
-        } catch {
-          return false
-        }
-        try {
-          services.layout?.selectPanel?.(PANEL_KEY)
-        } catch {
-          // No layout service (or old host): the scope switch still took effect.
-        }
-        return true
       }
 
       // Chat attribution: a capture Definition plus a turn/end Definition that
@@ -338,11 +268,11 @@ export async function apply(ctx) {
       keep(
         disposers,
         child.sidebarRightTabs.register({
-          id: TASK_TAB_ID,
-          kind: TASK_TAB_KIND,
+          id: SESSION_PANEL_ID,
+          kind: SESSION_PANEL_KIND,
           priority: 'extension',
           keepMounted: true,
-          title: () => t('detail.title'),
+          title: () => t('sessionPanel.title'),
         }),
       )
 
@@ -350,24 +280,30 @@ export async function apply(ctx) {
         disposers,
         child.slots.inject('sidebar.right.pane.tab', () => child.slots.register({
           name: 'sidebar.right.pane.tab',
-          key: TASK_TAB_ID,
+          key: SESSION_PANEL_ID,
           locale: MANAGER_NS,
           inject: () => ({
-            store,
             remote,
-            openTaskDetail,
+            t,
             localeService: child.locale,
+            onOpenGlobal: () => {
+              // 互斥：先收起会话面板，再进全局页的日历汇总。
+              try {
+                nav.hideSessionPanels()
+              } catch {
+                // Best effort.
+              }
+              nav.openGlobalPage('calendar')
+            },
+            onWrote: () => {
+              try {
+                store.refreshNow()
+              } catch {
+                // Decorations refresh is best effort.
+              }
+            },
           }),
-        }, TaskDetailTab)),
-      )
-
-      keep(
-        disposers,
-        child.slots.inject('sidebar.right.pane.tab.title', () => child.slots.register({
-          name: 'sidebar.right.pane.tab.title',
-          key: TASK_TAB_ID,
-          locale: MANAGER_NS,
-        }, TaskDetailTitle)),
+        }, SessionTriggerPanel)),
       )
       keep(
         disposers,
@@ -400,9 +336,8 @@ export async function apply(ctx) {
             remote,
             t,
             localeService: child.locale,
-            getCurrentSessionId: () => resolveActiveSessionId(child),
-            getSessionLabel: (sessionId) => resolveSessionLabel(child, sessionId),
-            openTaskDetail,
+            pageNav: nav,
+            onHideSessionPanels: () => nav.hideSessionPanels(),
           }),
         }, ManagerPage)),
       )
@@ -429,7 +364,7 @@ export async function apply(ctx) {
               getSessionId: () => resolveActiveSessionId(child),
               store,
               t,
-              open: openSessionScope,
+              open: (sessionId) => nav.openSessionPanel(sessionId, { page: 'calendar' }),
             }),
           },
           SessionTriggerChip,
@@ -444,7 +379,11 @@ export async function apply(ctx) {
             id: 'trigger-mark',
             order: 12,
             locale: MANAGER_NS,
-            inject: () => ({ store, t, open: openSessionScope }),
+            inject: () => ({
+              store,
+              t,
+              open: (sessionId) => nav.openSessionPanel(sessionId, { page: 'calendar' }),
+            }),
           },
           SessionRowMark,
         )
@@ -460,7 +399,11 @@ export async function apply(ctx) {
               store,
               cache: sessionCache,
               t,
-              openTaskDetail,
+              openTaskDetail: (options) => {
+                const sessionId = options?.sessionId
+                if (typeof sessionId !== 'string' || sessionId === '') return
+                nav.openSessionPanel(sessionId, { page: 'list', taskId: options?.taskId })
+              },
             }),
           },
           SessionHoverCard,
@@ -475,9 +418,34 @@ export async function apply(ctx) {
             id: 'trigger-delivery',
             order: 20,
             locale: MANAGER_NS,
-            inject: () => ({ t, localeService: child.locale }),
+            inject: (sessionId) => ({
+              t,
+              localeService: child.locale,
+              open: (taskId) => {
+                if (typeof sessionId !== 'string' || sessionId === '') return
+                nav.openSessionPanel(sessionId, { page: 'list', taskId })
+              },
+            }),
           },
           TriggerDeliveryChip,
+        )
+      }
+
+      if (hasConversation) {
+        seat(
+          'conversation.input.left',
+          {
+            name: 'conversation.input.left',
+            id: 'trigger-calendar',
+            order: 30,
+            locale: MANAGER_NS,
+            inject: (sessionId) => ({
+              sessionId: typeof sessionId === 'string' && sessionId !== '' ? sessionId : null,
+              t,
+              onOpen: (sid) => nav.openSessionPanel(sid, { page: 'calendar' }),
+            }),
+          },
+          ComposerCalendarButton,
         )
       }
 

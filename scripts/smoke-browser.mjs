@@ -174,7 +174,7 @@ const REQUIRED_SLOTS = [
   'sidebar.panellist',
   'main',
   'sidebar.right.pane.tab',
-  'sidebar.right.pane.tab.title',
+  'conversation.input.left',
   'conversation.session.header.utilities',
   'sidebar.session.row.leading',
   'sidebar.session.row.hover',
@@ -200,6 +200,9 @@ function createFakeCtx(options = {}) {
     tabDefinitions: [],
     eventDefinitions: [],
     openedTabs: [],
+    hiddenTabs: [],
+    switchedSessions: [],
+    mountedSession: 'sess-1',
     listeners: new Map(),
     triggerCalls: [],
   }
@@ -250,6 +253,7 @@ function createFakeCtx(options = {}) {
         },
         sessions: { list: async () => ({ items: [] }) },
         layout: { selectPanel: () => {} },
+        uiWorkspace: { openSession: (id) => state.switchedSessions.push(id) },
       }
     : {}
 
@@ -258,7 +262,10 @@ function createFakeCtx(options = {}) {
     slots,
     remote: { trigger },
     sidebarRight: {
+      mounted: { getSnapshot: () => state.mountedSession },
       openTab: (kind, payload) => state.openedTabs.push({ kind, payload }),
+      hide: (tabId) => state.hiddenTabs.push(tabId),
+      tabsIn: () => [],
     },
     sidebarRightTabs: {
       register: (definition) => {
@@ -315,7 +322,10 @@ function buildRenderBundle() {
   const src = (relative) => JSON.stringify(join(ROOT, 'src', 'client', relative))
   const lines = [
     `export { ManagerPage } from ${src('manager/ManagerPage.jsx')}`,
-    `export { Dashboard } from ${src('dashboard/Dashboard.jsx')}`,
+    `export { CalendarPage } from ${src('calendar/CalendarPage.jsx')}`,
+    `export { SessionTriggerPanel } from ${src('session/SessionTriggerPanel.jsx')}`,
+    `export { TriggerConfigDialog } from ${src('tasks/TriggerConfigDialog.jsx')}`,
+    `export { ComposerCalendarButton } from ${src('decorations/ComposerCalendarButton.jsx')}`,
     `export { TasksTab } from ${src('tasks/TasksTab.jsx')}`,
     `export { TaskForm } from ${src('tasks/TaskForm.jsx')}`,
     `export { TaskDetailTab, TaskDetailTitle } from ${src('tasks/TaskDetailTab.jsx')}`,
@@ -428,17 +438,17 @@ async function main() {
     const byName = new Map(state.registrations.map((entry) => [entry.definition.name, entry.definition]))
     assert.equal(byName.get('sidebar.panellist').id, 'triggers', 'panel id')
     assert.equal(byName.get('main').key, 'triggers', 'main key')
-    assert.equal(byName.get('sidebar.right.pane.tab').key, 'trigger-task', 'detail tab key')
+    assert.equal(byName.get('sidebar.right.pane.tab').key, 'trigger-session', 'session panel tab key')
     assert.equal(state.tabDefinitions.length, 1, 'one right-sidebar tab definition')
-    assert.equal(state.tabDefinitions[0].id, 'trigger-task', 'tab definition id')
+    assert.equal(state.tabDefinitions[0].id, 'trigger-session', 'tab definition id')
     assert.equal(state.eventDefinitions.length, 2, 'two chat event definitions')
     assert.equal(typeof services.uiConversation.events.register, 'function', 'conversation events used')
 
     const detailEntry = state.registrations.find((entry) => entry.definition.name === 'main')
     const detailProps = detailEntry.definition.inject()
     assert.equal(typeof detailProps.store.refreshNow, 'function', 'main injects the store')
-    assert.equal(typeof detailProps.openTaskDetail, 'function', 'main injects openTaskDetail')
-    assert.equal(detailProps.getCurrentSessionId(), null, 'no active session without ui packages')
+    assert.equal(typeof detailProps.onHideSessionPanels, 'function', 'main injects hideSessionPanels')
+    assert.equal(typeof detailProps.pageNav.takeGlobalTab, 'function', 'main injects pageNav')
     assert.equal(
       detailProps.store.isActive(),
       true,
@@ -457,14 +467,16 @@ async function main() {
       false,
       'apply does not poll changes (refresh happens on entry/write/manual)',
     )
-    assert.equal(detailProps.openTaskDetail({ scope: 'global', sessionId: null, taskId: 'task-x' }), true, 'openTaskDetail succeeds')
-    assert.equal(state.openedTabs.length, 1, 'openTaskDetail opens one right-sidebar tab')
+    assert.equal(detailProps.pageNav.openSessionPanel('sess-1', { page: 'list', taskId: 'task-x' }), true, 'openSessionPanel succeeds')
+    assert.equal(state.openedTabs.length, 1, 'openSessionPanel opens one right-sidebar tab')
     // Cross-realm objects (apply runs inside the vm context) compare by value.
     assert.equal(
       JSON.stringify(state.openedTabs[0]),
-      JSON.stringify({ kind: 'trigger-task', payload: { params: { scope: 'global', sessionId: null, taskId: 'task-x' }, revealIfOpened: true } }),
-      'openTaskDetail payload',
+      JSON.stringify({ kind: 'trigger-session', payload: { params: { page: 'list', sessionId: 'sess-1', taskId: 'task-x' }, revealIfOpened: true } }),
+      'openSessionPanel payload',
     )
+    assert.equal(detailProps.pageNav.openGlobalPage('calendar'), true, 'openGlobalPage succeeds')
+    assert.equal(detailProps.pageNav.takeGlobalTab(), 'calendar', 'global page tab request queued')
 
     await disposer()
     assert.equal(state.registrations.length, 0, 'all slot registrations released')
@@ -484,8 +496,8 @@ async function main() {
     const names = state.registrations.map((entry) => entry.definition.name).sort()
     assert.deepEqual(
       names,
-      ['main', 'settings.section', 'settings.section.icon', 'sidebar.panellist', 'sidebar.right.pane.tab', 'sidebar.right.pane.tab.title'].sort(),
-      'degraded profile keeps manager/detail/settings/panel only',
+      ['main', 'settings.section', 'settings.section.icon', 'sidebar.panellist', 'sidebar.right.pane.tab'].sort(),
+      'degraded profile keeps manager/session-panel/settings/panel only',
     )
     assert.equal(state.eventDefinitions.length, 0, 'no chat definitions without uiConversation')
     await disposer()
@@ -601,25 +613,36 @@ async function main() {
     ...overrides,
   })
 
-    /* ---- ManagerPage: six tabs ---- */
+    /* ---- ManagerPage: six global tabs (P9) ---- */
     {
       const remote = B.createFakeRemote()
       const store = B.createTriggerStore({ remote, now: () => B.FIXED_NOW, visibility: null })
       pluginRemote = remote
       pluginStore = store
+      let hiddenPanels = 0
+      const pageNav = {
+        takeGlobalTab: () => null,
+        subscribe: () => () => {},
+        getSnapshot: () => null,
+      }
       const handle = await mount(h(B.ManagerPage, {
         store,
         remote,
         t,
-        getCurrentSessionId: () => B.SESSION_A,
-        openTaskDetail: () => true,
+        locale: 'zh',
+        pageNav,
+        onHideSessionPanels: () => {
+          hiddenPanels += 1
+        },
       }))
       try {
         hasText(handle.container, t('manager.title'), 'manager title')
         const tabs = [...handle.container.querySelectorAll('[role="tab"]')]
         check(tabs.length === 6, `six manager tabs (got ${tabs.length})`)
-        check(handle.container.querySelector('.dsh-trigger-dashboard') !== null, 'default tab is the dashboard')
-        hasText(handle.container, t('dashboard.statsTitle'), 'stats card')
+        check(handle.container.querySelector('.dsh-trigger-calendar-page') !== null, 'default tab is the calendar page')
+        hasText(handle.container, t('scope.globalFixed'), 'fixed global scope chip')
+        check(handle.container.querySelector('.dsh-trigger-scope-btn') === null, 'scope switch buttons are gone')
+        check(hiddenPanels === 1, 'manager mount hides the session panel (mutual exclusion)')
 
         const expectations = [
           ['tabs.tasks', '.dsh-trigger-tasks', 'Morning report'],
@@ -651,29 +674,39 @@ async function main() {
       log('PASS  C1 ManagerPage: 6 tabs (dashboard/tasks/records/variables/pools/security)')
     }
 
-    /* ---- Dashboard: ready / empty / loading / error ---- */
+    /* ---- CalendarPage: ready / empty / loading / error (P9) ---- */
     {
       const store = { setRange() {}, refreshNow() {}, start() {}, stop() {} }
+      const emptyDashboard = {
+        occurrences: [],
+        delays: [],
+        nextRuns: [],
+        stats: { total: 0, active: 0, paused: 0, executedToday: 0, executedTotal: 0, byTriggerType: {}, sessions: 0 },
+      }
       const cases = [
-        ['ready', { dashboard: B.DASHBOARD }, t('dashboard.statsTitle')],
-        ['empty', { dashboard: { occurrences: [], delays: [], nextRuns: [], stats: { total: 0, active: 0, paused: 0, executedToday: 0, executedTotal: 0, byTriggerType: {}, sessions: 0 } } }, t('dashboard.emptyTitleGlobal')],
-        ['loading', { dashboard: null, status: 'idle' }, t('loading.dashboard')],
-        ['error', { dashboard: null, status: 'error', error: { code: 'trigger/internal-error', message: 'smoke' } }, t('common.retry')],
+        ['ready', B.createFakeRemote(), { dashboard: B.DASHBOARD }, t('calendar.delaySection')],
+        ['empty', B.createFakeRemote({ empty: true }), { dashboard: emptyDashboard }, t('calendar.dayEmpty')],
+        ['loading', B.createFakeRemote(), { dashboard: null, status: 'idle' }, t('loading.dashboard')],
+        ['error', B.createFakeRemote(), { dashboard: null, status: 'error', error: { code: 'trigger/internal-error', message: 'smoke' } }, t('common.retry')],
       ]
-      for (const [name, snapshot, needle] of cases) {
-        const handle = await mount(h(B.Dashboard, {
+      for (const [name, remote, snapshot, needle] of cases) {
+        const handle = await mount(h(B.CalendarPage, {
           store,
+          remote,
           snapshot: snapshotFor(snapshot),
           t,
           locale: 'zh',
+          scopeKind: 'global',
+          sessionId: null,
         }))
         try {
-          hasText(handle.container, needle, `dashboard ${name} state`)
+          hasText(handle.container, needle, `calendar ${name} state`)
+          check(handle.container.querySelector('[role="dialog"]') === null, `calendar ${name} has no day dialog`)
         } finally {
           await handle.unmount()
         }
       }
-      log('PASS  C2 Dashboard: ready / empty / loading / error')
+      log('PASS  C2 CalendarPage: ready / empty / loading / error')
     }
 
     /* ---- TaskForm: nine trigger kinds ---- */
@@ -1151,6 +1184,107 @@ async function main() {
       }
     } finally {
       decorationStore.dispose()
+    }
+
+    /* ---- C9 SessionTriggerPanel: four pages, default calendar, global jump ---- */
+    {
+      const remote = B.createFakeRemote()
+      let openedGlobal = 0
+      const handle = await mount(h(B.SessionTriggerPanel, {
+        remote,
+        t,
+        locale: 'zh',
+        sessionId: B.SESSION_A,
+        sessionLabel: 'Alpha',
+        onOpenGlobal: () => {
+          openedGlobal += 1
+        },
+      }))
+      try {
+        const root = handle.container.querySelector('[data-trigger-session-panel]')
+        check(root !== null, 'session panel root rendered')
+        hasText(handle.container, B.SESSION_A, 'session panel shows the full session id')
+        const tabs = [...handle.container.querySelectorAll('[role="tab"]')]
+        check(tabs.length === 4, `session panel has four pages (got ${tabs.length})`)
+        check(handle.container.querySelector('.dsh-trigger-calendar-page') !== null, 'default page is the calendar')
+        const globalButton = [...handle.container.querySelectorAll('button')]
+          .find((button) => textOf(button).includes(t('sessionPanel.openGlobal')))
+        check(globalButton !== undefined, 'global triggers button exists')
+        await click(globalButton)
+        await settle(1)
+        check(openedGlobal === 1, 'global triggers button opens the global page')
+        const listButton = tabs.find((tab) => textOf(tab).includes(t('sessionPanel.page.list')))
+        check(listButton !== undefined, 'list page tab exists')
+        await click(listButton)
+        await settle()
+        check(handle.container.querySelector('.dsh-trigger-tasks') !== null, 'list page renders the shared list view')
+      } finally {
+        await handle.unmount()
+      }
+      log('PASS  C9 SessionTriggerPanel: 4 pages + default calendar + global jump')
+    }
+
+    /* ---- C10 TriggerConfigDialog: create mode fields and placeholders ---- */
+    {
+      const remote = B.createFakeRemote()
+      const handle = await mount(h(B.TriggerConfigDialog, {
+        mode: 'create',
+        scope: 'global',
+        sessionId: null,
+        sessionLabel: null,
+        taskId: null,
+        remote,
+        store: null,
+        t,
+        onClose: () => {},
+      }))
+      try {
+        const dialog = handle.container.querySelector('[role="dialog"]')
+        check(dialog !== null, 'config dialog rendered')
+        hasText(handle.container, t('config.name'), 'name field')
+        hasText(handle.container, t('config.triggerType'), 'trigger type field')
+        hasText(handle.container, t('config.filter'), 'filter field')
+        hasText(handle.container, t('config.delay'), 'delay field')
+        hasText(handle.container, t('config.actions'), 'actions field')
+        const placeholderButtons = [...handle.container.querySelectorAll('button')]
+          .filter((button) => button.disabled === true && button.title === t('config.editorSoon'))
+        check(placeholderButtons.length === 2, `filter/action editor buttons are placeholders (got ${placeholderButtons.length})`)
+        check(handle.container.querySelector('select') !== null, 'trigger type select exists')
+        check(handle.container.querySelector('input[id="dsh-trigger-config-name"]') !== null, 'name input exists')
+      } finally {
+        await handle.unmount()
+      }
+      log('PASS  C10 TriggerConfigDialog: create mode fields + placeholder editors')
+    }
+
+    /* ---- C11 ComposerCalendarButton: small icon next to cosplay ---- */
+    {
+      let opened = 0
+      const handle = await mount(h(B.ComposerCalendarButton, {
+        sessionId: B.SESSION_A,
+        t,
+        onOpen: (sessionId) => {
+          opened += 1
+          check(sessionId === B.SESSION_A, 'composer icon forwards the session id')
+        },
+      }))
+      try {
+        const button = handle.container.querySelector('.dsh-trigger-composer-calendar')
+        check(button !== null, 'composer calendar icon rendered')
+        check(button.getAttribute('aria-label') === t('composer.calendarTitle'), 'composer icon aria label')
+        await click(button)
+        await settle(1)
+        check(opened === 1, 'composer icon opens the session calendar')
+      } finally {
+        await handle.unmount()
+      }
+      const emptyHandle = await mount(h(B.ComposerCalendarButton, { sessionId: null, t, onOpen: () => {} }))
+      try {
+        check(emptyHandle.container.innerHTML === '', 'composer icon hides without a session')
+      } finally {
+        await emptyHandle.unmount()
+      }
+      log('PASS  C11 ComposerCalendarButton: opens session calendar + hides without session')
     }
 
     console.error = originalError

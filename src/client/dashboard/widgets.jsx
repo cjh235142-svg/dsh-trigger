@@ -9,11 +9,20 @@ import { CalendarIcon, TriggerIcon } from '../shared/ui.jsx'
 /**
  * @param {{ items: Array<any>, now: number, t: Function, locale: 'zh' | 'en', onSelect?: Function }} props
  */
-export function DelayCard({ items, now, t, locale, onSelect = undefined }) {
+export function DelayCard({
+  items,
+  now,
+  t,
+  locale,
+  onSelect = undefined,
+  titleKey = 'dashboard.delayTitle',
+  emptyKey = 'dashboard.delayEmpty',
+  footer = null,
+}) {
   return (
-    <Card title={t('dashboard.delayTitle')}>
+    <Card title={t(titleKey)}>
       {items.length === 0 ? (
-        <Empty icon={<TriggerIcon size={28} />} title={t('dashboard.delayEmpty')} />
+        <Empty icon={<TriggerIcon size={28} />} title={t(emptyKey)} />
       ) : (
         <ul className="dsh-trigger-list">
           {items.map((item) => (
@@ -41,18 +50,37 @@ export function DelayCard({ items, now, t, locale, onSelect = undefined }) {
           ))}
         </ul>
       )}
+      {footer === null ? null : <p className="dsh-trigger-card-sub">{footer}</p>}
     </Card>
   )
 }
 
 /**
- * @param {{ items: Array<any>, now: number, t: Function, locale: 'zh' | 'en', onSelect?: Function }} props
+ * @param {{
+ *   items: Array<any>,
+ *   now: number,
+ *   t: Function,
+ *   locale: 'zh' | 'en',
+ *   onSelect?: Function,
+ *   titleKey?: string,
+ *   emptyKey?: string,
+ *   footer?: any,
+ * }} props
  */
-export function NextRunsCard({ items, now, t, locale, onSelect = undefined }) {
+export function NextRunsCard({
+  items,
+  now,
+  t,
+  locale,
+  onSelect = undefined,
+  titleKey = 'dashboard.nextTitle',
+  emptyKey = 'dashboard.nextEmpty',
+  footer = null,
+}) {
   return (
-    <Card title={t('dashboard.nextTitle')}>
+    <Card title={t(titleKey)}>
       {items.length === 0 ? (
-        <Empty icon={<CalendarIcon size={28} />} title={t('dashboard.nextEmpty')} />
+        <Empty icon={<CalendarIcon size={28} />} title={t(emptyKey)} />
       ) : (
         <ul className="dsh-trigger-list">
           {items.map((item) => (
@@ -80,6 +108,7 @@ export function NextRunsCard({ items, now, t, locale, onSelect = undefined }) {
           ))}
         </ul>
       )}
+      {footer === null ? null : <p className="dsh-trigger-card-sub">{footer}</p>}
     </Card>
   )
 }

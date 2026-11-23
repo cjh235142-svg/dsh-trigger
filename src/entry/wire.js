@@ -561,7 +561,7 @@ export async function createRuntime(options = {}) {
         modules.createUiApi({
           ctx: host.ctx,
           TypertRemoteService: typert.TypertRemoteService,
-          createRemoteError: (code, message, details) => new typert.RemoteError(code, message, details),
+          createRemoteError: (code, message, details) => new typert.RemoteError(code, message, details ?? {}),
           registerManifest: typert.register,
           deps: {
             lifecycle,

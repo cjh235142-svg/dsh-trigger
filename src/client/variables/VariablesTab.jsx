@@ -33,6 +33,7 @@ import {
   Table,
 } from '../shared/ui.jsx'
 import { runConfirmedWrite, runClientConfirmedWrite } from '../shared/write.js'
+import { variableRowMode } from '../session/session-model.js'
 import { hasRemoteMethod } from '../tasks/actions.js'
 import { confirmKeyForAction, confirmTarget } from '../tasks/model.js'
 import {
@@ -125,9 +126,16 @@ function ValueEditor({ draft, onChange, t, error, hint }) {
  *   snapshot: any,
  *   t: (key: string, params?: Record<string, unknown>) => string,
  *   sessionId?: string | null,
+ *   markGlobalScope?: boolean,
  * }} props
  */
-export function VariablesTab({ remote = undefined, snapshot = undefined, t, sessionId = null }) {
+export function VariablesTab({
+  remote = undefined,
+  snapshot = undefined,
+  t,
+  sessionId = null,
+  markGlobalScope = false,
+}) {
   const remoteReady = hasRemoteMethod(remote, 'variables')
   const confirmation = useConfirm()
   const scope = snapshot?.scope === 'session' ? 'session' : 'global'
@@ -236,6 +244,17 @@ export function VariablesTab({ remote = undefined, snapshot = undefined, t, sess
   }
 
   /**
+   * P9 session panel: merged global rows are read-only and visually marked.
+   * The global page keeps today's editable behaviour (`markGlobalScope=false`).
+   *
+   * @param {{ scope?: unknown }} row
+   * @returns {{ marked: boolean, readonly: boolean, badgeKey: string | null }}
+   */
+  function rowMode(row) {
+    return variableRowMode(row, { markGlobalScope, scopeKind: scopeInfo.kind })
+  }
+
+  /**
    * The open editor, but only for the row it belongs to.
    *
    * Names alone are not unique in a session-scope view: the Host merges the
@@ -257,6 +276,8 @@ export function VariablesTab({ remote = undefined, snapshot = undefined, t, sess
 
   /** @param {{ name: string, value: unknown, scope?: string }} item */
   function beginEdit(item) {
+    // A merged global row is read-only inside the session panel (P9 §2.2).
+    if (rowMode(item).readonly) return
     setEditor({
       mode: 'edit',
       name: item.name,
@@ -372,8 +393,12 @@ export function VariablesTab({ remote = undefined, snapshot = undefined, t, sess
       const display = typeof row.value === 'string' && row.value.length > VAR_VALUE_LIMIT
         ? truncateVarValue(row.value, VAR_VALUE_LIMIT)
         : text
+      const mode = rowMode(row)
       return (
-        <span className="dsh-trigger-var-value" title={text}>
+        <span
+          className={`dsh-trigger-var-value${mode.marked ? ' dsh-trigger-var-global-marked' : ''}`}
+          title={text}
+        >
           {display}
         </span>
       )
@@ -416,6 +441,15 @@ export function VariablesTab({ remote = undefined, snapshot = undefined, t, sess
         />
       )
     }
+    const mode = rowMode(row)
+    if (mode.marked && mode.badgeKey !== null) {
+      return (
+        <span className="dsh-trigger-var-name dsh-trigger-var-global-marked">
+          <Chip tone="muted" title={t(mode.badgeKey)}>{t(mode.badgeKey)}</Chip>
+          <code className="dsh-trigger-var-name-text">{`${t(mode.badgeKey)} / ${row.name}`}</code>
+        </span>
+      )
+    }
     const meta = varScopeMeta(row.scope)
     return (
       <span className="dsh-trigger-var-name">
@@ -440,6 +474,14 @@ export function VariablesTab({ remote = undefined, snapshot = undefined, t, sess
           <Button variant="quiet" disabled={busy} onClick={closeEditor}>
             {t('variables.action.cancel')}
           </Button>
+        </span>
+      )
+    }
+    const mode = rowMode(row)
+    if (mode.marked) {
+      return (
+        <span className="dsh-trigger-var-actions dsh-trigger-var-global-marked">
+          <span className="dsh-trigger-footnote">{t('sessionPanel.globalVar')}</span>
         </span>
       )
     }

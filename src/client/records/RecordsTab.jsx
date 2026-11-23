@@ -100,6 +100,7 @@ export function RecordsTab({
   locale,
   sessionId = null,
   openTaskDetail = undefined,
+  initialTaskId = null,
 }) {
   const now = useNow(30000)
   const remoteReady = hasRemoteMethod(remote, 'history')
@@ -119,7 +120,12 @@ export function RecordsTab({
   // returning to a previously visited scope cannot resurrect it.
   const [filterState, setFilterState] = useState(() => ({
     scopeKey,
-    values: { ...DEFAULT_RECORD_FILTERS },
+    values: {
+      ...DEFAULT_RECORD_FILTERS,
+      ...(typeof initialTaskId === 'string' && initialTaskId !== ''
+        ? { taskId: initialTaskId }
+        : {}),
+    },
   }))
   const filters = filterState.scopeKey === scopeKey
     ? filterState.values

@@ -22,6 +22,7 @@ const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
  *   onViewChange: (view: 'month' | 'week') => void,
  *   onCursorChange: (date: Date) => void,
  *   onSelectDay: (day: { date: Date, key: string, bucket: any }) => void,
+ *   selectedKey?: string,
  * }} props
  */
 export function CalendarView({
@@ -34,6 +35,7 @@ export function CalendarView({
   onViewChange,
   onCursorChange,
   onSelectDay,
+  selectedKey = undefined,
 }) {
   const today = new Date(now)
   const month = view === 'month'
@@ -127,7 +129,11 @@ export function CalendarView({
                     'dsh-trigger-cal-cell',
                     outside ? 'is-outside' : '',
                     isSameDay(date, today) ? 'is-today' : '',
+                    // Selected-day highlight used by the P9 inline day list
+                    // (design §4.1); the callback signature is unchanged.
+                    selectedKey !== undefined && selectedKey === key ? 'is-selected' : '',
                   ].filter(Boolean).join(' ')}
+                  aria-current={selectedKey !== undefined && selectedKey === key ? 'date' : undefined}
                   aria-label={t('a11y.calendarCell', {
                     date: `${date.getMonth() + 1}/${date.getDate()}`,
                     count: bucket === null ? 0 : bucket.total,
@@ -149,7 +155,11 @@ export function CalendarView({
             return (
               <div
                 key={key}
-                className={`dsh-trigger-week-day${isSameDay(date, today) ? ' is-today' : ''}`}
+                className={[
+                  'dsh-trigger-week-day',
+                  isSameDay(date, today) ? 'is-today' : '',
+                  selectedKey !== undefined && selectedKey === key ? 'is-selected' : '',
+                ].filter(Boolean).join(' ')}
               >
                 <button
                   type="button"

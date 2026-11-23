@@ -21,9 +21,10 @@ import { triggerSourceLabel } from './model.js'
  *   turn?: { data?: { get?: (key: string) => any } } | null,
  *   t: (key: string, params?: Record<string, unknown>) => string,
  *   localeService?: { subscribe: Function, getSnapshot: Function } | null,
+ *   open?: (taskId: string) => void,
  * }} props
  */
-export function TriggerDeliveryChip({ turn, t, localeService = null }) {
+export function TriggerDeliveryChip({ turn, t, localeService = null, open = undefined }) {
   const locale = useLocale(localeService)
   const now = useNow(30000)
   const state = turn?.data?.get?.('trigger-delivery')
@@ -38,11 +39,31 @@ export function TriggerDeliveryChip({ turn, t, localeService = null }) {
     locale,
   )
   if (view === null) return null
+  const taskId = typeof source.taskId === 'string' && source.taskId !== '' ? source.taskId : null
+  const label = (
+    <Chip tone="accent" title={view.title}>
+      {view.label}
+    </Chip>
+  )
+  // P9: the attribution chip opens that session's trigger list (when the host
+  // seat supplies a navigation callback).
+  if (typeof open !== 'function' || taskId === null) {
+    return (
+      <div className="dsh-trigger-turn-tail" data-trigger-turn-tail="">
+        {label}
+      </div>
+    )
+  }
   return (
     <div className="dsh-trigger-turn-tail" data-trigger-turn-tail="">
-      <Chip tone="accent" title={view.title}>
-        {view.label}
-      </Chip>
+      <button
+        type="button"
+        className="dsh-trigger-turn-tail-button"
+        title={view.title}
+        onClick={() => open(taskId)}
+      >
+        {label}
+      </button>
     </div>
   )
 }

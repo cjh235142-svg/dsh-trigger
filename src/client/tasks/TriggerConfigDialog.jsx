@@ -1,0 +1,559 @@
+/**
+ * P9 trigger config dialog — create/view/edit one trigger in place.
+ *
+ * 设计见《P9-全局与会话分离重构详细设计》§4.3/§5：
+ * - `mode='create'`：空表单、直接可编辑；
+ * - `mode='view'`：先读 `remote.task(...)`，默认只读，点「编辑」进入编辑态，点「保存」提交；
+ * - 名称 / 启用 / 触发器类型 / 类型设置 / 过滤配置 / 可选延时(数值+单位) / 动作配置；
+ * - 事件触发器用可增删的事件行列表，变量触发器为单值输入；
+ * - 过滤器/动作可视化按钮先占位（disabled + title 提示）；
+ * - 底部：触发记录 / 编辑(保存) / 退出；信息栏右侧：删除。
+ *
+ * 纯逻辑（状态机、单位换算、事件行、空表单、请求构造、校验）都在
+ * `config-dialog-model.js`；写操作复用 `tasks/actions.js` 的确认流程，成功后
+ * `store.refreshNow()` 由 action helper 完成并回调 `onSaved`。
+ *
+ * @module dsh-trigger/client/tasks/TriggerConfigDialog
+ */
+
+import { useEffect, useState } from 'react'
+
+import { errorLabel } from '../shared/format.js'
+import { useConfirm } from '../shared/hooks.js'
+import { normalizeRemoteError } from '../shared/remote.js'
+import {
+  Button,
+  Checkbox,
+  CodeInput,
+  ConfirmDialog,
+  Dialog,
+  ErrorBar,
+  Field,
+  Loading,
+  NumberInput,
+  Select,
+  Textarea,
+} from '../shared/ui.jsx'
+import { hasRemoteMethod, runTaskCreate, runTaskWrite } from './actions.js'
+import { TriggerFields } from './TriggerFields.jsx'
+import {
+  DELAY_UNITS,
+  actionsFromText,
+  actionsText,
+  buildCreateRequest,
+  buildUpdateRequest,
+  createEmptyForm,
+  delayPartsFromMs,
+  delayPartsToMs,
+  dialogChrome,
+  displayName,
+  eventRowsFromText,
+  eventRowsToEvents,
+  initialDialogState,
+  reduceDialogState,
+  validateDialogForm,
+} from './config-dialog-model.js'
+import {
+  TRIGGER_TYPES,
+  confirmKeyForAction,
+  confirmTarget,
+  fieldForServerMessage,
+  formFromDetail,
+  isFormDirty,
+} from './model.js'
+
+/**
+ * @param {{
+ *   mode: 'create' | 'view',
+ *   scope: 'global' | 'session',
+ *   sessionId?: string | null,
+ *   sessionLabel?: string | null,
+ *   taskId?: string | null,
+ *   remote?: Record<string, (request?: any) => Promise<any>> | undefined,
+ *   store?: { refreshNow?: () => void } | null,
+ *   t: (key: string, params?: Record<string, unknown>) => string,
+ *   onClose: () => void,
+ *   onSaved?: (task: any) => void,
+ *   onOpenRecords?: (taskId: string | null) => void,
+ * }} props
+ */
+export function TriggerConfigDialog({
+  mode,
+  scope,
+  sessionId = null,
+  sessionLabel = null,
+  taskId = null,
+  remote = undefined,
+  store = null,
+  t,
+  onClose,
+  onSaved = undefined,
+  onOpenRecords = undefined,
+}) {
+  const confirmation = useConfirm()
+  const [dialogState, setDialogState] = useState(() => initialDialogState(mode))
+  const [form, setForm] = useState(() =>
+    dialogState.mode === 'create' ? createEmptyForm({ scope, sessionId }) : null,
+  )
+  const [initialForm, setInitialForm] = useState(() => form)
+  const [delayParts, setDelayParts] = useState(() => delayPartsFromMs(form?.delayMs))
+  const [eventRows, setEventRows] = useState(() => eventRowsFromText(form?.trigger?.eventsText))
+  const [actionText, setActionText] = useState(() => actionsText(form?.actions))
+  const [loadStatus, setLoadStatus] = useState(dialogState.mode === 'create' ? 'ready' : 'loading')
+  const [loadError, setLoadError] = useState(null)
+  const [errors, setErrors] = useState({})
+  const [serverError, setServerError] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [reload, setReload] = useState(0)
+
+  const [confirmClose, setConfirmClose] = useState(false)
+
+  const chrome = dialogChrome(dialogState)
+  const readonly = chrome.readonly
+  // Write target comes from the loaded detail (authoritative), while the read
+  // request must use the dialog props: the form is still null before the first
+  // read, and deriving the scope from it would fetch the wrong scope first.
+  const targetScope = form?.scope === 'session' ? 'session' : 'global'
+  const targetSessionId = targetScope === 'session' ? form.sessionId : null
+  const readScope = scope === 'session' && typeof sessionId === 'string' && sessionId !== ''
+    ? 'session'
+    : 'global'
+  const readSessionId = readScope === 'session' ? sessionId : null
+  const dirty = form !== null && initialForm !== null && isFormDirty(form, initialForm)
+  const remoteReady = hasRemoteMethod(remote, 'task')
+
+  // View/edit: read the detail once (and after a successful save or a reload).
+  useEffect(() => {
+    if (dialogState.mode !== 'view') return undefined
+    if (typeof taskId !== 'string' || taskId === '' || !remoteReady) {
+      if (!remoteReady) {
+        setLoadStatus('error')
+        setLoadError(normalizeRemoteError(new Error('remote.task is unavailable')))
+      }
+      return undefined
+    }
+    let cancelled = false
+    setLoadStatus('loading')
+    setLoadError(null)
+    const request = readScope === 'session'
+      ? { scope: 'session', sessionId: readSessionId, taskId }
+      : { scope: 'global', taskId }
+    Promise.resolve()
+      .then(() => remote.task(request))
+      .then((detail) => {
+        if (cancelled) return
+        const next = formFromDetail(detail)
+        setForm(next)
+        setInitialForm(next)
+        setDelayParts(delayPartsFromMs(next.delayMs))
+        setEventRows(eventRowsFromText(next.trigger?.eventsText))
+        setActionText(actionsText(next.actions))
+        setLoadStatus('ready')
+      })
+      .catch((failure) => {
+        if (cancelled) return
+        setLoadStatus('error')
+        setLoadError(normalizeRemoteError(failure))
+      })
+    return () => {
+      cancelled = true
+    }
+    // `reload` is the explicit retry/save token; scope/session/task changes remount.
+  }, [dialogState.mode, taskId, remoteReady, reload, readScope, readSessionId, remote])
+
+  /** @param {string} key @returns {string | undefined} */
+  function errorOf(key) {
+    const value = errors[key]
+    if (typeof value !== 'string' || value === '') return undefined
+    return value.startsWith('validation.') || value.startsWith('form.') ? t(value) : value
+  }
+
+  /** @param {Record<string, any>} patch */
+  function update(patch) {
+    setForm((previous) => (previous === null ? previous : { ...previous, ...patch }))
+    setServerError(null)
+  }
+
+  /** @param {Record<string, any>} patch @param {string[]} fields */
+  function clearAndUpdate(patch, fields) {
+    setErrors((previous) => {
+      const next = { ...previous }
+      for (const field of fields) delete next[field]
+      return next
+    })
+    update(patch)
+  }
+
+  /** @param {string} key @param {any} value */
+  function setTrigger(key, value) {
+    clearAndUpdate(
+      { trigger: { ...form.trigger, [key]: value } },
+      key === 'eventsText' ? ['trigger.events'] : [`trigger.${key}`],
+    )
+  }
+
+  /** @param {string} key @param {any} value */
+  function setFormField(key, value) {
+    const fields = key === 'triggerType'
+      ? Object.keys(errors).filter((field) => field === 'triggerType' || field.startsWith('trigger.'))
+      : [key]
+    clearAndUpdate({ [key]: value }, fields)
+  }
+
+  /** @param {string[]} rows */
+  function changeEventRows(rows) {
+    const { events, duplicate } = eventRowsToEvents(rows)
+    setEventRows(rows.length === 0 ? [''] : rows)
+    // Mirrors the model's `trigger.eventsText` wire field; the duplicate flag
+    // becomes a field error so a repeated name cannot be saved silently.
+    setErrors((previous) => {
+      const next = { ...previous }
+      if (duplicate) next['trigger.events'] = 'validation.events'
+      else delete next['trigger.events']
+      return next
+    })
+    update({ trigger: { ...form.trigger, eventsText: events.join('\n') } })
+  }
+
+  /** @param {{ value: string, unit: string }} next */
+  function changeDelay(next) {
+    setDelayParts(next)
+    const ms = delayPartsToMs(next.value, next.unit)
+    clearAndUpdate({ delayMs: ms === null ? '' : String(ms) }, ['delayMs'])
+  }
+
+  /** @param {string} text */
+  function changeActionText(text) {
+    setActionText(text)
+    clearAndUpdate({ actions: actionsFromText(text) }, ['actions'])
+  }
+
+  /** @param {'edit' | 'save'} action */
+  function transition(action) {
+    setDialogState((previous) => reduceDialogState(previous, action))
+  }
+
+  function requestClose() {
+    if (submitting) return
+    if (dirty) {
+      setConfirmClose(true)
+      return
+    }
+    onClose()
+  }
+
+  async function save() {
+    if (form === null || submitting) return
+    const checked = validateDialogForm(form, {
+      editing: dialogState.mode === 'view',
+      initialName: initialForm?.name,
+    })
+    if (!checked.ok) {
+      setErrors(checked.errors)
+      setServerError(null)
+      return
+    }
+    setErrors({})
+    setServerError(null)
+    setSubmitting(true)
+    try {
+      if (dialogState.mode === 'create') {
+        const { request } = buildCreateRequest({ form, scope: targetScope, sessionId: targetSessionId })
+        const outcome = await runTaskCreate({ remote, store, request })
+        if (outcome.ok === true) {
+          onSaved?.(outcome.value?.task ?? outcome.value)
+          onClose()
+        } else {
+          setServerError(outcome.error)
+          const field = fieldForServerMessage(outcome.error?.message)
+          if (field !== null) setErrors({ [field]: t('form.submitError') })
+        }
+        return
+      }
+      const { request } = buildUpdateRequest({
+        form,
+        scope: targetScope,
+        sessionId: targetSessionId,
+        taskId: form.taskId ?? taskId,
+      })
+      const outcome = await runTaskWrite({
+        remote,
+        store,
+        confirm: confirmation.confirm,
+        method: 'updateTask',
+        request,
+        confirmParams: {
+          name: displayName(form, taskId),
+          target: confirmTarget(targetScope, targetSessionId, t),
+        },
+      })
+      if (outcome.ok === true) {
+        onSaved?.(outcome.value?.task ?? outcome.value)
+        // Back to the read-only view; the baseline becomes the saved form so the
+        // dirty flag clears immediately, then the detail is re-read below.
+        setInitialForm(form)
+        setErrors({})
+        setServerError(null)
+        transition('save')
+        setReload((value) => value + 1)
+        return
+      }
+      if (outcome.cancelled === true) return
+      setServerError(outcome.error)
+      const field = fieldForServerMessage(outcome.error?.message)
+      if (field !== null) setErrors({ [field]: t('form.submitError') })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function remove() {
+    if (submitting || form === null) return
+    setSubmitting(true)
+    setServerError(null)
+    try {
+      const outcome = await runTaskWrite({
+        remote,
+        store,
+        confirm: confirmation.confirm,
+        method: 'deleteTask',
+        request: targetScope === 'session'
+          ? { scope: 'session', sessionId: targetSessionId, taskId }
+          : { scope: 'global', taskId },
+        confirmParams: {
+          name: displayName(form, taskId),
+          target: confirmTarget(targetScope, targetSessionId, t),
+        },
+      })
+      if (outcome.ok === true) {
+        onSaved?.(undefined)
+        onClose()
+        return
+      }
+      if (outcome.cancelled === true) return
+      setServerError(outcome.error)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const scopeText = targetScope === 'global'
+    ? t('scope.globalFixed')
+    : sessionLabel !== null && sessionLabel !== undefined && sessionLabel !== ''
+      ? `${sessionLabel} (${targetSessionId})`
+      : String(targetSessionId ?? '')
+  const typeOptions = TRIGGER_TYPES.map((type) => ({ value: type, label: t(`triggerType.${type}`) }))
+  const unitOptions = DELAY_UNITS.map((unit) => ({ value: unit.value, label: t(unit.labelKey) }))
+
+  if (dialogState.mode === 'view' && loadStatus === 'loading') {
+    return (
+      <Dialog open title={t('config.viewTitle')} onClose={requestClose} closeLabel={t('config.exit')}>
+        <Loading label={t('loading.dashboard')} lines={5} />
+      </Dialog>
+    )
+  }
+
+  if (dialogState.mode === 'view' && loadStatus === 'error') {
+    return (
+      <Dialog open title={t('config.viewTitle')} onClose={requestClose} closeLabel={t('config.exit')}>
+        <ErrorBar
+          error={loadError}
+          label={errorLabel(t, loadError?.code)}
+          onRetry={() => setReload((value) => value + 1)}
+          retryLabel={t('common.retry')}
+        />
+      </Dialog>
+    )
+  }
+
+  if (form === null) return null
+
+  return (
+    <>
+      <Dialog
+        open
+        className="dsh-trigger-config-dialog"
+        initialFocusSelector="[data-config-focus]"
+        title={t(chrome.titleKey)}
+        onClose={requestClose}
+        closeLabel={t('config.exit')}
+        footer={(
+          <>
+            <Button
+              variant="quiet"
+              disabled={submitting || taskId === null || taskId === undefined}
+              onClick={() => {
+                onOpenRecords?.(taskId ?? form.taskId ?? null)
+                onClose()
+              }}
+            >
+              {t('config.records')}
+            </Button>
+            <span className="dsh-trigger-config-foot-spacer" />
+            <Button onClick={requestClose} disabled={submitting}>{t('config.exit')}</Button>
+            {chrome.canEdit ? (
+              <Button variant="primary" disabled={submitting} onClick={() => transition('edit')}>
+                {t('config.edit')}
+              </Button>
+            ) : null}
+            {chrome.canSave ? (
+              <Button variant="primary" disabled={submitting} onClick={() => { void save() }}>
+                {submitting ? t('form.submitting') : t('config.save')}
+              </Button>
+            ) : null}
+          </>
+        )}
+      >
+        <div className="dsh-trigger-config">
+          <div className="dsh-trigger-config-infobar">
+            <span className="dsh-trigger-footnote">{scopeText}</span>
+            <span className="dsh-trigger-config-infobar-actions">
+              {chrome.canDelete ? (
+                <Button variant="quiet" className="dsh-trigger-btn-danger" disabled={submitting} onClick={() => { void remove() }}>
+                  {t('config.delete')}
+                </Button>
+              ) : null}
+              <span className="dsh-trigger-chip" title={taskId ?? ''}>{displayName(form, taskId)}</span>
+            </span>
+          </div>
+
+          {serverError === null ? null : (
+            <ErrorBar error={serverError} label={errorLabel(t, serverError.code)} />
+          )}
+          {Object.keys(errors).length === 0 ? null : (
+            <p className="dsh-trigger-form-invalid" role="alert">{t('form.invalidTitle')}</p>
+          )}
+
+          <fieldset
+            className={`dsh-trigger-config-fields${readonly ? ' dsh-trigger-config-readonly' : ''}`}
+            disabled={readonly || submitting}
+          >
+            <Field label={t('config.name')} htmlFor="dsh-trigger-config-name" hint={t('config.namePlaceholder')} error={errorOf('name')}>
+              <input
+                id="dsh-trigger-config-name"
+                data-config-focus="true"
+                className="dsh-trigger-input"
+                value={form.name ?? ''}
+                placeholder={displayName(form, taskId) === '—' ? undefined : displayName(form, taskId)}
+                onChange={(event) => setFormField('name', event.target.value)}
+              />
+            </Field>
+
+            <div className="dsh-trigger-field">
+              <Checkbox
+                label={t('config.enabled')}
+                checked={form.available !== false}
+                onChange={(checked) => setFormField('available', checked)}
+              />
+            </div>
+
+            <Field label={t('config.triggerType')} htmlFor="dsh-trigger-config-type" required error={errorOf('triggerType')}>
+              <Select
+                id="dsh-trigger-config-type"
+                value={form.triggerType}
+                options={typeOptions}
+                onChange={(event) => setFormField('triggerType', event.target.value)}
+              />
+            </Field>
+
+            <TriggerFields
+              form={form}
+              errors={errors}
+              t={t}
+              setTrigger={setTrigger}
+              setFormField={setFormField}
+              showTypeSelect={false}
+              eventRows={form.triggerType === 'event' ? eventRows : undefined}
+              onEventRowsChange={form.triggerType === 'event' ? changeEventRows : undefined}
+            />
+
+            <div className="dsh-trigger-field">
+              <Field label={t('config.filter')} htmlFor="dsh-trigger-config-filter" error={errorOf('filter')}>
+                <Textarea
+                  id="dsh-trigger-config-filter"
+                  className="dsh-trigger-code-input"
+                  rows={2}
+                  placeholder={t('config.filterPlaceholder')}
+                  value={form.filter ?? ''}
+                  onChange={(event) => setFormField('filter', event.target.value)}
+                />
+              </Field>
+              <Button variant="quiet" disabled title={t('config.editorSoon')} aria-label={t('config.editorSoon')}>
+                {t('config.openFilterEditor')}
+              </Button>
+            </div>
+
+            <div className="dsh-trigger-field">
+              <span className="dsh-trigger-field-label">{t('config.delay')}</span>
+              <div className="dsh-trigger-form-row">
+                <Field label={t('config.delayValue')} htmlFor="dsh-trigger-config-delay" error={errorOf('delayMs')}>
+                  <NumberInput
+                    id="dsh-trigger-config-delay"
+                    min={0}
+                    step={1}
+                    value={delayParts.value}
+                    onChange={(event) => changeDelay({ ...delayParts, value: event.target.value })}
+                  />
+                </Field>
+                <Field label={t('config.delayUnit')} htmlFor="dsh-trigger-config-delay-unit">
+                  <Select
+                    id="dsh-trigger-config-delay-unit"
+                    value={delayParts.unit}
+                    options={unitOptions}
+                    onChange={(event) => changeDelay({ ...delayParts, unit: event.target.value })}
+                  />
+                </Field>
+              </div>
+            </div>
+
+            <div className="dsh-trigger-field">
+              <Field label={t('config.actions')} htmlFor="dsh-trigger-config-actions" error={errorOf('actions')}>
+                <CodeInput
+                  id="dsh-trigger-config-actions"
+                  rows={3}
+                  placeholder={t('config.actionsPlaceholder')}
+                  value={actionText}
+                  onChange={(event) => changeActionText(event.target.value)}
+                />
+              </Field>
+              <Button variant="quiet" disabled title={t('config.editorSoon')} aria-label={t('config.editorSoon')}>
+                {t('config.openActionEditor')}
+              </Button>
+            </div>
+          </fieldset>
+        </div>
+      </Dialog>
+
+      <ConfirmDialog
+        open={confirmation.pending !== null}
+        title={t('confirm.title')}
+        message={t(
+          confirmation.pending?.params?.messageKey ?? confirmKeyForAction(confirmation.pending?.action),
+          confirmation.pending?.params ?? {},
+        )}
+        confirmLabel={t('confirm.confirm')}
+        cancelLabel={t('confirm.cancel')}
+        closeLabel={t('config.exit')}
+        onConfirm={() => confirmation.resolve(true)}
+        onCancel={() => confirmation.resolve(false)}
+        tone="danger"
+      />
+
+
+      <ConfirmDialog
+        open={confirmClose}
+        title={t('config.unsavedTitle')}
+        message={t('config.unsavedDescription')}
+        confirmLabel={t('config.unsavedConfirm')}
+        cancelLabel={t('config.unsavedCancel')}
+        closeLabel={t('config.exit')}
+        onConfirm={() => {
+          setConfirmClose(false)
+          onClose()
+        }}
+        onCancel={() => setConfirmClose(false)}
+        tone="danger"
+      />
+    </>
+  )
+}
