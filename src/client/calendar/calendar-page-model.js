@@ -24,6 +24,30 @@ export const TIME_TRIGGER_TYPES = Object.freeze(['at', 'after', 'periodic', 'ran
 export const PROBE_TRIGGER_TYPES = Object.freeze(['shell', 'web'])
 
 /**
+ * Trigger types shown inside the month/week day cells.
+ *
+ * Only real scheduled trigger points belong there: probes (shell/web), `after`
+ * delays and event/variable triggers are not "this day at this time" events, so
+ * they are excluded even though the Host emits occurrences for probes/delays
+ * (P10 UX: day cells are the schedule view, not a task census).
+ */
+export const CALENDAR_CELL_TYPES = Object.freeze(['at', 'periodic', 'random', 'cron'])
+
+/**
+ * Drop occurrences that must not appear in the day cells.
+ *
+ * @param {Array<Record<string, any>> | null | undefined} occurrences
+ * @returns {Array<Record<string, any>>} filtered copy (new array).
+ */
+export function filterCalendarOccurrences(occurrences) {
+  if (!Array.isArray(occurrences)) return []
+  return occurrences.filter((entry) =>
+    entry !== null
+    && typeof entry === 'object'
+    && CALENDAR_CELL_TYPES.includes(entry.triggerType))
+}
+
+/**
  * `catalog` request for one calendar page.
  *
  * The global page must not pull Session tasks in (`includeGlobal` only makes

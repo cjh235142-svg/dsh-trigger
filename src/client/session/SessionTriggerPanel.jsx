@@ -255,6 +255,7 @@ export function SessionTriggerPanel({
             t={t}
             locale={locale}
             sessionId={resolvedSessionId}
+            sessionLabel={resolvedSessionLabel !== '' ? resolvedSessionLabel : null}
             includeGlobal={false}
             hideToolbarCreate
             onCreateTask={openCreate}
@@ -267,6 +268,7 @@ export function SessionTriggerPanel({
             snapshot={snapshot}
             t={t}
             sessionId={resolvedSessionId}
+            sessionLabel={resolvedSessionLabel !== '' ? resolvedSessionLabel : null}
             markGlobalScope
             hideToolbarCreate
             createSignal={variableCreateSignal}

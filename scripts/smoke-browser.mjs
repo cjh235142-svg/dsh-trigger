@@ -1264,7 +1264,13 @@ async function main() {
         hasText(handle.container, t('config.filter'), 'filter field')
         hasText(handle.container, t('config.delay'), 'delay field')
         hasText(handle.container, t('config.actions'), 'actions field')
-        check(handle.container.querySelector('.dsh-trigger-dialog-head-extra') !== null, 'title bar carries session/actions')
+        // #4: title bar is title + scope subtitle only; the task name lives in
+        // the name input below and create mode has no delete action.
+        const headTitle = textOf(handle.container.querySelector('.dsh-trigger-dialog-title'))
+        check(headTitle === t('config.createTitle'), `title bar shows the mode title (got ${headTitle})`)
+        const headSubtitle = textOf(handle.container.querySelector('.dsh-trigger-dialog-subtitle'))
+        check(headSubtitle === t('scope.globalFixed'), `title bar subtitle shows the scope (got ${headSubtitle})`)
+        check(handle.container.querySelector('.dsh-trigger-dialog-head-extra') === null, 'create mode has no delete action in the title bar')
         check(handle.container.querySelector('.dsh-trigger-config-infobar') === null, 'old infobar row removed')
         check(handle.container.querySelectorAll('.dsh-trigger-duration select').length >= 2, 'duration fields expose unit selects')
         const sections = handle.container.querySelectorAll('.dsh-trigger-config-section')

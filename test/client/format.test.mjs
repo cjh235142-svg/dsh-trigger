@@ -13,6 +13,7 @@ import {
   formatDuration,
   formatMonthTitle,
   formatRelative,
+  formatTime,
   nextRunLabel,
   nextRunView,
   sessionLabel,
@@ -150,4 +151,13 @@ test('nextRunView marks an expired one-shot at task instead of a dash', () => {
   )
   assert.equal(nextRunView({ nextAt: now + 60_000, triggerType: 'at', available: true }, now, t).expired, false)
   assert.equal(nextRunView({ nextAt: null, triggerType: 'at', available: false }, now, t).label, '—')
+})
+
+
+test('formatTime renders the local HH:mm used by calendar chips', () => {
+  const at = new Date(2026, 10, 22, 9, 5, 0).getTime()
+  assert.equal(formatTime(at), '09:05')
+  assert.equal(formatTime(new Date(2026, 10, 22, 23, 59, 0).getTime()), '23:59')
+  assert.equal(formatTime(null), '—')
+  assert.equal(formatTime(Number.NaN), '—')
 })

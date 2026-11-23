@@ -57,6 +57,18 @@ export function formatDateTime(ms, locale = 'zh') {
 }
 
 /**
+ * Local time of day (`HH:mm`) for calendar chips.
+ *
+ * @param {number} ms - epoch milliseconds.
+ * @returns {string} `HH:mm`, or the dash placeholder for invalid input.
+ */
+export function formatTime(ms) {
+  const date = validDate(ms)
+  if (date === null) return DASH
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+}
+
+/**
  * Local month title (`2026 年 11 月` / `November 2026`).
  *
  * @param {number} year

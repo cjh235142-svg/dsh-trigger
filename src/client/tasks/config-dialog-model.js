@@ -17,7 +17,7 @@
  * @module dsh-trigger/client/tasks/config-dialog-model
  */
 
-import { buildPatch, buildSpec, emptyForm, serializeActions, validateForm } from './model.js'
+import { buildPatch, buildSpec, emptyForm, serializeActions, validateAction, validateForm } from './model.js'
 
 /** Displayed delay units; `ms` is the value each unit converts to. */
 export const DELAY_UNITS = Object.freeze([
@@ -234,6 +234,16 @@ export function validateDialogForm(form, options = {}) {
     result.ok = false
     result.errors.name = 'validation.nameRequired'
   }
+  // The action box is free text; its parsed form is authoritative for what the
+  // wire request will contain, so surface its specific error over the generic
+  // "at least one action" from an empty parsed list.
+  if (typeof options.actionText === 'string') {
+    const parsed = parseActionsText(options.actionText)
+    if (parsed.ok !== true) {
+      result.ok = false
+      result.errors.actions = parsed.errorKey
+    }
+  }
   return result
 }
 
@@ -281,6 +291,79 @@ export function buildUpdateRequest(options) {
       patch: buildPatch(options.form),
     },
   }
+}
+
+/** Bare identifier / literal: syntactically valid JS but has no action effect. */
+const TRIVIAL_EXPRESSION = /^(?:[A-Za-z_$\u4e00-\u9fff][\w$\u4e00-\u9fff]*|[-+]?[0-9][0-9._]*|(['"`]).*\1)$/su
+
+/**
+ * Syntax-check one raw expression action source.
+ *
+ * The Host compiles the source with its own engine; the browser can only do a
+ * JavaScript syntax check. A CSP that forbids `eval`/`new Function` is treated
+ * as "cannot check" instead of rejecting every expression.
+ *
+ * @param {unknown} source
+ * @returns {{ ok: true } | { ok: false, errorKey: string }}
+ */
+function checkExpressionAction(source) {
+  const text = typeof source === 'string' ? source.trim() : ''
+  if (text === '') return { ok: false, errorKey: 'validation.actionsRequired' }
+  // A bare name/literal compiles fine but does nothing — the "typed anything
+  // and it saved" case (#7). Require a call, an assignment or another side
+  // effect instead of silently creating a no-op action.
+  if (TRIVIAL_EXPRESSION.test(text)) return { ok: false, errorKey: 'validation.actionsTrivial' }
+  try {
+    // eslint-disable-next-line no-new-func
+    new Function(text)
+    return { ok: true }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (error instanceof EvalError || /Content Security Policy|unsafe-eval/i.test(message)) {
+      return { ok: true }
+    }
+    return { ok: false, errorKey: 'validation.actionsExpr' }
+  }
+}
+
+/**
+ * Parse and validate the action-config box text.
+ *
+ * Accepted forms:
+ * - an action-array JSON (`[{ kind: 'sendPrompt', template: '…' }]`);
+ * - a raw expression source (`sendPrompt("…")`, `x = 1`) — advanced usage.
+ *
+ * JSON-looking text that fails to parse is an error, never a raw expression
+ * (that used to make typos save silently as expression actions).
+ *
+ * @param {unknown} text
+ * @returns {{ ok: true, actions: Array<Record<string, any>> } | { ok: false, errorKey: string }}
+ */
+export function parseActionsText(text) {
+  const source = typeof text === 'string' ? text : ''
+  if (source.trim() === '') return { ok: false, errorKey: 'validation.actionsRequired' }
+  const trimmed = source.trim()
+  if (trimmed.startsWith('[')) {
+    let parsed
+    try {
+      parsed = JSON.parse(trimmed)
+    } catch {
+      return { ok: false, errorKey: 'validation.actionsJson' }
+    }
+    if (!Array.isArray(parsed)) return { ok: false, errorKey: 'validation.actionsJson' }
+    if (parsed.length === 0) return { ok: false, errorKey: 'validation.actionsRequired' }
+    for (const action of parsed) {
+      if (!validateAction(action)) return { ok: false, errorKey: 'validation.actions' }
+      if (action !== null && typeof action === 'object' && action.kind === 'expression') {
+        const checked = checkExpressionAction(action.source)
+        if (checked.ok !== true) return checked
+      }
+    }
+    return { ok: true, actions: parsed }
+  }
+  const checked = checkExpressionAction(source)
+  if (checked.ok !== true) return checked
+  return { ok: true, actions: [{ kind: 'expression', source }] }
 }
 
 /**

@@ -34,6 +34,7 @@ import {
  *   t: (key: string, params?: Record<string, unknown>) => string,
  *   locale: 'zh' | 'en',
  *   sessionId?: string | null,
+ *   sessionLabel?: string | null,
  *   includeGlobal?: boolean,
  *   hideToolbarCreate?: boolean,
  *   onCreateTask?: () => void,
@@ -47,6 +48,7 @@ export function TasksTab({
   t,
   locale,
   sessionId = null,
+  sessionLabel = null,
   includeGlobal = true,
   hideToolbarCreate = false,
   onCreateTask = undefined,
@@ -130,7 +132,7 @@ export function TasksTab({
       const target = targetOf(task)
       const confirmParams = {
         name: taskLabel(task),
-        target: confirmTarget(target.scope, target.sessionId, t),
+        target: confirmTarget(target.scope, target.sessionId, t, sessionLabel),
       }
       const outcome = key === 'delete'
         ? await runTaskWrite({
@@ -336,26 +338,35 @@ export function TasksTab({
               </button>
             ))}
           </div>
-          <Select
-            aria-label={t('tasks.statusFilter')}
-            value={filters.status}
-            options={statusOptions}
-            onChange={(event) => setFilters((previous) => ({ ...previous, status: event.target.value }))}
-          />
-          <Select
-            aria-label={t('tasks.sort')}
-            value={filters.sort}
-            options={sortOptions}
-            onChange={(event) => setFilters((previous) => ({ ...previous, sort: event.target.value }))}
-          />
-          <input
-            type="search"
-            className="dsh-trigger-input dsh-trigger-search"
-            aria-label={t('tasks.search')}
-            placeholder={t('tasks.searchPlaceholder')}
-            value={filters.query}
-            onChange={(event) => setFilters((previous) => ({ ...previous, query: event.target.value }))}
-          />
+          <label className="dsh-trigger-filter-labeled">
+            <span className="dsh-trigger-filter-label">{t('tasks.statusFilter')}</span>
+            <Select
+              aria-label={t('tasks.statusFilter')}
+              value={filters.status}
+              options={statusOptions}
+              onChange={(event) => setFilters((previous) => ({ ...previous, status: event.target.value }))}
+            />
+          </label>
+          <label className="dsh-trigger-filter-labeled">
+            <span className="dsh-trigger-filter-label">{t('tasks.sort')}</span>
+            <Select
+              aria-label={t('tasks.sort')}
+              value={filters.sort}
+              options={sortOptions}
+              onChange={(event) => setFilters((previous) => ({ ...previous, sort: event.target.value }))}
+            />
+          </label>
+          <label className="dsh-trigger-filter-labeled">
+            <span className="dsh-trigger-filter-label">{t('tasks.search')}</span>
+            <input
+              type="search"
+              className="dsh-trigger-input dsh-trigger-search"
+              aria-label={t('tasks.search')}
+              placeholder={t('tasks.searchPlaceholder')}
+              value={filters.query}
+              onChange={(event) => setFilters((previous) => ({ ...previous, query: event.target.value }))}
+            />
+          </label>
         </div>
         <div className="dsh-trigger-toolbar-group">
           <span className="dsh-trigger-footnote">{t('tasks.count', { count: visible.length })}</span>

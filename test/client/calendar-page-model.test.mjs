@@ -12,6 +12,7 @@ import test from 'node:test'
 
 import { monthRange, weekRange, dayKey } from '../../src/client/shared/calendar.js'
 import {
+  CALENDAR_CELL_TYPES,
   LAYOUT_BREAKPOINT,
   SUMMARY_LIMIT,
   TIME_TRIGGER_TYPES,
@@ -23,6 +24,7 @@ import {
   compareFireAt,
   compareNextAt,
   dayRangeFor,
+  filterCalendarOccurrences,
   headerCounters,
   initialSelectedDay,
   selectedBucket,
@@ -223,4 +225,30 @@ test('one call builds all three summaries and the header counters', () => {
   assert.equal(result.probes.total, 2)
   assert.deepEqual(result.timeTriggers.items.map((row) => row.taskId), ['every'])
   assert.deepEqual(result.counters, { total: 3, active: 3, paused: 0 })
+})
+
+
+/* ---------------------------------------------------- calendar day cells */
+
+test('filterCalendarOccurrences keeps only scheduled trigger points in day cells', () => {
+  const rows = [
+    { taskId: 'a', triggerType: 'at' },
+    { taskId: 'b', triggerType: 'periodic' },
+    { taskId: 'c', triggerType: 'random' },
+    { taskId: 'd', triggerType: 'cron' },
+    // Not "this day at this time" events: probes, after-delays, event triggers.
+    { taskId: 'e', triggerType: 'shell' },
+    { taskId: 'f', triggerType: 'web' },
+    { taskId: 'g', triggerType: 'after' },
+    { taskId: 'h', triggerType: 'event' },
+    { taskId: 'i', triggerType: 'variable' },
+  ]
+  assert.deepEqual(
+    filterCalendarOccurrences(rows).map((row) => row.taskId),
+    ['a', 'b', 'c', 'd'],
+  )
+  assert.deepEqual([...CALENDAR_CELL_TYPES], ['at', 'periodic', 'random', 'cron'])
+  // Defensive: non-arrays and junk entries never throw.
+  assert.deepEqual(filterCalendarOccurrences(null), [])
+  assert.deepEqual(filterCalendarOccurrences([null, 'x', { triggerType: 'at' }]), [{ triggerType: 'at' }])
 })

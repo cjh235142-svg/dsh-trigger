@@ -6,7 +6,7 @@
  */
 
 import { addDays, addMonths, dayKey, isSameDay, monthGrid, weekGrid } from '../shared/calendar.js'
-import { formatMonthTitle } from '../shared/format.js'
+import { formatMonthTitle, formatTime } from '../shared/format.js'
 import { Button, ChevronLeftIcon, ChevronRightIcon } from '../shared/ui.jsx'
 
 const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
@@ -59,8 +59,11 @@ export function CalendarView({
             className={`dsh-trigger-cal-chip${item.approximate === true ? ' is-approx' : ''}`}
             title={item.approximate === true ? t('common.approximateHint') : undefined}
           >
-            {item.approximate === true ? '~' : ''}
-            {typeof item.name === 'string' && item.name !== '' ? item.name : String(item.taskId).slice(0, 8)}
+            <span className="dsh-trigger-cal-chip-time">{formatTime(item.at)}</span>
+            <span className="dsh-trigger-cal-chip-name">
+              {item.approximate === true ? '~' : ''}
+              {typeof item.name === 'string' && item.name !== '' ? item.name : String(item.taskId).slice(0, 8)}
+            </span>
           </span>
         ))}
         {bucket.overflow > 0 ? (

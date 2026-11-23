@@ -38,7 +38,6 @@ import { hasRemoteMethod, runTaskCreate, runTaskWrite } from './actions.js'
 import { DurationInput } from './DurationInput.jsx'
 import { TriggerFields } from './TriggerFields.jsx'
 import {
-  actionsFromText,
   actionsText,
   buildCreateRequest,
   buildUpdateRequest,
@@ -48,6 +47,7 @@ import {
   eventRowsFromText,
   eventRowsToEvents,
   initialDialogState,
+  parseActionsText,
   reduceDialogState,
   validateDialogForm,
 } from './config-dialog-model.js'
@@ -227,7 +227,16 @@ export function TriggerConfigDialog({
   /** @param {string} text */
   function changeActionText(text) {
     setActionText(text)
-    clearAndUpdate({ actions: actionsFromText(text) }, ['actions'])
+    const parsed = parseActionsText(text)
+    setErrors((previous) => {
+      const next = { ...previous }
+      if (parsed.ok === true) delete next.actions
+      else next.actions = parsed.errorKey
+      return next
+    })
+    // Keep the wire-shape actions in sync with what will actually be submitted:
+    // an invalid box contributes no action so `save()` can never send it.
+    update({ actions: parsed.ok === true ? parsed.actions : [] })
   }
 
   /** @param {'edit' | 'save'} action */
@@ -249,6 +258,7 @@ export function TriggerConfigDialog({
     const checked = validateDialogForm(form, {
       editing: dialogState.mode === 'view',
       initialName: initialForm?.name,
+      actionText,
     })
     if (!checked.ok) {
       setErrors(checked.errors)
@@ -286,21 +296,45 @@ export function TriggerConfigDialog({
         request,
         confirmParams: {
           name: displayName(form, taskId),
-          target: confirmTarget(targetScope, targetSessionId, t),
+          target: confirmTarget(targetScope, targetSessionId, t, sessionLabel),
         },
       })
       if (outcome.ok === true) {
         onSaved?.(outcome.value?.task ?? outcome.value)
-        // Back to the read-only view; the baseline becomes the saved form so the
-        // dirty flag clears immediately, then the detail is re-read below.
-        setInitialForm(form)
+        // Back to the read-only view using the detail the write already
+        // returned; re-reading by id raced a one-shot task's auto-delete and
+        // showed a confusing "task not found" right after a successful save
+        // (bug #11).
+        const saved = outcome.value?.task
+        if (saved !== null && saved !== undefined && typeof saved === 'object') {
+          const next = formFromDetail(saved)
+          setForm(next)
+          setInitialForm(next)
+          setEventRows(eventRowsFromText(next.trigger?.eventsText))
+          setActionText(actionsText(next.actions))
+          setLoadStatus('ready')
+        } else {
+          setInitialForm(form)
+          setReload((value) => value + 1)
+        }
         setErrors({})
         setServerError(null)
         transition('save')
-        setReload((value) => value + 1)
         return
       }
       if (outcome.cancelled === true) return
+      if (outcome.error?.code === 'trigger/not-found') {
+        // One-shot tasks delete themselves when they fire; explain it instead
+        // of leaving a raw "task not found: <id>" error bar in edit mode.
+        setLoadStatus('missing')
+        setLoadError(outcome.error)
+        try {
+          store?.refreshNow?.()
+        } catch {
+          // Best effort.
+        }
+        return
+      }
       setServerError(outcome.error)
       const field = fieldForServerMessage(outcome.error?.message)
       if (field !== null) setErrors({ [field]: t('form.submitError') })
@@ -324,7 +358,7 @@ export function TriggerConfigDialog({
           : { scope: 'global', taskId },
         confirmParams: {
           name: displayName(form, taskId),
-          target: confirmTarget(targetScope, targetSessionId, t),
+          target: confirmTarget(targetScope, targetSessionId, t, sessionLabel),
         },
       })
       if (outcome.ok === true) {
@@ -341,9 +375,11 @@ export function TriggerConfigDialog({
 
   const scopeText = targetScope === 'global'
     ? t('scope.globalFixed')
-    : (sessionLabel !== null && sessionLabel !== undefined && sessionLabel !== ''
-        ? sessionLabel
-        : t('sessionPanel.untitled'))
+    : t('config.sessionLine', {
+        label: sessionLabel !== null && sessionLabel !== undefined && sessionLabel !== ''
+          ? sessionLabel
+          : t('sessionPanel.untitled'),
+      })
   const typeOptions = TRIGGER_TYPES.map((type) => ({ value: type, label: t(`triggerType.${type}`) }))
 
   if (dialogState.mode === 'view' && loadStatus === 'loading') {
@@ -356,10 +392,10 @@ export function TriggerConfigDialog({
 
   if (dialogState.mode === 'view' && loadStatus === 'missing') {
     return (
-      <Dialog open title={t('config.viewTitle')} onClose={requestClose} closeLabel={t('config.exit')}>
+      <Dialog open title={t('config.viewTitle')} onClose={onClose} closeLabel={t('config.exit')}>
         <Empty
           title={t('detail.deletedTitle')}
-          description={t('detail.deleted')}
+          description={t('detail.deletedByOneShot')}
           action={(
             <Button variant="primary" onClick={onClose}>
               {t('config.exit')}
@@ -392,19 +428,16 @@ export function TriggerConfigDialog({
         className="dsh-trigger-config-dialog"
         initialFocusSelector="[data-config-focus]"
         title={t(chrome.titleKey)}
+        subtitle={scopeText}
         onClose={requestClose}
         closeLabel={t('config.exit')}
-        headExtra={(
+        headExtra={chrome.canDelete ? (
           <div className="dsh-trigger-config-head-extra">
-            <span className="dsh-trigger-config-head-scope" title={scopeText}>{scopeText}</span>
-            {chrome.canDelete ? (
-              <Button variant="quiet" className="dsh-trigger-btn-danger" disabled={submitting} onClick={() => { void remove() }}>
-                {t('config.delete')}
-              </Button>
-            ) : null}
-            <span className="dsh-trigger-chip" title={taskId ?? ''}>{displayName(form, taskId)}</span>
+            <Button variant="quiet" className="dsh-trigger-btn-danger" disabled={submitting} onClick={() => { void remove() }}>
+              {t('config.delete')}
+            </Button>
           </div>
-        )}
+        ) : null}
         footer={(
           <>
             <Button
@@ -532,7 +565,12 @@ export function TriggerConfigDialog({
               <p className="dsh-trigger-field-hint">{t('form.deliveryHintHint')}</p>
             </div>
             <div className="dsh-trigger-field">
-              <Field label={t('config.actions')} htmlFor="dsh-trigger-config-actions" error={errorOf('actions')}>
+              <Field
+                label={t('config.actions')}
+                htmlFor="dsh-trigger-config-actions"
+                hint={t('config.actionsFormatHint')}
+                error={errorOf('actions')}
+              >
                 <CodeInput
                   id="dsh-trigger-config-actions"
                   rows={3}

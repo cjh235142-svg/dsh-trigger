@@ -26,6 +26,7 @@ import {
   eventRowsFromText,
   eventRowsToEvents,
   initialDialogState,
+  parseActionsText,
   reduceDialogState,
   validateDialogForm,
 } from '../../src/client/tasks/config-dialog-model.js'
@@ -238,4 +239,40 @@ test('the action box round-trips structured sugar and raw expressions', async ()
 
   assert.deepEqual(actionsFromText(''), [])
   assert.deepEqual(actionsFromText('   '), [])
+})
+
+
+/* ------------------------------------------------ strict action box input */
+
+test('parseActionsText accepts action arrays and real expressions only', () => {
+  // Structured sugar: an action-array JSON.
+  const sugar = [{ kind: 'sendPrompt', template: 'hi' }]
+  assert.deepEqual(parseActionsText(JSON.stringify(sugar)), { ok: true, actions: sugar })
+  // raw expression source (advanced): calls and assignments are real effects.
+  assert.deepEqual(parseActionsText('sendPrompt("hi")'), {
+    ok: true,
+    actions: [{ kind: 'expression', source: 'sendPrompt("hi")' }],
+  })
+  assert.equal(parseActionsText('x = 1').ok, true)
+
+  // Typos / free text / JSON-looking garbage no longer save silently (#7).
+  assert.deepEqual(parseActionsText(''), { ok: false, errorKey: 'validation.actionsRequired' })
+  assert.deepEqual(parseActionsText('   '), { ok: false, errorKey: 'validation.actionsRequired' })
+  assert.deepEqual(parseActionsText('[{"kind": "sendPrompt"'), { ok: false, errorKey: 'validation.actionsJson' })
+  assert.deepEqual(parseActionsText('[]'), { ok: false, errorKey: 'validation.actionsRequired' })
+  assert.deepEqual(parseActionsText('[{"kind":"nope"}]'), { ok: false, errorKey: 'validation.actions' })
+  // A bare name/literal compiles but does nothing.
+  assert.deepEqual(parseActionsText('a'), { ok: false, errorKey: 'validation.actionsTrivial' })
+  assert.deepEqual(parseActionsText('测试'), { ok: false, errorKey: 'validation.actionsTrivial' })
+  assert.deepEqual(parseActionsText('42'), { ok: false, errorKey: 'validation.actionsTrivial' })
+  // Invalid JS syntax.
+  assert.deepEqual(parseActionsText('sendPrompt('), { ok: false, errorKey: 'validation.actionsExpr' })
+})
+
+test('validateDialogForm surfaces the action-box error over the generic one', () => {
+  const form = createEmptyForm({ scope: 'session', sessionId: 'session-1', now: 0 })
+  form.actions = []
+  const result = validateDialogForm(form, { actionText: '[{"kind":"sendPrompt"' })
+  assert.equal(result.ok, false)
+  assert.equal(result.errors.actions, 'validation.actionsJson')
 })

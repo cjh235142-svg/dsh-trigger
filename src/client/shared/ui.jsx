@@ -281,12 +281,27 @@ export function ErrorBar({ error, onRetry = undefined, retryLabel = undefined, l
 }
 
 /**
- * @param {{ open: boolean, title: string, onClose: () => void, children?: any, footer?: any, closeLabel?: string }} props
+ * @param {{
+ *   open: boolean,
+ *   title: string,
+ *   subtitle?: any,
+ *   onClose: () => void,
+ *   children?: any,
+ *   footer?: any,
+ *   closeLabel?: string,
+ *   className?: string,
+ *   initialFocusSelector?: string,
+ *   headExtra?: any,
+ * }} props
  */
-export function Dialog({ open, title, onClose, children = null, footer = null, closeLabel = 'Close', className = '', initialFocusSelector = undefined, headExtra = null }) {
+export function Dialog({ open, title, subtitle = null, onClose, children = null, footer = null, closeLabel = 'Close', className = '', initialFocusSelector = undefined, headExtra = null }) {
   const titleId = useId()
   const dialogRef = useRef(null)
   const restoreFocusRef = useRef(null)
+  // Backdrop click must start on the backdrop itself: a text selection that
+  // starts inside the dialog and ends on the backdrop also fires a `click` on
+  // the backdrop, which used to open the unsaved-changes prompt (bug #9).
+  const backdropPressRef = useRef(false)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
 
@@ -343,9 +358,17 @@ export function Dialog({ open, title, onClose, children = null, footer = null, c
 
   if (!open) return null
   return (
-    <div className="dsh-trigger-dialog-backdrop" onClick={(event) => {
-      if (event.target === event.currentTarget) onClose()
-    }}>
+    <div
+      className="dsh-trigger-dialog-backdrop"
+      onMouseDown={(event) => {
+        backdropPressRef.current = event.target === event.currentTarget
+      }}
+      onClick={(event) => {
+        const pressed = backdropPressRef.current
+        backdropPressRef.current = false
+        if (pressed && event.target === event.currentTarget) onClose()
+      }}
+    >
       <div
         ref={dialogRef}
         className={`dsh-trigger-dialog${className === '' ? '' : ` ${className}`}`}
@@ -355,7 +378,10 @@ export function Dialog({ open, title, onClose, children = null, footer = null, c
         tabIndex={-1}
       >
         <div className="dsh-trigger-dialog-head">
-          <h3 className="dsh-trigger-dialog-title" id={titleId}>{title}</h3>
+          <div className="dsh-trigger-dialog-head-main">
+            <h3 className="dsh-trigger-dialog-title" id={titleId}>{title}</h3>
+            {subtitle === null ? null : <p className="dsh-trigger-dialog-subtitle">{subtitle}</p>}
+          </div>
           {headExtra === null ? null : <div className="dsh-trigger-dialog-head-extra">{headExtra}</div>}
           <Button variant="icon" aria-label={closeLabel} onClick={onClose}>
             <CloseIcon />

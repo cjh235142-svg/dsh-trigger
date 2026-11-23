@@ -850,6 +850,17 @@ test('confirmTarget localizes global and session targets', () => {
   const t = spyT()
   assert.equal(confirmTarget('global', null, t), fill(zh['confirm.targetGlobal']))
   assert.equal(confirmTarget('session', 'sess-abcdef', t), fill(zh['confirm.targetSession'], { id: 'sess-abc' }))
+  // Real ids start with "session-"; slicing the raw id used to render
+  // "session-" in the delete confirmation (bug #8).
+  assert.equal(
+    confirmTarget('session', 'session-0e6a4aa3-286a', t),
+    fill(zh['confirm.targetSession'], { id: '0e6a4aa3' }),
+  )
+  // A readable title wins over any id abbreviation.
+  assert.equal(
+    confirmTarget('session', 'session-0e6a4aa3-286a', t, '触发器代码问题审查'),
+    fill(zh['confirm.targetSessionLabel'], { label: '触发器代码问题审查' }),
+  )
 })
 
 /* --------------------------------------------------------- action edits */

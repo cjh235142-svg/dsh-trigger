@@ -134,6 +134,7 @@ export function TriggerFields({
               />
             </Field>
           )}
+          <p className="dsh-trigger-field-hint">{t('form.atOnceHint')}</p>
         </>
       ) : null}
 
@@ -160,7 +161,7 @@ export function TriggerFields({
           <Field
             label={t('field.intervalMs')}
             htmlFor={`${uid}-interval`}
-            hint={t('field.rangeHint')}
+            hint={t(type === 'random' ? 'field.intervalFallback' : 'field.rangeHint')}
             required
             error={errorOf('trigger.intervalMs')}
           >
@@ -189,7 +190,7 @@ export function TriggerFields({
           <Field
             label={t('field.randomKind')}
             htmlFor={`${uid}-random-kind`}
-            hint={t('field.randomKindHint')}
+            hint={t(type === 'random' ? 'field.randomHintRandom' : 'field.randomHintPeriodic')}
             required={type === 'random'}
             error={errorOf('trigger.randomKind')}
           >
@@ -410,6 +411,9 @@ export function TriggerFields({
               checked={trigger.once === true}
               onChange={(checked) => setTrigger('once', checked)}
             />
+            {trigger.once === true ? (
+              <p className="dsh-trigger-field-hint">{t('form.probeOnceHint')}</p>
+            ) : null}
           </div>
           <div className="dsh-trigger-field">
             <Checkbox

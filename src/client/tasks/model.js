@@ -1118,7 +1118,7 @@ function validateProbe(trigger, errors, type) {
  * @param {unknown} action
  * @returns {boolean}
  */
-function validateAction(action) {
+export function validateAction(action) {
   if (!isPlainObject(action)) return false
   switch (action.kind) {
     case 'sendPrompt':
@@ -1327,19 +1327,34 @@ export function confirmKeyForAction(action) {
 }
 
 /**
- * Localized target ("Global" / "Session abcd1234").
+ * Short session id for UI copy: drop the `session-` prefix first, otherwise
+ * `slice(0, 8)` renders a useless `session-` for real ids (bug #8).
+ *
+ * @param {string} sessionId
+ * @returns {string}
+ */
+function shortSessionId(sessionId) {
+  const bare = sessionId.startsWith('session-') ? sessionId.slice('session-'.length) : sessionId
+  return (bare !== '' ? bare : sessionId).slice(0, 8)
+}
+
+/**
+ * Localized target ("全局" / "会话 abcd1234" / readable session title).
  *
  * @param {string | null | undefined} scope
  * @param {string | null | undefined} sessionId
  * @param {(key: string, params?: Record<string, unknown>) => string} t
+ * @param {string | null | undefined} [sessionLabel] - readable session title.
  * @returns {string}
  */
-export function confirmTarget(scope, sessionId, t) {
+export function confirmTarget(scope, sessionId, t, sessionLabel = null) {
   const translate = typeof t === 'function' ? t : (key) => key
   if (scope !== 'session' || typeof sessionId !== 'string' || sessionId === '') {
     return translate('confirm.targetGlobal')
   }
-  return translate('confirm.targetSession', { id: sessionId.slice(0, 8) })
+  const label = typeof sessionLabel === 'string' ? sessionLabel.trim() : ''
+  if (label !== '') return translate('confirm.targetSessionLabel', { label })
+  return translate('confirm.targetSession', { id: shortSessionId(sessionId) })
 }
 
 /* ---------------------------------------------------------- error fields */

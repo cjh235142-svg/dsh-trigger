@@ -83,35 +83,40 @@ function ValueEditor({ draft, onChange, t, error, hint }) {
   }))
   return (
     <span className="dsh-trigger-var-editor">
-      <Select
-        aria-label={t('variables.type')}
-        value={draft.type}
-        options={typeOptions}
-        onChange={(event) => onChange(withValueType(draft, event.target.value))}
-      />
-      {draft.type === 'boolean' ? (
+      <span className="dsh-trigger-var-editor-row">
         <Select
-          aria-label={t('variables.value')}
-          value={draft.input}
-          options={[
-            { value: '', label: t('variables.nullValue') },
-            { value: 'true', label: t('variables.valueTrue') },
-            { value: 'false', label: t('variables.valueFalse') },
-          ]}
-          onChange={(event) => onChange({ input: event.target.value })}
+          className="dsh-trigger-var-type"
+          aria-label={t('variables.type')}
+          value={draft.type}
+          options={typeOptions}
+          onChange={(event) => onChange(withValueType(draft, event.target.value))}
         />
-      ) : draft.type === 'null' ? (
-        <span className="dsh-trigger-footnote">{t('variables.nullValue')}</span>
-      ) : (
-        <Input
-          aria-label={t('variables.value')}
-          type={draft.type === 'number' ? 'number' : 'text'}
-          inputMode={draft.type === 'number' ? 'numeric' : undefined}
-          value={draft.input}
-          placeholder={draft.type === 'number' ? '0' : undefined}
-          onChange={(event) => onChange({ input: event.target.value })}
-        />
-      )}
+        {draft.type === 'boolean' ? (
+          <Select
+            className="dsh-trigger-var-value-control"
+            aria-label={t('variables.value')}
+            value={draft.input}
+            options={[
+              { value: '', label: t('variables.nullValue') },
+              { value: 'true', label: t('variables.valueTrue') },
+              { value: 'false', label: t('variables.valueFalse') },
+            ]}
+            onChange={(event) => onChange({ input: event.target.value })}
+          />
+        ) : draft.type === 'null' ? (
+          <span className="dsh-trigger-footnote dsh-trigger-var-value-control">{t('variables.nullValue')}</span>
+        ) : (
+          <Input
+            className="dsh-trigger-var-value-control"
+            aria-label={t('variables.value')}
+            type={draft.type === 'number' ? 'number' : 'text'}
+            inputMode={draft.type === 'number' ? 'numeric' : undefined}
+            value={draft.input}
+            placeholder={draft.type === 'number' ? '0' : undefined}
+            onChange={(event) => onChange({ input: event.target.value })}
+          />
+        )}
+      </span>
       {hint === null ? null : <span className="dsh-trigger-field-hint">{hint}</span>}
       {error === null ? null : (
         <span className="dsh-trigger-field-error" role="alert">{error}</span>
@@ -126,6 +131,7 @@ function ValueEditor({ draft, onChange, t, error, hint }) {
  *   snapshot: any,
  *   t: (key: string, params?: Record<string, unknown>) => string,
  *   sessionId?: string | null,
+ *   sessionLabel?: string | null,
  *   markGlobalScope?: boolean,
  * }} props
  */
@@ -134,6 +140,7 @@ export function VariablesTab({
   snapshot = undefined,
   t,
   sessionId = null,
+  sessionLabel = null,
   markGlobalScope = false,
   hideToolbarCreate = false,
   createSignal = 0,
@@ -348,7 +355,7 @@ export function VariablesTab({
       confirm: confirmation.confirm,
       confirmParams: {
         name,
-        target: confirmTarget(writeScope.kind, writeScope.sessionId, t),
+        target: confirmTarget(writeScope.kind, writeScope.sessionId, t, sessionLabel),
         messageKey: varConfirmKey('write'),
       },
     })
@@ -379,7 +386,7 @@ export function VariablesTab({
       confirm: confirmation.confirm,
       confirmParams: {
         name: item.name,
-        target: confirmTarget(writeScope.kind, writeScope.sessionId, t),
+        target: confirmTarget(writeScope.kind, writeScope.sessionId, t, sessionLabel),
         messageKey: varConfirmKey('delete'),
       },
     })
