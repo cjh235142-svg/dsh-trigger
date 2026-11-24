@@ -325,6 +325,8 @@ function buildRenderBundle() {
     `export { CalendarPage } from ${src('calendar/CalendarPage.jsx')}`,
     `export { SessionTriggerPanel } from ${src('session/SessionTriggerPanel.jsx')}`,
     `export { TriggerConfigDialog } from ${src('tasks/TriggerConfigDialog.jsx')}`,
+    `export { ActionEditorDialog } from ${src('tasks/ActionEditorDialog.jsx')}`,
+    `export { FilterEditorDialog } from ${src('tasks/FilterEditorDialog.jsx')}`,
     `export { ComposerCalendarButton } from ${src('decorations/ComposerCalendarButton.jsx')}`,
     `export { TasksTab } from ${src('tasks/TasksTab.jsx')}`,
     `export { TaskForm } from ${src('tasks/TaskForm.jsx')}`,
@@ -573,6 +575,17 @@ async function main() {
     await act(async () => {
       element.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     })
+  }
+
+  async function inputValue(input, value) {
+    const tag = input.tagName
+    const prototype = tag === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype
+    const setter = Object.getOwnPropertyDescriptor(prototype, 'value').set
+    await act(async () => {
+      setter.call(input, value)
+      input.dispatchEvent(new window.Event('input', { bubbles: true }))
+    })
+    await settle(1)
   }
 
   async function selectValue(select, value) {
@@ -1307,15 +1320,18 @@ async function main() {
         for (const key of ['config.sectionTrigger', 'config.sectionFilter', 'config.sectionDelay', 'config.sectionActions']) {
           hasText(handle.container, t(key), `${key} section title`)
         }
-        const placeholderButtons = [...handle.container.querySelectorAll('button')]
-          .filter((button) => button.disabled === true && button.title === t('config.editorSoon'))
-        check(placeholderButtons.length === 2, `filter/action editor buttons are placeholders (got ${placeholderButtons.length})`)
+        const editorButtons = [...handle.container.querySelectorAll('button')]
+        for (const key of ['config.openFilterEditor', 'config.openActionEditor']) {
+          const button = editorButtons.find((candidate) => textOf(candidate) === t(key))
+          check(button !== undefined, `${key} button exists`)
+          check(button.disabled !== true, `${key} button is enabled (visual editor)`)
+        }
         check(handle.container.querySelector('select') !== null, 'trigger type select exists')
         check(handle.container.querySelector('input[id="dsh-trigger-config-name"]') !== null, 'name input exists')
       } finally {
         await handle.unmount()
       }
-      log('PASS  C10 TriggerConfigDialog: create mode fields + placeholder editors')
+      log('PASS  C10 TriggerConfigDialog: create mode fields + visual editor buttons')
     }
 
     /* ---- C10b TriggerConfigDialog: a stale task reads as deleted, not an error ---- */
@@ -1371,6 +1387,110 @@ async function main() {
         await emptyHandle.unmount()
       }
       log('PASS  C11 ComposerCalendarButton: opens session calendar + hides without session')
+    }
+
+    /* ---- C12 ActionEditorDialog: aligned list + kind fields + add/save ---- */
+    {
+      let saved = null
+      let closed = false
+      const handle = await mount(h(B.ActionEditorDialog, {
+        actions: [{ kind: 'sendEvent', event: 'weather.rain' }],
+        scope: 'session',
+        taskLabel: 'Demo task',
+        sessionLabel: 'Session A',
+        t,
+        onClose: () => { closed = true },
+        onSave: (actions) => { saved = actions },
+      }))
+      try {
+        hasText(handle.container, t('config.contextLine', { name: 'Demo task', scope: 'Session A' }), 'editor context line')
+        const rows = () => handle.container.querySelectorAll('[role="listitem"]')
+        check(rows().length === 1, `existing action row rendered (got ${rows().length})`)
+        hasText(handle.container, t('actionKind.sendEvent'), 'row kind label')
+        hasText(handle.container, 'weather.rain', 'row value')
+
+        // Switch to setVar, fill both fields and add it.
+        await selectValue(handle.container.querySelector('#dsh-trigger-action-kind'), 'setVar')
+        await inputValue(handle.container.querySelector('#dsh-trigger-action-var'), 'mood')
+        await inputValue(handle.container.querySelector('#dsh-trigger-action-expression'), '"happy"')
+        const addButton = [...handle.container.querySelectorAll('button')].find((button) => textOf(button) === t('actionEditor.add'))
+        check(addButton !== undefined, 'add button exists')
+        await click(addButton)
+        check(rows().length === 2, `added action appears in the list (got ${rows().length})`)
+
+        // Delete the first row, then save.
+        const removeButtons = [...handle.container.querySelectorAll('button')]
+          .filter((button) => button.getAttribute('aria-label')?.startsWith(t('form.removeAction')))
+        check(removeButtons.length === 2, 'each row has a remove button')
+        await click(removeButtons[0])
+        check(rows().length === 1, 'remove button drops the row')
+        const saveButton = [...handle.container.querySelectorAll('button')].find((button) => textOf(button) === t('config.save'))
+        await click(saveButton)
+        check(saved !== null && saved.length === 1, 'save emits the action list')
+        check(saved[0].kind === 'setVar' && saved[0].name === 'mood', 'saved action is the edited setVar')
+        check(closed === false, 'dialog stays open until the caller closes it')
+      } finally {
+        await handle.unmount()
+      }
+      log('PASS  C12 ActionEditorDialog: aligned rows + kind fields + add/remove/save')
+    }
+
+    /* ---- C13 FilterEditorDialog: AND/OR builder + raw fallback ---- */
+    {
+      const saved = []
+      const handle = await mount(h(B.FilterEditorDialog, {
+        filter: 'a == 1 && b != "x"',
+        scope: 'session',
+        taskLabel: 'Demo task',
+        sessionLabel: 'Session A',
+        t,
+        onClose: () => {},
+        onSave: (source) => saved.push(source),
+      }))
+      try {
+        const rows = () => handle.container.querySelectorAll('[role="listitem"]')
+        check(rows().length === 2, `existing conditions parsed into rows (got ${rows().length})`)
+        hasText(handle.container, 'a', 'left value rendered')
+        hasText(handle.container, '!=', 'operator rendered')
+        // Add a third AND condition.
+        const inputs = [...handle.container.querySelectorAll('.dsh-trigger-filter-inputs input')]
+        check(inputs.length === 2, 'add row has left/right inputs')
+        await inputValue(inputs[0], 'global/x')
+        await selectValue(handle.container.querySelector('.dsh-trigger-filter-inputs select'), '>=')
+        await inputValue(inputs[1], '2')
+        const addButton = [...handle.container.querySelectorAll('button')].find((button) => textOf(button) === t('filterEditor.add'))
+        await click(addButton)
+        check(rows().length === 3, 'added condition appears in the list')
+        const saveButton = [...handle.container.querySelectorAll('button')].find((button) => textOf(button) === t('config.save'))
+        await click(saveButton)
+        check(saved.length === 1, 'save emits the filter source')
+        check(saved[0] === 'a == 1 && b != "x" && global/x >= 2', `saved filter source (got ${saved[0]})`)
+      } finally {
+        await handle.unmount()
+      }
+
+      // Unparseable source keeps a raw textarea and is preserved verbatim.
+      const rawSaved = []
+      const rawHandle = await mount(h(B.FilterEditorDialog, {
+        filter: 'custom(1)',
+        scope: 'global',
+        taskLabel: 'Demo',
+        sessionLabel: null,
+        t,
+        onClose: () => {},
+        onSave: (source) => rawSaved.push(source),
+      }))
+      try {
+        const rawArea = rawHandle.container.querySelector('#dsh-trigger-filter-raw')
+        check(rawArea !== null, 'unparseable filter keeps the raw textarea')
+        check(rawArea.value === 'custom(1)', 'raw textarea preserves the original source')
+        const saveButton = [...rawHandle.container.querySelectorAll('button')].find((button) => textOf(button) === t('config.save'))
+        await click(saveButton)
+        check(rawSaved[0] === 'custom(1)', 'raw filter is preserved on save')
+      } finally {
+        await rawHandle.unmount()
+      }
+      log('PASS  C13 FilterEditorDialog: AND/OR conditions + raw fallback')
     }
 
     console.error = originalError

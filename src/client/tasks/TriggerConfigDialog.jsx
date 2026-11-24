@@ -24,7 +24,6 @@ import { normalizeRemoteError } from '../shared/remote.js'
 import {
   Button,
   Checkbox,
-  CodeInput,
   ConfirmDialog,
   Dialog,
   Empty,
@@ -32,10 +31,13 @@ import {
   Field,
   Loading,
   Select,
-  Textarea,
 } from '../shared/ui.jsx'
 import { hasRemoteMethod, runTaskCreate, runTaskWrite } from './actions.js'
+import { ActionEditorDialog } from './ActionEditorDialog.jsx'
+import { summarizeAction } from './action-editor-model.js'
 import { DurationInput } from './DurationInput.jsx'
+import { FilterEditorDialog } from './FilterEditorDialog.jsx'
+import { summarizeFilter } from './filter-editor-model.js'
 import { TriggerFields } from './TriggerFields.jsx'
 import {
   actionsText,
@@ -47,7 +49,6 @@ import {
   eventRowsFromText,
   eventRowsToEvents,
   initialDialogState,
-  parseActionsText,
   reduceDialogState,
   validateDialogForm,
 } from './config-dialog-model.js'
@@ -104,6 +105,8 @@ export function TriggerConfigDialog({
   const [reload, setReload] = useState(0)
 
   const [confirmClose, setConfirmClose] = useState(false)
+  const [actionEditorOpen, setActionEditorOpen] = useState(false)
+  const [filterEditorOpen, setFilterEditorOpen] = useState(false)
 
   const chrome = dialogChrome(dialogState)
   const readonly = chrome.readonly
@@ -224,21 +227,6 @@ export function TriggerConfigDialog({
     update({ trigger: { ...form.trigger, eventsText: events.join('\n') } })
   }
 
-  /** @param {string} text */
-  function changeActionText(text) {
-    setActionText(text)
-    const parsed = parseActionsText(text)
-    setErrors((previous) => {
-      const next = { ...previous }
-      if (parsed.ok === true) delete next.actions
-      else next.actions = parsed.errorKey
-      return next
-    })
-    // Keep the wire-shape actions in sync with what will actually be submitted:
-    // an invalid box contributes no action so `save()` can never send it.
-    update({ actions: parsed.ok === true ? parsed.actions : [] })
-  }
-
   /** @param {'edit' | 'save'} action */
   function transition(action) {
     setDialogState((previous) => reduceDialogState(previous, action))
@@ -246,6 +234,16 @@ export function TriggerConfigDialog({
 
   function requestClose() {
     if (submitting) return
+    // Escape closes the top-most editor dialog first (P10c): both dialogs listen
+    // on document, so the main dialog must not close while an editor is open.
+    if (actionEditorOpen) {
+      setActionEditorOpen(false)
+      return
+    }
+    if (filterEditorOpen) {
+      setFilterEditorOpen(false)
+      return
+    }
     if (dirty) {
       setConfirmClose(true)
       return
@@ -372,6 +370,19 @@ export function TriggerConfigDialog({
       setSubmitting(false)
     }
   }
+
+  const filterSummary = summarizeFilter(form?.filter, t)
+  const actionEntries = Array.isArray(form?.actions) ? form.actions.map((action) => summarizeAction(action, t)) : []
+  const actionSummaryText = actionEntries.length === 0
+    ? t('config.actionsSummaryEmpty')
+    : t('config.actionsSummary', {
+        count: actionEntries.length,
+        kinds: actionEntries.map((entry) => entry.label).join('、'),
+      })
+
+  const taskLabel = (typeof form?.name === 'string' && form.name.trim() !== '')
+    ? form.name.trim()
+    : t('config.untitledTask')
 
   const scopeText = targetScope === 'global'
     ? t('scope.globalFixed')
@@ -523,19 +534,23 @@ export function TriggerConfigDialog({
             <section className="dsh-trigger-config-section">
               <h3 className="dsh-trigger-config-section-title">{t('config.sectionFilter')}</h3>
               <div className="dsh-trigger-field">
-              <Field label={t('config.filter')} htmlFor="dsh-trigger-config-filter" error={errorOf('filter')}>
-                <Textarea
-                  id="dsh-trigger-config-filter"
-                  className="dsh-trigger-code-input"
-                  rows={2}
-                  placeholder={t('config.filterPlaceholder')}
-                  value={form.filter ?? ''}
-                  onChange={(event) => setFormField('filter', event.target.value)}
-                />
-              </Field>
-              <Button variant="quiet" disabled title={t('config.editorSoon')} aria-label={t('config.editorSoon')}>
-                {t('config.openFilterEditor')}
-              </Button>
+                <span className="dsh-trigger-field-label">{t('config.filter')}</span>
+                <p className={`dsh-trigger-config-summary${filterSummary.kind === 'raw' ? ' is-code' : ''}`} title={filterSummary.kind === 'raw' ? filterSummary.text : undefined}>
+                  {filterSummary.text}
+                </p>
+                <p className="dsh-trigger-field-hint">{t('config.filterVisualHint')}</p>
+                {errorOf('filter') === undefined ? null : (
+                  <p className="dsh-trigger-field-error" role="alert">{errorOf('filter')}</p>
+                )}
+                <div>
+                  <Button
+                    variant="quiet"
+                    disabled={readonly || submitting}
+                    onClick={() => setFilterEditorOpen(true)}
+                  >
+                    {t('config.openFilterEditor')}
+                  </Button>
+                </div>
               </div>
             </section>
 
@@ -565,28 +580,62 @@ export function TriggerConfigDialog({
               <p className="dsh-trigger-field-hint">{t('form.deliveryHintHint')}</p>
             </div>
             <div className="dsh-trigger-field">
-              <Field
-                label={t('config.actions')}
-                htmlFor="dsh-trigger-config-actions"
-                hint={t('config.actionsFormatHint')}
-                error={errorOf('actions')}
-              >
-                <CodeInput
-                  id="dsh-trigger-config-actions"
-                  rows={3}
-                  placeholder={t('config.actionsPlaceholder')}
-                  value={actionText}
-                  onChange={(event) => changeActionText(event.target.value)}
-                />
-              </Field>
-              <Button variant="quiet" disabled title={t('config.editorSoon')} aria-label={t('config.editorSoon')}>
-                {t('config.openActionEditor')}
-              </Button>
+              <span className="dsh-trigger-field-label">{t('config.actions')}</span>
+              <p className="dsh-trigger-config-summary">{actionSummaryText}</p>
+              <p className="dsh-trigger-field-hint">{t('config.actionsVisualHint')}</p>
+              {errorOf('actions') === undefined ? null : (
+                <p className="dsh-trigger-field-error" role="alert">{errorOf('actions')}</p>
+              )}
+              <div>
+                <Button
+                  variant="quiet"
+                  disabled={readonly || submitting}
+                  onClick={() => setActionEditorOpen(true)}
+                >
+                  {t('config.openActionEditor')}
+                </Button>
+              </div>
             </div>
             </section>
           </fieldset>
         </div>
       </Dialog>
+
+      {actionEditorOpen && form !== null ? (
+        <ActionEditorDialog
+          actions={form.actions}
+          scope={targetScope}
+          taskLabel={taskLabel}
+          sessionLabel={sessionLabel}
+          t={t}
+          onClose={() => setActionEditorOpen(false)}
+          onSave={(actions) => {
+            setActionEditorOpen(false)
+            setActionText(actionsText(actions))
+            update({ actions })
+            setErrors((previous) => {
+              const next = { ...previous }
+              delete next.actions
+              return next
+            })
+          }}
+        />
+      ) : null}
+
+      {filterEditorOpen && form !== null ? (
+        <FilterEditorDialog
+          filter={form.filter ?? ''}
+          scope={targetScope}
+          taskLabel={taskLabel}
+          sessionLabel={sessionLabel}
+          t={t}
+          onClose={() => setFilterEditorOpen(false)}
+          onSave={(source) => {
+            setFilterEditorOpen(false)
+            clearAndUpdate({ filter: source }, ['filter'])
+          }}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={confirmation.pending !== null}
