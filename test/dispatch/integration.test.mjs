@@ -149,8 +149,10 @@ test('B15 集成（真实 B14）：filter/action 求值、事件、变量与提�
   assert.deepEqual(records[0].detail.changes, ['sess-1/y'])
   assert.deepEqual(records[0].detail.events, ['sess-1/e1'])
   assert.equal(records[0].detail.prompts, 1)
-  assert.equal(records[1].detail.trigger.kind, 'task')
-  assert.equal(records[1].detail.trigger.taskId, 'root')
+  // D-10：child 由 e1 派生，记录 e1 而不是根任务。
+  assert.equal(records[1].detail.trigger.kind, 'event')
+  assert.equal(records[1].detail.trigger.eventName, 'sess-1/e1')
+  assert.equal(records[1].detail.trigger.taskId, null)
 })
 
 test('F22 集成（真实 B09+B14）：变量变更事件链 —— 监听 <sid>/var:x 的任务下一轮执行并读到新值', async (t) => {
@@ -199,9 +201,10 @@ test('F22 集成（真实 B09+B14）：变量变更事件链 —— 监听 <sid>
       ['watch', 2, 'executed'],
     ],
   )
-  // detail.trigger 记录的是根触发信息（本次由 root 任务触发）。
-  assert.equal(records[1].detail.trigger.kind, 'task')
-  assert.equal(records[1].detail.trigger.taskId, 'root')
+  // D-10：watch 由变量变更事件派生，记录该事件而不是根任务。
+  assert.equal(records[1].detail.trigger.kind, 'event')
+  assert.equal(records[1].detail.trigger.eventName, 'sess-1/var:x')
+  assert.equal(records[1].detail.trigger.taskId, null)
 })
 
 test('F23 集成（真实 B09+B14）：事件自增殖链触发 maxRounds 安全阀（truncated + error 日志）', async (t) => {

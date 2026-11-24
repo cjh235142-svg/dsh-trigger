@@ -7,6 +7,7 @@
 
 import { ERROR_CODE, TASK_STATE_VAR_NAMES } from '../contracts/index.js';
 import { StoreError } from '../core/errors.js';
+import { validateTemplate } from '../expression/template.js';
 import { isSpecialFunction } from './functions.js';
 import { MAX_EVENT_POOL_COUNT, validateSendEventTarget } from './specials.js';
 
@@ -159,6 +160,17 @@ function validateCall(state, node) {
       if (first !== undefined && first !== null && first.type === 'literal'
         && typeof first.value !== 'string') {
         throw invalidInput('sendPrompt: 模板必须是字符串字面量');
+      }
+      // 字面量模板在创建期做语法校验；非字面量（变量/池函数）只能运行期渲染。
+      if (first !== undefined && first !== null && first.type === 'literal'
+        && typeof first.value === 'string') {
+        try {
+          validateTemplate(first.value);
+        } catch (error) {
+          throw invalidInput(
+            `sendPrompt: 模板解析失败（${/** @type {Error} */ (error).message}）`,
+          );
+        }
       }
       return;
     }

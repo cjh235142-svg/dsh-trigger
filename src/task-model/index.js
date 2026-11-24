@@ -470,17 +470,20 @@ class TaskStorage {
 
   /**
    * @param {string | null} sessionId
+   * @param {{ includeGlobal?: boolean }} [options] includeGlobal=false 只返回会话自己的变量
    * @returns {ReadonlyArray<{ name: string, value: import('../contracts/index.js').VarValue }>}
    */
-  getVarIterator(sessionId) {
+  getVarIterator(sessionId, options = {}) {
     if (this.#closed) {
       return Object.freeze([]);
     }
     assertSessionId(sessionId);
+    const includeGlobal = options === null || typeof options !== 'object'
+      || options.includeGlobal !== false;
 
     /** @type {Map<string, { prefix: string, value: import('../contracts/index.js').VarValue }>} */
     const merged = new Map();
-    if (this.#global) {
+    if (includeGlobal && this.#global) {
       for (const { name, value } of this.#global.getVarIterator()) {
         merged.set(name, { prefix: 'global', value });
       }

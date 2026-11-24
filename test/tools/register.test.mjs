@@ -86,6 +86,11 @@ test('B18 §10-11: trigger_var 自定义规则（list/跨作用域 get ask；裸
 
   assert.equal(rule.evaluate({ args: { op: 'list' }, callerSessionId: 'sess-1' }), 'ask')
   assert.equal(
+    rule.evaluate({ args: { op: 'list', includeGlobal: false }, callerSessionId: 'sess-1' }),
+    'allow',
+    'includeGlobal=false 只读当前会话变量，免授权',
+  )
+  assert.equal(
     rule.evaluate({ args: { op: 'get', name: 'global/x' }, callerSessionId: 'sess-1' }),
     'ask',
   )

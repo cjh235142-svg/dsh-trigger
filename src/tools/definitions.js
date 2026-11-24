@@ -156,7 +156,8 @@ function varRule() {
     evaluate({ args, callerSessionId }) {
       const op = args?.op
       if (op === 'list') {
-        return 'ask'
+        // includeGlobal=false 时只列当前会话变量，属"当前会话变量查看"，免授权。
+        return args?.includeGlobal === false ? 'allow' : 'ask'
       }
       if (op === 'get') {
         const name = args?.name
@@ -173,16 +174,23 @@ function varRule() {
     },
     reason(args) {
       if (args?.op === 'list') {
-        return 'dsh-trigger 需要用户授权：列出变量（包含全局作用域变量）'
+        return args?.includeGlobal === false
+          ? 'dsh-trigger 需要用户授权：列出变量'
+          : 'dsh-trigger 需要用户授权：列出变量（包含全局作用域变量）'
       }
       return `dsh-trigger 需要用户授权：读取变量 ${targetOf(args)}（跨作用域）`
     },
     displayReason(args) {
       if (args?.op === 'list') {
-        return {
-          en: 'dsh-trigger needs approval to list variables (includes global scope)',
-          zh: 'dsh-trigger 需要授权列出变量（包含全局作用域变量）',
-        }
+        return args?.includeGlobal === false
+          ? {
+              en: 'dsh-trigger needs approval to list variables',
+              zh: 'dsh-trigger 需要授权列出变量',
+            }
+          : {
+              en: 'dsh-trigger needs approval to list variables (includes global scope)',
+              zh: 'dsh-trigger 需要授权列出变量（包含全局作用域变量）',
+            }
       }
       const target = targetOf(args)
       return {
@@ -520,7 +528,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_var',
         description:
-          '变量二级菜单。op=get：读变量（name 必填，未命中 value=null）；op=list：列出当前作用域可见变量（名字带 global/ 或会话前缀）；op=set：写变量（name、value 必填；value=null 删除）。可选 taskId 影响裸名解析。',
+          '变量二级菜单。op=get：读变量（name 必填，未命中 value=null）；op=list：列出当前作用域可见变量（名字带 global/ 或会话前缀）；默认合并全局变量需要授权，includeGlobal=false 只列当前会话变量（免授权）；op=set：写变量（name、value 必填；value=null 删除）。可选 taskId 影响裸名解析。',
         parameters: {
           op: {
             type: 'string',
@@ -531,6 +539,10 @@ export function createDefinitions(options) {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           name: { type: 'string', description: '变量名（get/set 必填；裸名或带作用域前缀）' },
           taskId: { type: 'string', description: '可选任务上下文（影响裸名解析）' },
+          includeGlobal: {
+            type: 'boolean',
+            description: 'op=list 时是否合并全局变量（缺省 true）；false=只列当前会话变量（免授权）',
+          },
           value: {
             oneOf: [
               { type: 'boolean' },
@@ -550,8 +562,12 @@ export function createDefinitions(options) {
           const sessionId = resolveScope(args, callerSessionIdOf(exec))
 
           if (op === 'list') {
+            const includeGlobal = args.includeGlobal !== false
             await ensureScope(lifecycle, sessionId)
-            return success({ items: taskStorage.getVarIterator(sessionId) })
+            const items = includeGlobal || sessionId === null
+              ? taskStorage.getVarIterator(sessionId, { includeGlobal })
+              : taskStorage.getVarIterator(sessionId, { includeGlobal: false })
+            return success({ items })
           }
 
           if (op === 'get') {

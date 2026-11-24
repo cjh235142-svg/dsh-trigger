@@ -86,6 +86,54 @@ function formatValue(value, position, template) {
 }
 
 /**
+ * 只做语法校验：扫描 `{{ }}` 并对每段表达式执行 filter 模式编译，不求值。
+ *
+ * 创建期调用，让模板语法错误尽早失败（E2E D-04）；运行期 render 仍是最终防线。
+ *
+ * @param {string} template
+ * @returns {void}
+ */
+export function validateTemplate(template) {
+  if (typeof template !== 'string') {
+    throw engineError(
+      'invalid-value',
+      'template must be a string',
+      0,
+      String(template ?? ''),
+    );
+  }
+
+  let cursor = 0;
+  while (cursor < template.length) {
+    const open = template.indexOf('{{', cursor);
+    if (open === -1) {
+      return;
+    }
+
+    const close = findTemplateClose(template, open + 2);
+    if (close === -1) {
+      throw engineError(
+        'unterminated-template',
+        'unterminated {{ ... }} template expression',
+        open,
+        template,
+      );
+    }
+
+    const expressionSource = template.slice(open + 2, close);
+    if (expressionSource.trim() !== '') {
+      try {
+        parse(expressionSource, { mode: 'filter' });
+      } catch (error) {
+        rethrowWithOffset(error, open + 2, template);
+      }
+    }
+
+    cursor = close + 2;
+  }
+}
+
+/**
  * 渲染 {{ }} 模板。
  *
  * @param {string} template

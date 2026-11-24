@@ -263,6 +263,46 @@ test('B13 §10-22: 探针执行失败（SecurityError）→ log warn + rearm，�
   assert.equal(harness.timer.get(harness.task.taskId).at, harness.clock.now() + 5_000);
 });
 
+test('B13 §10-22/D-11: 失败连续段只上报一次，成功后重新计数', async () => {
+  let calls = 0
+  const security = makeSecurity().setShellHandler(async () => {
+    calls += 1
+    if (calls === 3) {
+      return shellResult({ ok: true, stdout: 'UP', exitCode: 0 })
+    }
+    const failure = new Error(`fail-${calls}`)
+    failure.name = 'SecurityError'
+    failure.code = 'not-whitelisted'
+    throw failure
+  })
+  const notifications = []
+  const harness = makeHarness({
+    kind: 'shell',
+    taskConfig: shellConfig(),
+    security,
+    onProbeFailure: (task, error, at) => {
+      notifications.push({ taskId: task.taskId, message: error.message, at })
+    },
+  })
+
+  harness.trigger.listen(harness.ctx, harness.task)
+  for (let index = 0; index < 4; index += 1) {
+    harness.timer.fire(harness.task.taskId)
+    await flush()
+    harness.clock.advance(5_000)
+  }
+
+  assert.equal(calls, 4)
+  assert.equal(harness.send.messages.length, 1, '只有第 3 次成功命中')
+  assert.deepEqual(
+    notifications.map((entry) => entry.message),
+    ['fail-1', 'fail-4'],
+    '失败连续段只上报一次；成功后重新计数',
+  )
+  assert.equal(notifications[0].taskId, harness.task.taskId)
+  assert.ok(Number.isFinite(notifications[0].at))
+})
+
 test('B13 §10-22: web 超时 reject → log warn + rearm，不发送', async () => {
   const timeout = new Error('请求超时');
   timeout.name = 'SecurityError';

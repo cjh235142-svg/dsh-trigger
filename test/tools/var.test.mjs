@@ -68,6 +68,17 @@ test('B18 §10-8: op=list → 带作用域前缀的条目', async () => {
   })
 })
 
+test('B18 §10-8: op=list includeGlobal=false 只列当前会话变量（免授权选项）', async () => {
+  const h = makeHarness()
+  seedVars(h)
+
+  const result = await h
+    .get('trigger_var')
+    .execute({ op: 'list', includeGlobal: false }, makeExec())
+
+  assert.deepEqual(result, { ok: true, items: [{ name: `${SESS}/x`, value: 42 }] })
+})
+
 test('B18 §10-8: op=list 在 global scope 只看全局变量', async () => {
   const h = makeHarness()
   seedVars(h)

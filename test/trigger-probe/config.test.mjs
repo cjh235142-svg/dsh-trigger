@@ -110,7 +110,12 @@ test('B13 §10-18: url 必填且通过 B03 格式校验', () => {
   assertInvalid('web', webConfig({ url: 'ftp://example.com/x' }));
   assertInvalid('web', webConfig({ url: '/relative' }));
   assertInvalid('web', webConfig({ url: 'https://user:pass@example.com/' }));
-  assert.doesNotThrow(() => validate('web', webConfig({ url: 'http://127.0.0.1:8080/health?x=1' })));
+  // 创建期字面量内网/回环地址直接拒绝（E2E D-03）；公网与 fake-ip 段放行。
+  assertInvalid('web', webConfig({ url: 'http://127.0.0.1:8080/health?x=1' }));
+  assertInvalid('web', webConfig({ url: 'http://192.168.1.10/x' }));
+  assertInvalid('web', webConfig({ url: 'http://[::1]/x' }));
+  assert.doesNotThrow(() => validate('web', webConfig({ url: 'https://example.com/x' })));
+  assert.doesNotThrow(() => validate('web', webConfig({ url: 'http://198.18.0.1/x' })));
 });
 
 test('B13 §10-18: maxBytes 类型非法 → invalid-input；合法值原样交给 B03', async () => {

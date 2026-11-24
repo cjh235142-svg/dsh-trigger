@@ -26,6 +26,16 @@ test('validateActionAst：合法动作通过（会话任务）', () => {
     ));
 });
 
+test('validateActionAst：sendPrompt 字面量模板创建期解析（E2E D-04）', () => {
+  // 结构化模板语法错误在创建期即报，而不是等运行期执行记录里才出现 error。
+  assertInvalidInput(() => validate('sendPrompt("{{ 1 + }}")'))
+  assertInvalidInput(() => validate('sendPrompt("前缀 {{ a b }} 后缀")'))
+  assertInvalidInput(() => validate('sendPrompt("{{ unterminated")'))
+  assert.doesNotThrow(() => validate('sendPrompt("hi {{ x + 1 }}")'))
+  // 非字面量（变量/池函数）无法静态解析，保持运行期渲染。
+  assert.doesNotThrow(() => validate('sendPrompt(promptPool("p"))'))
+})
+
 test('validateActionAst：全局任务合法动作通过（写 global/与 <sid>/）', () => {
   assert.doesNotThrow(() =>
     validate('x = 1; ${global/g} = 2; ${sess-2/v} = 3; sendEvent("sess-2/evt")', {

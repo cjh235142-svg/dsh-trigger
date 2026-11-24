@@ -295,8 +295,10 @@ export function makeTaskStorage() {
       calls.push(['getVarFullNameRd', sessionId, taskId, name])
       return resolveRead(sessionId, name)
     },
-    getVarIterator(sessionId) {
+    getVarIterator(sessionId, options = {}) {
       calls.push(['getVarIterator', sessionId])
+      const includeGlobal = options === null || typeof options !== 'object'
+        || options.includeGlobal !== false
       /** @type {{ name: string, value: unknown }[]} */
       const items = []
       for (const [fullName, value] of vars) {
@@ -304,7 +306,7 @@ export function makeTaskStorage() {
         if (scoped === null) {
           continue
         }
-        if (scoped.scope === 'global' || scoped.scope === sessionId) {
+        if ((includeGlobal && scoped.scope === 'global') || scoped.scope === sessionId) {
           items.push({ name: fullName, value })
         }
       }

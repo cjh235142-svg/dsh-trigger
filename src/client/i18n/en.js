@@ -7,7 +7,7 @@ export const en = Object.freeze({
   'manager.subtitle': 'Dashboard, tasks and execution records',
 
   'tabs.dashboard': 'Dashboard',
-  'tabs.tasks': 'Tasks',
+  'tabs.tasks': 'Trigger list',
   'tabs.records': 'Records',
   'tabs.variables': 'Variables',
   'tabs.pools': 'Pools',

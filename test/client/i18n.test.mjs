@@ -233,3 +233,8 @@ test('UI modules contain no hard-coded CJK copy', () => {
   }
   assert.deepEqual(offenders, [])
 })
+
+test('P9: 全局页第二个 tab 用「触发器列表」而不是「任务」（E2E D-09）', () => {
+  assert.equal(zh['tabs.tasks'], '触发器列表')
+  assert.equal(en['tabs.tasks'], 'Trigger list')
+})

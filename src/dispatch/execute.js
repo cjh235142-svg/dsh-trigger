@@ -65,22 +65,34 @@ export async function executeTask(deps, options = {}) {
   /** @type {{ status: 'ok' | 'skipped' | 'delayed' | 'error', events: string[] } | null} */
   let rootResult = null
 
-  const trigger =
-    rootTask !== null
-      ? {
-          kind: 'task',
-          taskId: rootTask.taskId,
-          eventName: null,
-          triggerUtcTime,
-          isDelayWake,
-        }
-      : {
-          kind: 'event',
-          taskId: null,
-          eventName: rootEvent,
-          triggerUtcTime,
-          isDelayWake,
-        }
+  /**
+   * 每个任务的触发来源（记录 detail / 投递元数据用）。
+   *
+   * 根任务保持"任务触发"（或事件分发时的根事件）；同一分发内由事件/变量派生
+   * 的候选任务必须记录**自己命中的事件**，不能沿用根触发器的 taskId/eventName，
+   * 否则记录无法判断是哪个事件触发（E2E D-10）。
+   *
+   * @param {import('../contracts/index.js').Task} task
+   * @returns {object}
+   */
+  function triggerFor(task) {
+    if (task === rootTask) {
+      return {
+        kind: rootTask !== null ? 'task' : 'event',
+        taskId: rootTask !== null ? rootTask.taskId : null,
+        eventName: rootTask !== null ? null : rootEvent,
+        triggerUtcTime,
+        isDelayWake,
+      }
+    }
+    return {
+      kind: 'event',
+      taskId: null,
+      eventName: taskEvents.get(task.taskId) ?? null,
+      triggerUtcTime,
+      isDelayWake: false,
+    }
+  }
 
   /**
    * 事件入队：已入队/已分发过则丢弃（需求“每种事件最多一次”）。
@@ -134,7 +146,7 @@ export async function executeTask(deps, options = {}) {
           // 事件派生任务已在候选预检查（步骤④）求值过 filter；根任务没有预检查。
           filterPrechecked: task !== rootTask,
           round: rounds,
-          trigger,
+          trigger: triggerFor(task),
           changes: varsChangeLog,
         })
       } catch (error) {

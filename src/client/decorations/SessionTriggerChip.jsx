@@ -54,7 +54,6 @@ export function SessionTriggerChip({
     >
       <span className="dsh-trigger-session-chip-glyph" aria-hidden="true">⏱</span>
       <span className="dsh-trigger-session-chip-text">{view.label}</span>
-      <span className="dsh-trigger-session-chip-id" aria-hidden="true">{resolved.slice(0, 8)}</span>
     </button>
   )
 }

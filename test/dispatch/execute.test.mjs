@@ -238,9 +238,11 @@ test('B15 §14-4: 事件分发命中多个任务；同一事件二次入队只�
 
   const records = deps.runStore.recordsFor('sess-1')
   assert.equal(records.length, 3)
+  // D-10：派生任务记录自己命中的事件（c 由 e1 派生），不能沿用根事件 e0。
+  const expectedEvents = { a: 'sess-1/e0', b: 'sess-1/e0', c: 'sess-1/e1' }
   for (const record of records) {
     assert.equal(record.detail.trigger.kind, 'event')
-    assert.equal(record.detail.trigger.eventName, 'sess-1/e0')
+    assert.equal(record.detail.trigger.eventName, expectedEvents[record.taskId])
     assert.equal(record.detail.trigger.taskId, null)
   }
 })
@@ -694,7 +696,9 @@ test('F2/§4: allTasks 跨轮去重 —— t 同轮被 e1/e2 命中只执行一�
   assert.equal(tRecords.length, 1)
   assert.equal(tRecords[0].detail.round, 3)
   assert.equal(tRecords[0].detail.trigger.kind, 'event')
-  assert.equal(tRecords[0].detail.trigger.eventName, 'sess-1/e0')
+  // D-10：记录首次命中 t 的事件（e1），不是根事件 e0。
+  assert.equal(tRecords[0].detail.trigger.eventName, 'sess-1/e1')
+  assert.equal(tRecords[0].detail.trigger.taskId, null)
 })
 
 test('F5/§9: updateVars 整调用失败 → 不派生变量变更事件、log 记录、分发继续', async () => {
@@ -825,4 +829,29 @@ test('F15/§5.2: 事件级去重 —— 根事件被动作重发也只反查一�
   assert.deepEqual(lookups, [['sess-1/e0']])
   assert.equal(result.stats.executed, 1)
   assert.equal(deps.runStore.recordsFor('sess-1').length, 1)
+})
+
+test('D-11: recordProbeFailure → skipped(probe-error) 记录，不执行动作/不写状态', async () => {
+  const deps = makeDispatcher()
+  const task = makeTask({ name: '探针失败', triggerType: 'shell' })
+  deps.taskStorage.add(task)
+  const error = Object.assign(new Error('命令不在 shell 白名单内'), {
+    name: 'SecurityError',
+    code: 'not-whitelisted',
+  })
+
+  await deps.dispatcher.recordProbeFailure(task, error, 999)
+
+  const records = deps.runStore.recordsFor('sess-1')
+  assert.equal(records.length, 1)
+  assert.equal(records[0].taskId, 'task-1')
+  assert.equal(records[0].result, 'skipped')
+  assert.equal(records[0].detail.reason, 'probe-error')
+  assert.equal(records[0].detail.trigger.kind, 'probe')
+  assert.equal(records[0].detail.trigger.triggerUtcTime, 999)
+  assert.equal(records[0].detail.error.code, 'not-whitelisted')
+  assert.match(records[0].detail.error.message, /白名单/)
+  assert.equal(records[0].detail.prompts, 0)
+  assert.equal(deps.actionExecutor.actionCalls.length, 0, '不执行动作')
+  assert.equal(deps.stateStore.getState('sess-1', 'task-1'), undefined, '不写执行状态')
 })

@@ -11,7 +11,7 @@ export const zh = Object.freeze({
 
   'tabs.dashboard': '汇总',
   'tabs.calendar': '日历汇总',
-  'tabs.tasks': '任务',
+  'tabs.tasks': '触发器列表',
   'tabs.records': '记录',
   'tabs.variables': '变量',
   'tabs.pools': '池',

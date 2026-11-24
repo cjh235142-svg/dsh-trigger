@@ -403,6 +403,7 @@ export function makeSendTrigger() {
  *   withTask?: boolean,
  *   timeZone?: string,
  *   security?: object,
+ *   onProbeFailure?: (task: object, error: unknown, triggerUtcTime: number) => void,
  * }} [options]
  * @returns {object}
  */
@@ -418,6 +419,9 @@ export function makeHarness(options = {}) {
   const triggerList = createProbeTriggers({
     security,
     ...(options.expression === undefined ? {} : { expression: options.expression }),
+    ...(options.onProbeFailure === undefined
+      ? {}
+      : { onProbeFailure: options.onProbeFailure }),
   });
   const trigger = triggerList.find((entry) => entry.getSupportTriggerType().includes(kind));
   const triggers = Object.freeze({

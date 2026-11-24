@@ -10,7 +10,7 @@ import { tokenize } from './tokenize.js';
 import { parse } from './parser.js';
 import { evaluateProgram } from './evaluate.js';
 import { BUILTIN_FUNCTIONS, createFunctionTable } from './functions.js';
-import { renderTemplate } from './template.js';
+import { renderTemplate, validateTemplate } from './template.js';
 
 /**
  * 编译表达式源码。
@@ -74,4 +74,4 @@ export function createExpressionEngine(options = {}) {
   };
 }
 
-export { tokenize, parse, ExpressionError };
+export { tokenize, parse, validateTemplate, ExpressionError };

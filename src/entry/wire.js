@@ -448,6 +448,17 @@ export async function createRuntime(options = {}) {
       expression: expressionEngine,
       resolveTimeSnapshot: (ms) => actionExecutor.createTimeSnapshot(ms),
       logger: moduleLogger,
+      // 探针失败可见性（E2E D-11）：B13 对同一失败连续段只回调一次，
+      // dispatcher 记录 skipped(probe-error)；dispatcher 在下方装配，用闭包取。
+      onProbeFailure: (task, error, triggerUtcTime) => {
+        try {
+          dispatcher?.recordProbeFailure?.(task, error, triggerUtcTime)?.catch?.((recordError) => {
+            moduleLogger.warn?.('dsh-trigger: 探针失败记录写入异常', recordError);
+          });
+        } catch (recordError) {
+          moduleLogger.warn?.('dsh-trigger: 探针失败记录写入异常', recordError);
+        }
+      },
     })) {
       triggerManager.register(trigger);
     }

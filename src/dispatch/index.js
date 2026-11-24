@@ -277,6 +277,43 @@ export function createDispatcher(options = {}) {
   }
 
   /**
+   * 探针失败的可见性记录（E2E D-11）：B13 对同一失败连续段只上报一次。
+   *
+   * 只写一条 `skipped(reason=probe-error)` 记录，不执行任务、不写状态、不收尾；
+   * 记录写入失败也只 log（诊断用途，不影响轮询）。
+   *
+   * @param {import('../contracts/index.js').Task} task
+   * @param {unknown} error
+   * @param {number} triggerUtcTime
+   * @returns {Promise<void>}
+   */
+  async function recordProbeFailure(task, error, triggerUtcTime) {
+    try {
+      const info = errorInfo(error)
+      const message = typeof info.message === 'string' ? info.message.slice(0, 500) : ''
+      await effects.record(task, 'skipped', {
+        round: 0,
+        trigger: {
+          kind: 'probe',
+          taskId: task.taskId,
+          eventName: null,
+          triggerUtcTime,
+          isDelayWake: false,
+        },
+        reason: 'probe-error',
+        error: { code: info.code, message },
+        events: [],
+        changes: [],
+        prompts: 0,
+      })
+    } catch (recordError) {
+      logger.error(
+        `dispatch: 探针失败记录写入异常（taskId=${task.taskId}，code=${errorInfo(recordError).code}）`,
+      )
+    }
+  }
+
+  /**
    * inbox 的 trigger handler 入口；绝不向 inbox 抛错，结果用 RESULT.* 字符串表达。
    *
    * @param {import('../contracts/index.js').TriggerMessage} message
@@ -399,6 +436,7 @@ export function createDispatcher(options = {}) {
   return {
     handleTrigger,
     executeTask,
+    recordProbeFailure,
     cancelDelay,
     close,
   }

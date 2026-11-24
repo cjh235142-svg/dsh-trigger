@@ -233,11 +233,23 @@ function logSafely(logger, level, ...args) {
  *   resolveSnapshot: (triggerUtcTime: number, timeZone?: string) => Readonly<object>,
  *   validateFields: (config: Record<string, unknown>) => void,
  *   execute: (security: object, config: Record<string, unknown>) => Promise<object>,
+ *   onProbeFailure?: (task: import('../contracts/index.js').Task, error: unknown, triggerUtcTime: number) => void,
  * }} options
  * @returns {import('../contracts/index.js').Trigger}
  */
 function createProbeTrigger(options) {
-  const { kind, security, expression, resolveSnapshot, validateFields, execute } = options;
+  const {
+    kind,
+    security,
+    expression,
+    resolveSnapshot,
+    validateFields,
+    execute,
+    onProbeFailure,
+  } = options;
+  if (onProbeFailure !== undefined && typeof onProbeFailure !== 'function') {
+    throw invalidInput('createProbeTrigger: onProbeFailure 必须是函数或省略');
+  }
 
   /**
    * per-task 内存状态。
@@ -246,6 +258,7 @@ function createProbeTrigger(options) {
    *   epoch: number,
    *   burstUntil: number,
    *   nextAt: number | null,
+   *   failureNotified: boolean,
    * }>}
    */
   const states = new Map();
@@ -273,10 +286,42 @@ function createProbeTrigger(options) {
   function ensureState(taskId) {
     let state = states.get(taskId);
     if (state === undefined) {
-      state = { epoch: 0, burstUntil: 0, nextAt: null };
+      state = { epoch: 0, burstUntil: 0, nextAt: null, failureNotified: false };
       states.set(taskId, state);
     }
     return state;
+  }
+
+  /**
+   * 探针失败可见性（E2E D-11）：同一失败连续段只上报一次，成功一次后重置。
+   *
+   * 回调异常只 log，绝不影响 rearm（探针链必须继续）。
+   *
+   * @param {import('../contracts/index.js').TriggerContext} ctx
+   * @param {import('../contracts/index.js').Task} task
+   * @param {unknown} error
+   * @param {number} triggerUtcTime
+   * @returns {void}
+   */
+  function notifyFailure(ctx, task, error, triggerUtcTime) {
+    const state = states.get(task.taskId);
+    if (state === undefined || state.failureNotified) {
+      return;
+    }
+    state.failureNotified = true;
+    if (typeof onProbeFailure !== 'function') {
+      return;
+    }
+    try {
+      onProbeFailure(task, error, triggerUtcTime);
+    } catch (notifyError) {
+      logSafely(
+        ctx.logger,
+        'warn',
+        `B13: 上报探针失败异常（kind=${kind} taskId=${task.taskId}）`,
+        notifyError,
+      );
+    }
   }
 
   /**
@@ -429,6 +474,7 @@ function createProbeTrigger(options) {
         `B13: 探针配置非法，停止轮询（taskId=${taskId}）`,
         error,
       );
+      notifyFailure(ctx, current, error, ctx.clock.now());
       return;
     }
 
@@ -466,6 +512,7 @@ function createProbeTrigger(options) {
         error,
       );
       const failureAt = ctx.clock.now();
+      notifyFailure(ctx, fresh, error, failureAt);
       scheduleNext(ctx, fresh, state, failureAt + nextDelay(state, policy, failureAt));
       return;
     }
@@ -476,6 +523,9 @@ function createProbeTrigger(options) {
     if (fresh === null) {
       return;
     }
+
+    // 本轮探针成功：失败连续段结束，下次失败可再次上报。
+    state.failureNotified = false;
 
     const probe = normalizeProbe(kind, result);
     const now = ctx.clock.now();
@@ -659,6 +709,11 @@ export function createProbeTriggers(options = {}) {
     throw invalidInput('createProbeTriggers: resolveTimeSnapshot 必须是函数');
   }
 
+  const { onProbeFailure } = options;
+  if (onProbeFailure !== undefined && typeof onProbeFailure !== 'function') {
+    throw invalidInput('createProbeTriggers: onProbeFailure 必须是函数或省略');
+  }
+
   return Object.freeze([
     createProbeTrigger({
       kind: SHELL_TRIGGER_TYPE,
@@ -667,6 +722,7 @@ export function createProbeTriggers(options = {}) {
       resolveSnapshot,
       validateFields: validateShellFields,
       execute: executeShellProbe,
+      onProbeFailure,
     }),
     createProbeTrigger({
       kind: WEB_TRIGGER_TYPE,
@@ -675,6 +731,7 @@ export function createProbeTriggers(options = {}) {
       resolveSnapshot,
       validateFields: validateWebFields,
       execute: executeWebProbe,
+      onProbeFailure,
     }),
   ]);
 }

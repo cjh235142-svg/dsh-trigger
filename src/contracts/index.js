@@ -425,6 +425,7 @@ export function isOpt(value) {
  * @typedef {object} Dispatcher
  * @property {(message: TriggerMessage) => Promise<TriggerResult>} handleTrigger inbox trigger handler 入口
  * @property {(options: ExecuteTaskOptions) => Promise<DispatchResult>} executeTask 分发主循环（测试/内部）
+ * @property {(task: Task, error: unknown, triggerUtcTime: number) => Promise<void>} recordProbeFailure 记录一次探针失败（B13 上报）
  * @property {(taskId: string) => void} cancelDelay 取消任务的 delay 槽
  * @property {() => void} close 关闭入口；之后 handleTrigger 返回 ERROR
  */

@@ -1024,12 +1024,6 @@ export const STYLE_TEXT = `
 }
 .dsh-trigger-session-chip-glyph { flex: none; font-size: 12px; }
 .dsh-trigger-session-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-trigger-session-chip-id {
-  flex: none;
-  color: var(--dsw-alias-label-tertiary, #8a9099);
-  font-family: var(--ds-font-family-code, ui-monospace, monospace);
-  font-size: 10px;
-}
 .dsh-trigger-session-chip.is-idle { color: var(--dsw-alias-label-tertiary, #8a9099); }
 
 .dsh-trigger-session-mark-button {
