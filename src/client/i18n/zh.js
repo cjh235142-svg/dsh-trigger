@@ -78,7 +78,7 @@ export const zh = Object.freeze({
   'config.actionsSummaryEmpty': '未配置动作',
   'config.actionsSummary': '{count} 个动作：{kinds}',
   'config.actionsExpression': '动作表达式',
-  'config.actionsPlaceholder': '动作 JSON 数组或表达式源码，例：[{"kind":"sendEvent","event":"x"}]',
+  'config.actionsPlaceholder': '动作表达式语句，例：sendEvent("x"); flag = 1（也接受动作 JSON 数组）',
   'config.actionsVisualHint': '可视化配置会把动作 JSON/表达式覆盖到上面的输入框；也可以直接编辑。',
   'actionEditor.title': '动作配置',
   'actionEditor.empty': '还没有动作，选择下方动作类型并添加。',

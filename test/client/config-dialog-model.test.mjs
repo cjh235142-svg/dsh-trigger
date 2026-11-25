@@ -228,18 +228,33 @@ test('buildUpdateRequest sends the full-replacement patch', () => {
 
 /* ------------------------------------------------------ action expression */
 
-test('the action box round-trips structured sugar and raw expressions', async () => {
-  const { actionsText, actionsFromText } = await import('../../src/client/tasks/config-dialog-model.js')
-  const sugar = [{ kind: 'sendEvent', event: 'weather.rain' }]
-  assert.deepEqual(actionsFromText(actionsText(sugar)), sugar)
+test('the action box shows Host-style statements; JSON arrays are still accepted on input', async () => {
+  const { actionsText, actionsFromText, parseActionsText } = await import('../../src/client/tasks/config-dialog-model.js')
 
-  const expression = [{ kind: 'expression', source: 'sendPrompt("hi")' }]
-  assert.equal(actionsText(expression), 'sendPrompt("hi")')
-  assert.deepEqual(actionsFromText('sendPrompt("hi")'), expression)
-
-  assert.deepEqual(actionsFromText(''), [])
-  // 配置弹窗的动作表达式输入框在无动作时应为空串（不是 '[]'）。
+  // 展示：动作糖 → Host 会生成的表达式语句（不是 JSON）。
+  assert.equal(
+    actionsText([
+      { kind: 'sendEvent', event: 'weather.rain' },
+      { kind: 'setVar', name: 'flag', expression: '1 + 1' },
+    ]),
+    'sendEvent("weather.rain"); flag = 1 + 1',
+  )
+  assert.equal(actionsText([{ kind: 'sentEventPool', pool: 'p', count: 2 }]), 'sentEventPool("p", 2)')
+  assert.equal(actionsText([{ kind: 'sentEventPool', pool: 'p' }]), 'sentEventPool("p")')
+  assert.equal(actionsText([{ kind: 'sendPrompt', template: 'hi "there"' }]), 'sendPrompt("hi \\"there\\"")')
+  // 跨作用域目标按 Host 语法渲染。
+  assert.equal(actionsText([{ kind: 'setVar', name: 'global/x', expression: '1' }]), '${global/x} = 1')
+  // 单条 expression 动作原样展示；空列表为空串。
+  assert.equal(actionsText([{ kind: 'expression', source: 'sendPrompt("hi")' }]), 'sendPrompt("hi")')
   assert.equal(actionsText([]), '')
+  // 不完整字段用占位符展示（保存校验仍以结构化 actions 为准）。
+  assert.equal(actionsText([{ kind: 'sendEvent', event: '' }]), 'sendEvent("")')
+
+  // 输入：JSON 数组保留结构化糖；非 JSON 文本按表达式解析。
+  const sugar = [{ kind: 'sendEvent', event: 'weather.rain' }]
+  assert.deepEqual(parseActionsText(JSON.stringify(sugar)), { ok: true, actions: sugar })
+  assert.deepEqual(actionsFromText('sendPrompt("hi")'), [{ kind: 'expression', source: 'sendPrompt("hi")' }])
+  assert.deepEqual(actionsFromText(''), [])
   assert.deepEqual(actionsFromText('   '), [])
 })
 

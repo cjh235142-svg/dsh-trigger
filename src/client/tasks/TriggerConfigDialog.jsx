@@ -97,6 +97,8 @@ export function TriggerConfigDialog({
   const [initialForm, setInitialForm] = useState(() => form)
   const [eventRows, setEventRows] = useState(() => eventRowsFromText(form?.trigger?.eventsText))
   const [actionText, setActionText] = useState(() => actionsText(form?.actions))
+  // 输入框文本是否被手改：未手改时保存只校验结构化 actions（展示文本可能含占位符）。
+  const [actionTextEdited, setActionTextEdited] = useState(false)
   const [loadStatus, setLoadStatus] = useState(dialogState.mode === 'create' ? 'ready' : 'loading')
   const [loadError, setLoadError] = useState(null)
   const [errors, setErrors] = useState({})
@@ -147,6 +149,7 @@ export function TriggerConfigDialog({
         setInitialForm(next)
         setEventRows(eventRowsFromText(next.trigger?.eventsText))
         setActionText(actionsText(next.actions))
+        setActionTextEdited(false)
         setLoadStatus('ready')
       })
       .catch((failure) => {
@@ -220,6 +223,7 @@ export function TriggerConfigDialog({
    */
   function changeActionText(text) {
     setActionText(text)
+    setActionTextEdited(true)
     setServerError(null)
     setErrors((previous) => {
       const next = { ...previous }
@@ -276,7 +280,7 @@ export function TriggerConfigDialog({
     const checked = validateDialogForm(form, {
       editing: dialogState.mode === 'view',
       initialName: initialForm?.name,
-      actionText,
+      actionText: actionTextEdited ? actionText : undefined,
     })
     if (!checked.ok) {
       setErrors(checked.errors)
@@ -635,6 +639,7 @@ export function TriggerConfigDialog({
           onSave={(actions) => {
             setActionEditorOpen(false)
             setActionText(actionsText(actions))
+            setActionTextEdited(false)
             update({ actions })
             setErrors((previous) => {
               const next = { ...previous }

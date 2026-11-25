@@ -68,7 +68,7 @@ export const en = Object.freeze({
   'config.actionsSummaryEmpty': 'No actions configured',
   'config.actionsSummary': '{count} action(s): {kinds}',
   'config.actionsExpression': 'Action expression',
-  'config.actionsPlaceholder': 'Action JSON array or expression source, e.g. [{"kind":"sendEvent","event":"x"}]',
+  'config.actionsPlaceholder': 'Action statements, e.g. sendEvent("x"); flag = 1 (a JSON array is also accepted)',
   'config.actionsVisualHint': 'Visual configuration overwrites the input above with the action JSON/expression; you can also edit it directly.',
   'actionEditor.title': 'Action settings',
   'actionEditor.empty': 'No actions yet; pick a kind below and add one.',

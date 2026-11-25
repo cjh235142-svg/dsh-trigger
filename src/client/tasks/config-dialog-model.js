@@ -376,17 +376,59 @@ export function parseActionsText(text) {
  * @param {unknown} actions - editable action list.
  * @returns {string} expression text.
  */
+/**
+ * 把一条动作糖渲染成 Host 生成的表达式语句（对齐 lifecycle/translate.js 的 renderAction）。
+ * 只用于输入框展示；字段不完整时用 ""/<占位> 显示，保存前的校验仍以结构化 actions 为准。
+ *
+ * @param {Record<string, any>} action
+ * @returns {string | null}
+ */
+function actionExpression(action) {
+  if (action === null || typeof action !== 'object') return null
+  /** @param {unknown} value */
+  const quote = (value) => JSON.stringify(typeof value === 'string' ? value : '')
+  switch (action.kind) {
+    case 'sendPrompt':
+      return `sendPrompt(${quote(action.template)})`
+    case 'sendEvent':
+      return `sendEvent(${quote(action.event)})`
+    case 'sentEventPool': {
+      const count = action.count
+      const suffix = count === undefined || count === null || count === '' ? '' : `, ${count}`
+      return `sentEventPool(${quote(action.pool)}${suffix})`
+    }
+    case 'setVar': {
+      const name = typeof action.name === 'string' ? action.name.trim() : ''
+      const expression = typeof action.expression === 'string' ? action.expression : ''
+      const target = name === ''
+        ? '<变量名>'
+        : (name.includes('/') ? '${' + name + '}' : name)
+      return `${target} = ${expression === '' ? '<表达式>' : expression}`
+    }
+    case 'expression':
+      return typeof action.source === 'string' ? action.source : ''
+    default:
+      return null
+  }
+}
+
+/**
+ * 动作输入框的文本：把动作列表渲染成表达式语句（`sendEvent("x"); flag = 1`）。
+ *
+ * 用户也可以直接编辑这段语句；保存时由 `parseActionsText` 解析（表达式 → 单条
+ * expression 动作；JSON 数组仍受支持）。可视化配置保存后会用本函数重新生成并覆盖输入框。
+ *
+ * @param {unknown} actions - editable action list.
+ * @returns {string} expression text.
+ */
 export function actionsText(actions) {
   const list = Array.isArray(actions) ? actions : []
-  if (list.length === 0) return ''
-  if (list.length === 1 && list[0]?.kind === 'expression' && typeof list[0].source === 'string') {
-    return list[0].source
+  const parts = []
+  for (const action of list) {
+    const expression = actionExpression(action)
+    if (expression !== null && expression !== '') parts.push(expression)
   }
-  try {
-    return JSON.stringify(serializeActions(list), null, 2)
-  } catch {
-    return ''
-  }
+  return parts.join('; ')
 }
 
 /**
