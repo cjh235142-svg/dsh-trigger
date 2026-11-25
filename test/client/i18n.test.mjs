@@ -96,7 +96,7 @@ const CONTRACT_ERROR_KEYS = [
   'remote-access/denied',
 ]
 
-const TRIGGER_TYPES = ['at', 'after', 'periodic', 'random', 'cron', 'event', 'variable', 'shell', 'web']
+const TRIGGER_TYPES = ['at', 'after', 'periodic', 'cron', 'event', 'variable', 'shell', 'web']
 
 function walk(directory) {
   const files = []

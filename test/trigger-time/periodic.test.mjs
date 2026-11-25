@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { SLOT } from '../../src/contracts/index.js';
 import {
   PeriodicTrigger,
-  RandomTrigger,
   computePeriodicDelay,
 } from '../../src/trigger-time/periodic.js';
 import {
@@ -293,8 +292,8 @@ test('B11 §10-10: periodic.nextAt = now + 采样 delay', () => {
   assert.equal(trigger.nextAt(harness.ctx, task), harness.clock.now() + 5000);
 });
 
-test('B11: periodic/random remove 删除已有槽，缺失时静默', () => {
-  for (const trigger of [new PeriodicTrigger(), new RandomTrigger()]) {
+test('B11: periodic remove 删除已有槽，缺失时静默', () => {
+  for (const trigger of [new PeriodicTrigger()]) {
     const harness = makeHarness({ timeZone: 'UTC' });
     const task = makeTask({ taskId: `periodic-remove-${trigger.getSupportTriggerType()[0]}` });
 
@@ -309,22 +308,21 @@ test('B11: periodic/random remove 删除已有槽，缺失时静默', () => {
   }
 });
 
-test('B11 §10-12: periodic/random 的 isSingleShot=false; cron 另测', () => {
+test('B11 §10-12: periodic 的 isSingleShot=false; cron 另测', () => {
   const task = makePeriodicTask();
   assert.equal(new PeriodicTrigger().isSingleShot(task), false);
-  assert.equal(new RandomTrigger().isSingleShot(task), false);
 });
 
-// ---- random 触发类型 ----
+// ---- periodic 的随机分布（原 random 类型已并入 periodic）----
 
 test('B11 §10-10: random 触发类型从 RandomSpec 采样，intervalMs 作兜底', () => {
   const harness = makeHarness({ timeZone: 'UTC', random: () => 0.5 });
-  const trigger = new RandomTrigger();
+  const trigger = new PeriodicTrigger();
   const task = makeTask({
     taskId: 'random-1',
-    triggerType: 'random',
+    triggerType: 'periodic',
     triggerConfig: {
-      kind: 'random',
+      kind: 'periodic',
       intervalMs: 30_000,
       random: { kind: 'uniform', minMs: 2000, maxMs: 6000 },
     },
@@ -346,12 +344,12 @@ test('B11 §10-10: random 触发类型从 RandomSpec 采样，intervalMs 作兜�
 
 test('B11 §10-10: random 触发类型采样非法 → intervalMs 兜底', () => {
   const harness = makeHarness({ timeZone: 'UTC', random: () => Number.NaN });
-  const trigger = new RandomTrigger();
+  const trigger = new PeriodicTrigger();
   const task = makeTask({
     taskId: 'random-fallback',
-    triggerType: 'random',
+    triggerType: 'periodic',
     triggerConfig: {
-      kind: 'random',
+      kind: 'periodic',
       intervalMs: 7000,
       random: { kind: 'uniform', minMs: 2000, maxMs: 6000 },
     },
@@ -365,12 +363,12 @@ test('B11 §10-10: random 触发类型采样非法 → intervalMs 兜底', () =>
 
 test('B11 §10-10: random 触发类型 exponential 分布可重复 rearm', () => {
   const harness = makeHarness({ timeZone: 'UTC', random: () => 0.5 });
-  const trigger = new RandomTrigger();
+  const trigger = new PeriodicTrigger();
   const task = makeTask({
     taskId: 'random-exp',
-    triggerType: 'random',
+    triggerType: 'periodic',
     triggerConfig: {
-      kind: 'random',
+      kind: 'periodic',
       intervalMs: 30_000,
       random: { kind: 'exponential', meanMs: 1000 },
     },

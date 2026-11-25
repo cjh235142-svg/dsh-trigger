@@ -39,7 +39,6 @@ export const TRIGGER_TYPES = Object.freeze([
   'at',
   'after',
   'periodic',
-  'random',
   'cron',
   'event',
   'variable',
@@ -505,8 +504,7 @@ export function formFromDetail(detail) {
     case 'after':
       trigger.delayMs = inputText(config.delayMs ?? source.delayConfig?.delayMs)
       break
-    case 'periodic':
-    case 'random': {
+    case 'periodic': {
       trigger.intervalMs = inputText(config.intervalMs)
       if (config.jitterMs !== undefined && config.jitterMs !== null) {
         trigger.jitterMs = inputText(config.jitterMs)
@@ -653,8 +651,7 @@ function buildTrigger(form) {
       const delayMs = optionalInteger(trigger.delayMs)
       return delayMs === undefined ? { type: 'after' } : { type: 'after', delayMs }
     }
-    case 'periodic':
-    case 'random': {
+    case 'periodic': {
       /** @type {Record<string, any>} */
       const spec = { type }
       const intervalMs = optionalInteger(trigger.intervalMs)
@@ -1235,6 +1232,11 @@ export function triggerSummary(detail, t) {
     }
     case 'periodic': {
       const interval = formatDuration(config.intervalMs)
+      const random = isPlainObject(config.random) ? config.random : null
+      if (random !== null && typeof random.kind === 'string') {
+        const kind = translate(`summary.randomKind.${random.kind}`)
+        return translate('summary.random', { interval, kind })
+      }
       if (typeof config.jitterMs === 'number' && config.jitterMs > 0) {
         return translate('summary.periodicJitter', {
           interval,
@@ -1242,15 +1244,6 @@ export function triggerSummary(detail, t) {
         })
       }
       return translate('summary.periodic', { interval })
-    }
-    case 'random': {
-      const interval = formatDuration(config.intervalMs)
-      const random = isPlainObject(config.random) ? config.random : null
-      if (random === null || typeof random.kind !== 'string') {
-        return translate('summary.randomInterval', { interval })
-      }
-      const kind = translate(`summary.randomKind.${random.kind}`)
-      return translate('summary.random', { interval, kind })
     }
     case 'cron':
       return translate('summary.cron', { expression: typeof config.expression === 'string' ? config.expression : '' })

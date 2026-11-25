@@ -320,14 +320,22 @@ export function resultMeta(result) {
  * Basic detail fields shown above the grouped sections.
  *
  * @param {any} record
- * @returns {Array<{ key: string, labelKey: string, value: any, kind: 'count' | 'reason' | 'duration' }>}
+ * @returns {Array<{ key: string, labelKey: string, value: any, kind: 'count' | 'reason' | 'duration' | 'text' }>}
  */
 export function basicRows(record) {
   const source = isPlainObject(record) ? record : {}
   const detail = isPlainObject(source.detail) ? source.detail : {}
-  /** @type {Array<{ key: string, labelKey: string, value: any, kind: 'count' | 'reason' | 'duration' }>} */
+  /** @type {Array<{ key: string, labelKey: string, value: any, kind: 'count' | 'reason' | 'duration' | 'text' }>} */
   const rows = []
 
+  if (isNonEmptyString(detail.taskName)) {
+    rows.push({
+      key: 'taskName',
+      labelKey: 'records.detail.taskName',
+      value: detail.taskName.trim(),
+      kind: 'text',
+    })
+  }
   const round = finiteNumber(detail.round)
   if (round !== null) {
     rows.push({ key: 'round', labelKey: 'records.detail.round', value: round, kind: 'count' })
@@ -369,8 +377,16 @@ export function detailRows(record) {
   const trigger = isPlainObject(detail.trigger) ? detail.trigger : null
   if (trigger !== null) {
     const rows = []
+    if (isNonEmptyString(detail.triggerType)) {
+      rows.push({
+        key: 'triggerType',
+        labelKey: 'records.detail.triggerType',
+        value: detail.triggerType.trim(),
+        kind: 'text',
+      })
+    }
     if (isNonEmptyString(trigger.kind)) {
-      rows.push({ key: 'kind', labelKey: 'records.detail.kind', value: trigger.kind, kind: 'text' })
+      rows.push({ key: 'kind', labelKey: 'records.detail.source', value: trigger.kind, kind: 'text' })
     }
     if (isNonEmptyString(trigger.taskId)) {
       rows.push({ key: 'taskId', labelKey: 'records.detail.taskId', value: trigger.taskId, kind: 'text' })
@@ -729,6 +745,9 @@ export const RECORD_I18N_KEYS = Object.freeze([...new Set([
   'records.detail.reason',
   'records.detail.delayMs',
   'records.detail.trigger',
+  'records.detail.triggerType',
+  'records.detail.source',
+  'records.detail.taskName',
   'records.detail.kind',
   'records.detail.taskId',
   'records.detail.eventName',

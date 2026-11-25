@@ -286,7 +286,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_create',
         description:
-          '创建触发器任务。trigger 按 type 判别：at（at 或 relativeMs）/after/periodic/random/cron/event/variable/shell/web；actions 为动作糖数组（sendPrompt/sendEvent/sentEventPool/setVar/expression）。时间参数单位都是毫秒。',
+          '创建触发器任务。trigger 按 type 判别：at（at 或 relativeMs）/after/periodic/cron/event/variable/shell/web；actions 为动作糖数组（sendPrompt/sendEvent/sentEventPool/setVar/expression）。时间参数单位都是毫秒。periodic 可带 random 分布规格（uniform/normal/exponential）实现随机间隔。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           trigger: {
@@ -294,7 +294,7 @@ export function createDefinitions(options) {
             additionalProperties: true,
             required: true,
             description:
-              '触发器规格（必填）。type=at 时用 at（YYYY-MM-DDTHH:mm:ss 本地时间）或 relativeMs（正整数毫秒）二选一；after 用 delayMs；periodic/random/shell/web 用 intervalMs；cron 用 expression；event 用 events；variable 用 name。',
+              '触发器规格（必填）。type=at 时用 at（YYYY-MM-DDTHH:mm:ss 本地时间）或 relativeMs（正整数毫秒）二选一；after 用 delayMs；periodic/shell/web 用 intervalMs（periodic 可加 random 分布：{kind:"uniform",minMs,maxMs} / {kind:"normal",meanMs,stddevMs} / {kind:"exponential",meanMs}）；cron 用 expression；event 用 events；variable 用 name。',
           },
           name: { type: 'string', description: '任务显示名' },
           events: {

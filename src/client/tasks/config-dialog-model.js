@@ -378,6 +378,7 @@ export function parseActionsText(text) {
  */
 export function actionsText(actions) {
   const list = Array.isArray(actions) ? actions : []
+  if (list.length === 0) return ''
   if (list.length === 1 && list[0]?.kind === 'expression' && typeof list[0].source === 'string') {
     return list[0].source
   }

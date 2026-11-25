@@ -81,7 +81,6 @@ test('B18 §10-2: 各 trigger 类型原样透传', async () => {
       jitterMs: 5000,
       random: { kind: 'uniform', minMs: 1000, maxMs: 2000 },
     },
-    { type: 'random', intervalMs: 60_000, random: { kind: 'uniform', minMs: 1000, maxMs: 2000 } },
     { type: 'cron', expression: '0 9 * * 1-5' },
     { type: 'event', events: ['build.done', 'global/deploy'] },
     { type: 'variable', name: 'mood' },

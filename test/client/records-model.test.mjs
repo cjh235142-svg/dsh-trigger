@@ -670,6 +670,41 @@ test('hasActiveFilters ignores defaults and detects every active filter', () => 
   assert.equal(hasActiveFilters(null), false)
 })
 
+/* ------------------------------------ task name / trigger-type snapshot */
+
+test('records keep the task-name snapshot and the English trigger type', () => {
+  const record = {
+    v: 1,
+    pluginVersion: '0.1.0',
+    time: NOW,
+    taskId: 't-1',
+    result: 'executed',
+    detail: {
+      round: 1,
+      taskName: 'E2E_LIVE_DELIVER',
+      triggerType: 'periodic',
+      trigger: { kind: 'task', taskId: 't-1', eventName: null },
+    },
+  }
+  assert.deepEqual(
+    basicRows(record).map((row) => [row.key, row.labelKey, row.value]),
+    [
+      ['taskName', 'records.detail.taskName', 'E2E_LIVE_DELIVER'],
+      ['round', 'records.detail.round', 1],
+    ],
+  )
+  const trigger = detailRows(record).find((group) => group.key === 'trigger')
+  assert.ok(trigger !== undefined)
+  assert.deepEqual(
+    trigger.rows.map((row) => [row.key, row.labelKey, row.value]),
+    [
+      ['triggerType', 'records.detail.triggerType', 'periodic'],
+      ['kind', 'records.detail.source', 'task'],
+      ['taskId', 'records.detail.taskId', 't-1'],
+    ],
+  )
+})
+
 /* ----------------------------------------------------------------- i18n */
 
 test('the exported i18n key list is complete and unique', () => {

@@ -52,7 +52,7 @@ export const PATCH_FIELDS = Object.freeze([
 export function createSpec(args) {
   const trigger = args?.trigger
   if (!isPlainObject(trigger)) {
-    throw invalidInput('trigger 必须是对象（按 type 判别：at/after/periodic/random/cron/event/variable/shell/web）')
+    throw invalidInput('trigger 必须是对象（按 type 判别：at/after/periodic/cron/event/variable/shell/web）')
   }
   /** @type {Record<string, unknown>} */
   const spec = { trigger }

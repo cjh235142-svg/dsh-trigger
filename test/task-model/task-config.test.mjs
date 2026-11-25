@@ -295,3 +295,25 @@ test('B09 config: triggerEvents 允许 <global|sid>/var:<name>，拒绝 sys/var 
     );
   }
 });
+
+test('B09 config: 旧 random 触发类型读取时静默迁移为 periodic（破坏性变更）', () => {
+  const legacy = normalizeTaskConfig(makeConfig({
+    taskId: 't-legacy-random',
+    triggerType: 'random',
+    triggerConfig: {
+      kind: 'random',
+      intervalMs: 60_000,
+      random: { kind: 'uniform', minMs: 1_000, maxMs: 2_000 },
+    },
+  }));
+  assert.equal(legacy.triggerType, 'periodic');
+  assert.deepEqual(legacy.triggerConfig, {
+    kind: 'random',
+    intervalMs: 60_000,
+    random: { kind: 'uniform', minMs: 1_000, maxMs: 2_000 },
+  });
+
+  // 其他类型不受迁移影响。
+  const periodic = normalizeTaskConfig(makeConfig({ taskId: 't-periodic', triggerType: 'periodic' }));
+  assert.equal(periodic.triggerType, 'periodic');
+});

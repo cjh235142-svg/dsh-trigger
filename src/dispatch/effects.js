@@ -138,7 +138,18 @@ export function createEffects({ stateStore, runStore, delivery, clock, logger, o
         return
       }
 
-      const appended = scope.append({ taskId: task.taskId, result, detail })
+      // 执行记录快照：任务名与触发器类型随记录落盘，任务删除后仍可审计（E2E 需求 2/3）。
+      const snapshot = { ...detail }
+      const taskName = task.config?.name
+      if (typeof taskName === 'string' && taskName !== '') {
+        snapshot.taskName = taskName
+      }
+      const triggerType = task.config?.triggerType
+      if (typeof triggerType === 'string' && triggerType !== '') {
+        snapshot.triggerType = triggerType
+      }
+
+      const appended = scope.append({ taskId: task.taskId, result, detail: snapshot })
       if (isThenable(appended)) {
         appended.catch((error) => {
           logger.error(

@@ -8,14 +8,13 @@ import {
   AtTrigger,
   CronTrigger,
   PeriodicTrigger,
-  RandomTrigger,
   createTimeTriggerMap,
   createTimeTriggers,
 } from '../../src/trigger-time/index.js';
 import { makeHarness, makeTask } from './helpers.mjs';
 
 const TRIGGER = SLOT.TRIGGER;
-const EXPECTED_TYPES = ['after', 'at', 'cron', 'periodic', 'random'];
+const EXPECTED_TYPES = ['after', 'at', 'cron', 'periodic'];
 
 /**
  * @param {import('../../src/contracts/index.js').Trigger[]} triggers
@@ -27,17 +26,16 @@ function typesOf(triggers) {
     .sort();
 }
 
-test('B11: createTimeTriggers 返回 5 个 Trigger 子类，声明 at/after/periodic/random/cron', () => {
+test('B11: createTimeTriggers 返回 4 个 Trigger 子类，声明 at/after/periodic/cron（random 已并入 periodic）', () => {
   const triggers = createTimeTriggers();
-  assert.equal(triggers.length, 5);
+  assert.equal(triggers.length, 4);
   assert.equal(Object.isFrozen(triggers), true);
   assert.deepEqual(typesOf(triggers), EXPECTED_TYPES);
 
   assert.ok(triggers[0] instanceof AtTrigger);
   assert.ok(triggers[1] instanceof AfterTrigger);
   assert.ok(triggers[2] instanceof PeriodicTrigger);
-  assert.ok(triggers[3] instanceof RandomTrigger);
-  assert.ok(triggers[4] instanceof CronTrigger);
+  assert.ok(triggers[3] instanceof CronTrigger);
 });
 
 test('B11: 每个 Trigger 都实现完整 Trigger 接口', () => {
@@ -58,7 +56,7 @@ test('B11: createTimeTriggerMap 建立 triggerType → trigger 映射', () => {
   const triggers = createTimeTriggers();
   const map = createTimeTriggerMap();
   assert.ok(map instanceof Map);
-  assert.equal(map.size, 5);
+  assert.equal(map.size, 4);
 
   for (const trigger of triggers) {
     for (const type of trigger.getSupportTriggerType()) {
@@ -69,7 +67,7 @@ test('B11: createTimeTriggerMap 建立 triggerType → trigger 映射', () => {
   assert.equal(map.get('at') instanceof AtTrigger, true);
   assert.equal(map.get('after') instanceof AfterTrigger, true);
   assert.equal(map.get('periodic') instanceof PeriodicTrigger, true);
-  assert.equal(map.get('random') instanceof RandomTrigger, true);
+  assert.equal(map.has('random'), false);
   assert.equal(map.get('cron') instanceof CronTrigger, true);
 });
 
@@ -109,7 +107,7 @@ test('B11: 每次 createTimeTriggers 返回新实例，可整体注册到 B10 ma
   assert.equal(harness.timer.has(task.taskId, TRIGGER), false);
 });
 
-test('B11: 5 种类型经 manager 分派都能排期（cron/periodic/random 各一次）', () => {
+test('B11: 4 种类型经 manager 分派都能排期（cron/periodic 各一次，periodic 可带随机分布）', () => {
   const harness = makeHarness({ timeZone: 'UTC', random: () => 0.5 });
   const manager = createTriggerManager({
     timer: harness.timer,
@@ -128,10 +126,10 @@ test('B11: 5 种类型经 manager 分派都能排期（cron/periodic/random 各�
     ['after', 'after-1', { kind: 'after', delayMs: 2000 }],
     ['periodic', 'periodic-1', { kind: 'periodic', intervalMs: 5000 }],
     [
-      'random',
-      'random-1',
+      'periodic',
+      'periodic-random-1',
       {
-        kind: 'random',
+        kind: 'periodic',
         intervalMs: 30_000,
         random: { kind: 'uniform', minMs: 1000, maxMs: 3000 },
       },

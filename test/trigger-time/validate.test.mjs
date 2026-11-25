@@ -2,14 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { AtTrigger, AfterTrigger } from '../../src/trigger-time/at.js';
-import { PeriodicTrigger, RandomTrigger } from '../../src/trigger-time/periodic.js';
+import { PeriodicTrigger } from '../../src/trigger-time/periodic.js';
 import { CronTrigger } from '../../src/trigger-time/cron.js';
 import { isInvalidConfigTriggerError } from './helpers.mjs';
 
 const at = new AtTrigger();
 const after = new AfterTrigger();
 const periodic = new PeriodicTrigger();
-const random = new RandomTrigger();
 const cron = new CronTrigger();
 
 /**
@@ -177,33 +176,6 @@ test('B11 §5.6: periodic 非法配置 → TriggerCoreError invalid-config', () 
   ];
   for (const [label, config] of cases) {
     assertInvalid(periodic, config, label);
-  }
-});
-
-test('B11 §5.6: random 触发类型要求 intervalMs + RandomSpec', () => {
-  assert.doesNotThrow(() =>
-    random.validateConfig({
-      kind: 'random',
-      intervalMs: 60_000,
-      random: { kind: 'uniform', minMs: 1000, maxMs: 2000 },
-    }),
-  );
-
-  const cases = [
-    ['缺 random', { kind: 'random', intervalMs: 60_000 }],
-    ['缺 intervalMs', { kind: 'random', random: { kind: 'uniform', minMs: 1, maxMs: 2 } }],
-    ['kind 错', { kind: 'periodic', intervalMs: 1000, random: { kind: 'uniform', minMs: 1, maxMs: 2 } }],
-    [
-      'random 非法',
-      { kind: 'random', intervalMs: 1000, random: { kind: 'uniform', minMs: 2, maxMs: 1 } },
-    ],
-    [
-      '未知字段',
-      { kind: 'random', intervalMs: 1000, random: { kind: 'uniform', minMs: 1, maxMs: 2 }, at: 'x' },
-    ],
-  ];
-  for (const [label, config] of cases) {
-    assertInvalid(random, config, label);
   }
 });
 

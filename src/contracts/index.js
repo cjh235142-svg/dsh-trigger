@@ -161,13 +161,13 @@ export function isOpt(value) {
  * 触发器规格（B16 翻译成 `triggerConfig`，见《生命周期设计》§4.2）。
  *
  * @typedef {object} TriggerSpec
- * @property {'at' | 'after' | 'periodic' | 'random' | 'cron' | 'event' | 'variable' | 'shell' | 'web'} type
+ * @property {'at' | 'after' | 'periodic' | 'cron' | 'event' | 'variable' | 'shell' | 'web'} type
  * @property {string} [at] at：本地 wall-clock `YYYY-MM-DDTHH:mm:ss`
  * @property {number} [relativeMs] at：相对当前时间的毫秒数
  * @property {number} [delayMs] after：延迟毫秒数
- * @property {number} [intervalMs] periodic/random/shell/web：间隔毫秒
- * @property {number} [jitterMs] periodic/random：抖动
- * @property {RandomSpec} [random] periodic/random：随机分布规格（《触发器设计》§5.3）
+ * @property {number} [intervalMs] periodic/shell/web：间隔毫秒
+ * @property {number} [jitterMs] periodic：抖动
+ * @property {RandomSpec} [random] periodic：随机分布规格（《触发器设计》§5.3；有分布即随机触发）
  * @property {string} [expression] cron：五字段表达式
  * @property {string[]} [events] event：监听事件（裸名或完整名）
  * @property {string} [name] variable：变量名
@@ -254,7 +254,7 @@ export function isOpt(value) {
 /**
  * 带下次排期的任务只读视图（B16 查询）；不可排期/事件型任务 nextAt 为 null。
  *
- * `nextApproximate` 只由 trigger 类型决定（random/探针/带随机或抖动的 periodic 为 true），
+ * `nextApproximate` 只由 trigger 类型决定（探针/带 random 分布或抖动的 periodic 为 true），
  * 与 nextAt 是否为 null 无关：看板对"约"的标注不因当前无排期而消失。
  *
  * @typedef {object} TaskViewWithNextAt
@@ -281,7 +281,7 @@ export function isOpt(value) {
  * @property {string | null} name
  * @property {string} triggerType
  * @property {number} at 排点时刻（epoch ms）
- * @property {'at'|'after'|'cron'|'periodic'|'random'|'probe'} kind
+ * @property {'at'|'after'|'cron'|'periodic'|'probe'} kind
  * @property {boolean} approximate true = 该时刻只是"下一次/轮询时刻"，日历需标注约
  */
 
@@ -545,7 +545,7 @@ export function isOpt(value) {
  * @typedef {object} DeliveryMeta
  * @property {string} [taskId] 触发任务
  * @property {string} [taskName] 任务显示名（config.name，可缺省）
- * @property {string} [triggerType] at/after/periodic/random/cron/event/variable/shell/web
+ * @property {string} [triggerType] at/after/periodic/cron/event/variable/shell/web
  * @property {number} [firedAt] 触发时刻（epoch ms）
  * @property {boolean} [isDelayWake] true = 任务级 delay 唤醒
  */

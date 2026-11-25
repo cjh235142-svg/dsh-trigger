@@ -1,9 +1,9 @@
 /**
- * B11 周期触发：
- * - periodic：固定 interval（可叠加 jitter，或用 RandomSpec 每次重新采样）；
- * - random：periodic 的随机分布特化类型，要求 RandomSpec，intervalMs 作采样失败兜底。
+ * B11 周期触发（periodic）：
+ * - 固定 interval（可叠加 jitter，或用 RandomSpec 每次重新采样）；
+ * - 原 `random` 类型已合并进 periodic：带 `random` 分布即随机触发，intervalMs 作采样兜底。
  *
- * 两者都不是单发：每次回调先 rearm（now + 采样 delay）再发信号。
+ * 不是单发：每次回调先 rearm（now + 采样 delay）再发信号。
  */
 
 import {
@@ -40,10 +40,10 @@ export function normalizeIntervalMs(intervalMs) {
 }
 
 /**
- * 校验 periodic / random 共享字段。
+ * 校验 periodic 字段。
  *
  * @param {unknown} config
- * @param {'periodic' | 'random'} kind
+ * @param {'periodic'} kind
  * @returns {Record<string, unknown>}
  */
 function validatePeriodicConfig(config, kind) {
@@ -155,26 +155,5 @@ export class PeriodicTrigger extends BasePeriodicTrigger {
    */
   validateConfig(config) {
     validatePeriodicConfig(config, 'periodic');
-  }
-}
-
-/**
- * random：RandomSpec 驱动的周期触发；intervalMs 是采样失败兜底。
- */
-export class RandomTrigger extends BasePeriodicTrigger {
-  /** @returns {string[]} */
-  getSupportTriggerType() {
-    return ['random'];
-  }
-
-  /**
-   * @param {unknown} config
-   * @returns {void}
-   */
-  validateConfig(config) {
-    const parsed = validatePeriodicConfig(config, 'random');
-    if (parsed.random === undefined) {
-      throw invalidInput('random.triggerConfig.random 必填');
-    }
   }
 }

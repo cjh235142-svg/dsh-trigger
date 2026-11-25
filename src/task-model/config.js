@@ -206,6 +206,12 @@ export function normalizeTaskConfig(config) {
     throw invalidInput('task config 必须可 JSON 序列化');
   }
 
+  // 破坏性变更（允许）：原 `random` 触发类型已合并进 `periodic`。
+  // 旧任务读取时静默迁移，避免历史数据落到未注册的类型上。
+  if (jsonConfig.triggerType === 'random') {
+    jsonConfig.triggerType = 'periodic';
+  }
+
   /** @type {Record<string, unknown>} */
   const normalized = {
     taskId: jsonConfig.taskId,

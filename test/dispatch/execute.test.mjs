@@ -67,6 +67,9 @@ test('B15 §14-1: 基本执行 → 副作用、状态与 executed 记录', async
     changes: ['sess-1/x'],
     prompts: 2,
     promptPreviews: ['hello', 'world'],
+    // 需求 2/3：记录快照带任务名与英文触发器类型。
+    taskName: '基本执行',
+    triggerType: 'after',
   })
 
   // 缺省任务投递加围栏（B15 传 framing:true）。

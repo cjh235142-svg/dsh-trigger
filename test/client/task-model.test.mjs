@@ -132,7 +132,7 @@ test('formFromDetail tolerates a missing detail and missing optional fields', ()
   assert.equal(sparse.available, true)
 })
 
-test('formFromDetail reverses all nine trigger types', () => {
+test('formFromDetail reverses all eight trigger types', () => {
   const at = formFromDetail(detail({ triggerType: 'at', triggerConfig: { kind: 'at', at: '2026-12-01T09:30:00' } }))
   assert.equal(at.triggerType, 'at')
   assert.equal(at.atMode, 'absolute')
@@ -149,9 +149,9 @@ test('formFromDetail reverses all nine trigger types', () => {
   assert.equal(periodic.trigger.jitterMs, '5000')
 
   const random = formFromDetail(detail({
-    triggerType: 'random',
+    triggerType: 'periodic',
     triggerConfig: {
-      kind: 'random',
+      kind: 'periodic',
       intervalMs: 90000,
       jitterMs: 0,
       random: { kind: 'uniform', minMs: 1000, maxMs: 2000 },
@@ -255,7 +255,7 @@ test('emptyForm exposes a usable default and explicit scope', () => {
 
 /* ------------------------------------------------------------- buildSpec */
 
-test('buildSpec builds a valid TriggerSpec for all nine trigger types', () => {
+test('buildSpec builds a valid TriggerSpec for all eight trigger types', () => {
   assert.deepEqual(
     buildSpec(makeForm('at', { at: '2026-12-01T09:30' }, { atMode: 'absolute' })).trigger,
     { type: 'at', at: '2026-12-01T09:30:00' },
@@ -273,7 +273,7 @@ test('buildSpec builds a valid TriggerSpec for all nine trigger types', () => {
     { type: 'periodic', intervalMs: 60000, jitterMs: 5000 },
   )
   assert.deepEqual(
-    buildSpec(makeForm('random', {
+    buildSpec(makeForm('periodic', {
       intervalMs: '90000',
       jitterMs: '',
       randomKind: 'normal',
@@ -281,7 +281,7 @@ test('buildSpec builds a valid TriggerSpec for all nine trigger types', () => {
       randomStddevMs: '5000',
     })).trigger,
     {
-      type: 'random',
+      type: 'periodic',
       intervalMs: 90000,
       random: { kind: 'normal', meanMs: 60000, stddevMs: 5000 },
     },
@@ -513,7 +513,7 @@ test('validateForm accepts a valid form of every trigger type', () => {
     makeValidForm('at', { relativeMs: '1500' }, { atMode: 'relative' }),
     makeValidForm('after', { delayMs: '1000' }),
     makeValidForm('periodic', { intervalMs: '60000', jitterMs: '1000' }),
-    makeValidForm('random', {
+    makeValidForm('periodic', {
       intervalMs: '60000',
       randomKind: 'uniform',
       randomMinMs: '1000',
@@ -570,12 +570,13 @@ test('validateForm reports interval/jitter/random/cron/event/variable errors', (
     validateForm(makeValidForm('periodic', { intervalMs: '60000', jitterMs: '70000' })).errors,
     { 'trigger.jitterMs': 'validation.jitter' },
   )
+  // 合并后 periodic 的随机分布是可选的：不选分布是合法固定周期。
   assert.deepEqual(
-    validateForm(makeValidForm('random', { intervalMs: '60000' })).errors,
-    { 'trigger.randomKind': 'validation.randomKind' },
+    validateForm(makeValidForm('periodic', { intervalMs: '60000' })).errors,
+    {},
   )
   assert.deepEqual(
-    validateForm(makeValidForm('random', {
+    validateForm(makeValidForm('periodic', {
       intervalMs: '60000',
       randomKind: 'uniform',
       randomMinMs: '5000',
@@ -767,13 +768,13 @@ test('filterSortTasks tolerates a non-array input', () => {
 
 /* ------------------------------------------------------------- summaries */
 
-test('triggerSummary returns an i18n key per trigger type (nine types)', () => {
+test('triggerSummary returns an i18n key per trigger type (eight types)', () => {
   const cases = [
     ['at', { kind: 'at', at: '2026-12-01T09:30:00' }, 'summary.at'],
     ['after', { kind: 'after', delayMs: 5000 }, 'summary.after'],
     ['periodic', { kind: 'periodic', intervalMs: 60000 }, 'summary.periodic'],
-    ['random', {
-      kind: 'random',
+    ['periodic', {
+      kind: 'periodic',
       intervalMs: 60000,
       random: { kind: 'uniform', minMs: 1000, maxMs: 2000 },
     }, 'summary.random'],
@@ -866,7 +867,7 @@ test('confirmTarget localizes global and session targets', () => {
 /* --------------------------------------------------------- action edits */
 
 test('the trigger/action kind tables match the contract', () => {
-  assert.deepEqual([...TRIGGER_TYPES], ['at', 'after', 'periodic', 'random', 'cron', 'event', 'variable', 'shell', 'web'])
+  assert.deepEqual([...TRIGGER_TYPES], ['at', 'after', 'periodic', 'cron', 'event', 'variable', 'shell', 'web'])
   assert.deepEqual([...ACTION_KINDS], ['sendPrompt', 'sendEvent', 'sentEventPool', 'setVar', 'expression'])
 })
 

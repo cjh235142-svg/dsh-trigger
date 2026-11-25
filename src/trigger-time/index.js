@@ -1,5 +1,6 @@
 /**
- * B11 time-triggers 入口：创建并注册 at / after / periodic / random / cron 五种 Trigger。
+ * B11 time-triggers 入口：创建并注册 at / after / periodic / cron 四种 Trigger。
+ * 原 `random` 类型已合并进 periodic（triggerConfig.random 分布）。
  *
  * B19 装配期：
  *   for (const trigger of createTimeTriggers()) manager.register(trigger);
@@ -7,11 +8,11 @@
 
 import { AfterTrigger, AtTrigger } from './at.js';
 import { CronTrigger } from './cron.js';
-import { PeriodicTrigger, RandomTrigger } from './periodic.js';
+import { PeriodicTrigger } from './periodic.js';
 
 export { AfterTrigger, AtTrigger } from './at.js';
 export { CronTrigger, nextCron, parseCronExpression } from './cron.js';
-export { PeriodicTrigger, RandomTrigger, computePeriodicDelay } from './periodic.js';
+export { PeriodicTrigger, computePeriodicDelay } from './periodic.js';
 export {
   DAY_MS,
   HOUR_MS,
@@ -23,7 +24,7 @@ export {
 } from './time.js';
 
 /**
- * 返回 5 个独立的 Trigger 实例（每个实例是新的，避免跨 manager 共享状态）。
+ * 返回 4 个独立的 Trigger 实例（每个实例是新的，避免跨 manager 共享状态）。
  *
  * @returns {import('../contracts/index.js').Trigger[]}
  */
@@ -32,7 +33,6 @@ export function createTimeTriggers() {
     new AtTrigger(),
     new AfterTrigger(),
     new PeriodicTrigger(),
-    new RandomTrigger(),
     new CronTrigger(),
   ]);
 }

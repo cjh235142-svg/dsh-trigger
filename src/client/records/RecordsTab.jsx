@@ -434,7 +434,14 @@ export function RecordsTab({
       title: t('records.col.task'),
       render: (record) => {
         const task = taskById.get(record.taskId) ?? null
-        const label = taskLabel(task ?? { taskId: record.taskId })
+        // 记录里带任务名快照（E2E 需求 2）：任务被删后仍显示名字，而不是只有 id 前缀。
+        const detail = record.detail !== null && typeof record.detail === 'object' ? record.detail : {}
+        const snapshotName = typeof detail.taskName === 'string' && detail.taskName.trim() !== ''
+          ? detail.taskName.trim()
+          : null
+        const label = task !== null
+          ? taskLabel(task)
+          : (snapshotName ?? taskLabel({ taskId: record.taskId }))
         return (
           <span className="dsh-trigger-task-name">
             {typeof openTaskDetail !== 'function' ? (
@@ -452,7 +459,7 @@ export function RecordsTab({
                 {label}
               </button>
             )}
-            {task !== null && typeof task.name === 'string' && task.name !== '' ? (
+            {task !== null || snapshotName !== null ? (
               <span className="dsh-trigger-row-meta">{record.taskId.slice(0, 8)}</span>
             ) : null}
           </span>

@@ -280,17 +280,8 @@ test('occurrences: periodic interval 非法 → 只给下一次；无槽 → 无
   assert.equal(list[0].approximate, false, '非法 interval 时下一次是确定槽，不标约')
 })
 
-test('occurrences: random / shell / web 只给下一次且 approximate', async () => {
+test('occurrences: shell / web 只给下一次且 approximate', async () => {
   const h = makeQueryHarness()
-  await h.seed(
-    null,
-    makeTaskConfig({
-      taskId: 'random-1',
-      triggerType: 'random',
-      triggerConfig: { kind: 'random', intervalMs: HOUR, random: { kind: 'normal', meanMs: 1_000, stddevMs: 100 } },
-    }),
-    { nextAt: T0 + MINUTE },
-  )
   await h.seed(
     null,
     makeTaskConfig({
@@ -314,7 +305,6 @@ test('occurrences: random / shell / web 只给下一次且 approximate', async (
   assert.deepEqual(
     list.map((item) => [item.taskId, item.kind, item.approximate]),
     [
-      ['random-1', 'random', true],
       ['shell-1', 'probe', true],
       ['web-1', 'probe', true],
     ],

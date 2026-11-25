@@ -238,6 +238,8 @@ test('the action box round-trips structured sugar and raw expressions', async ()
   assert.deepEqual(actionsFromText('sendPrompt("hi")'), expression)
 
   assert.deepEqual(actionsFromText(''), [])
+  // 配置弹窗的动作表达式输入框在无动作时应为空串（不是 '[]'）。
+  assert.equal(actionsText([]), '')
   assert.deepEqual(actionsFromText('   '), [])
 })
 

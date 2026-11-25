@@ -1,5 +1,5 @@
 /**
- * Trigger-kind-specific form fields (nine branches, contract §3.6).
+ * Trigger-kind-specific form fields (eight branches, contract §3.6).
  *
  * The component is controlled: `form.triggerType` selects the branch and every
  * value lives in `form.trigger` so `buildSpec`/`validateForm` remain the only
@@ -156,12 +156,12 @@ export function TriggerFields({
         </Field>
       ) : null}
 
-      {type === 'periodic' || type === 'random' ? (
+      {type === 'periodic' ? (
         <>
           <Field
             label={t('field.intervalMs')}
             htmlFor={`${uid}-interval`}
-            hint={t(type === 'random' ? 'field.intervalFallback' : 'field.rangeHint')}
+            hint={t('field.rangeHint')}
             required
             error={errorOf('trigger.intervalMs')}
           >
@@ -185,13 +185,12 @@ export function TriggerFields({
         </>
       ) : null}
 
-      {type === 'periodic' || type === 'random' ? (
+      {type === 'periodic' ? (
         <>
           <Field
             label={t('field.randomKind')}
             htmlFor={`${uid}-random-kind`}
-            hint={t(type === 'random' ? 'field.randomHintRandom' : 'field.randomHintPeriodic')}
-            required={type === 'random'}
+            hint={t('field.randomHintPeriodic')}
             error={errorOf('trigger.randomKind')}
           >
             <Select

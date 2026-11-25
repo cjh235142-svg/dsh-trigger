@@ -131,7 +131,7 @@ export function CalendarPage({
   const occurrences = Array.isArray(dashboard?.occurrences) ? dashboard.occurrences : []
   const delays = Array.isArray(dashboard?.delays) ? dashboard.delays : []
   const tasks = Array.isArray(catalogState.data?.items) ? catalogState.data.items : []
-  // Day cells only show scheduled trigger points (`at/periodic/random/cron`);
+  // Day cells only show scheduled trigger points (`at/periodic/cron`);
   // probes, delays (`after`) and event triggers stay in the summary cards.
   const cellOccurrences = useMemo(() => filterCalendarOccurrences(occurrences), [occurrences])
   const buckets = useMemo(

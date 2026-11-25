@@ -166,20 +166,19 @@ test('time-trigger summary excludes expired one-shot at tasks without a next run
   assert.equal(summary.total, 1)
 })
 
-test('time-trigger summary keeps the five time types by nextAt', () => {
-  assert.deepEqual(TIME_TRIGGER_TYPES, ['at', 'after', 'periodic', 'random', 'cron'])
+test('time-trigger summary keeps the four time types by nextAt', () => {
+  assert.deepEqual(TIME_TRIGGER_TYPES, ['at', 'after', 'periodic', 'cron'])
   const tasks = [
     task({ taskId: 'event', triggerType: 'event', nextAt: 10 }),
     task({ taskId: 'variable', triggerType: 'variable', nextAt: 20 }),
     task({ taskId: 'at', triggerType: 'at', nextAt: 500 }),
     task({ taskId: 'after', triggerType: 'after', nextAt: 100 }),
     task({ taskId: 'periodic', triggerType: 'periodic', nextAt: 300 }),
-    task({ taskId: 'random', triggerType: 'random', nextAt: 200 }),
     task({ taskId: 'cron', triggerType: 'cron', nextAt: 400 }),
   ]
   const summary = summarizeTimeTriggers(tasks)
-  assert.deepEqual(summary.items.map((row) => row.taskId), ['after', 'random', 'periodic'])
-  assert.equal(summary.total, 5)
+  assert.deepEqual(summary.items.map((row) => row.taskId), ['after', 'periodic', 'cron'])
+  assert.equal(summary.total, 4)
 })
 
 test('summarizeList keeps order, applies the limit and reports the full total', () => {
@@ -234,7 +233,6 @@ test('filterCalendarOccurrences keeps only scheduled trigger points in day cells
   const rows = [
     { taskId: 'a', triggerType: 'at' },
     { taskId: 'b', triggerType: 'periodic' },
-    { taskId: 'c', triggerType: 'random' },
     { taskId: 'd', triggerType: 'cron' },
     // Not "this day at this time" events: probes, after-delays, event triggers.
     { taskId: 'e', triggerType: 'shell' },
@@ -245,9 +243,9 @@ test('filterCalendarOccurrences keeps only scheduled trigger points in day cells
   ]
   assert.deepEqual(
     filterCalendarOccurrences(rows).map((row) => row.taskId),
-    ['a', 'b', 'c', 'd'],
+    ['a', 'b', 'd'],
   )
-  assert.deepEqual([...CALENDAR_CELL_TYPES], ['at', 'periodic', 'random', 'cron'])
+  assert.deepEqual([...CALENDAR_CELL_TYPES], ['at', 'periodic', 'cron'])
   // Defensive: non-arrays and junk entries never throw.
   assert.deepEqual(filterCalendarOccurrences(null), [])
   assert.deepEqual(filterCalendarOccurrences([null, 'x', { triggerType: 'at' }]), [{ triggerType: 'at' }])

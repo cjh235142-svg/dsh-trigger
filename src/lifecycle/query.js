@@ -191,7 +191,7 @@ function compareViews(a, b) {
 /**
  * 任务的下次排期是否只是"约值"（P2 §3.1）。
  *
- * 只看 trigger 类型与配置，不看 nextAt：random、shell/web 探针、带 random/jitterMs
+ * 只看 trigger 类型与配置，不看 nextAt：shell/web 探针、带 random 分布或 jitterMs
  * 的 periodic 不可精确预测；at/after/cron/event/variable 与固定间隔 periodic 为 false。
  *
  * @param {Readonly<Record<string, any>>} task
@@ -200,7 +200,6 @@ function compareViews(a, b) {
 function isApproximateTrigger(task) {
   const config = task.config ?? {}
   switch (config.triggerType) {
-    case 'random':
     case 'shell':
     case 'web':
       return true
@@ -539,10 +538,6 @@ export function createTaskQueries(options = {}) {
               }
               at += interval
             }
-            break
-          }
-          case 'random': {
-            add(safeNextAt(triggerManager, task.taskId, logger), 'random', true)
             break
           }
           case 'shell':

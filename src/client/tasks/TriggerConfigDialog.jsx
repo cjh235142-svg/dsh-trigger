@@ -24,6 +24,7 @@ import { normalizeRemoteError } from '../shared/remote.js'
 import {
   Button,
   Checkbox,
+  CodeInput,
   ConfirmDialog,
   Dialog,
   Empty,
@@ -34,10 +35,8 @@ import {
 } from '../shared/ui.jsx'
 import { hasRemoteMethod, runTaskCreate, runTaskWrite } from './actions.js'
 import { ActionEditorDialog } from './ActionEditorDialog.jsx'
-import { summarizeAction } from './action-editor-model.js'
 import { DurationInput } from './DurationInput.jsx'
 import { FilterEditorDialog } from './FilterEditorDialog.jsx'
-import { summarizeFilter } from './filter-editor-model.js'
 import { TriggerFields } from './TriggerFields.jsx'
 import {
   actionsText,
@@ -49,6 +48,7 @@ import {
   eventRowsFromText,
   eventRowsToEvents,
   initialDialogState,
+  parseActionsText,
   reduceDialogState,
   validateDialogForm,
 } from './config-dialog-model.js'
@@ -212,6 +212,26 @@ export function TriggerConfigDialog({
     clearAndUpdate({ [key]: value }, fields)
   }
 
+  /**
+   * 动作表达式输入框的直接编辑：能解析就同步回可提交的动作列表；解析失败保留旧列表，
+   * 保存时由 validateDialogForm 的 actionText 校验给出具体错误（E2E 需求 1）。
+   *
+   * @param {string} text
+   */
+  function changeActionText(text) {
+    setActionText(text)
+    setServerError(null)
+    setErrors((previous) => {
+      const next = { ...previous }
+      delete next.actions
+      return next
+    })
+    const parsed = parseActionsText(text)
+    if (parsed.ok === true) {
+      setForm((previous) => (previous === null ? previous : { ...previous, actions: parsed.actions }))
+    }
+  }
+
   /** @param {string[]} rows */
   function changeEventRows(rows) {
     const { events, duplicate } = eventRowsToEvents(rows)
@@ -371,15 +391,6 @@ export function TriggerConfigDialog({
     }
   }
 
-  const filterSummary = summarizeFilter(form?.filter, t)
-  const actionEntries = Array.isArray(form?.actions) ? form.actions.map((action) => summarizeAction(action, t)) : []
-  const actionSummaryText = actionEntries.length === 0
-    ? t('config.actionsSummaryEmpty')
-    : t('config.actionsSummary', {
-        count: actionEntries.length,
-        kinds: actionEntries.map((entry) => entry.label).join('、'),
-      })
-
   const taskLabel = (typeof form?.name === 'string' && form.name.trim() !== '')
     ? form.name.trim()
     : t('config.untitledTask')
@@ -535,9 +546,14 @@ export function TriggerConfigDialog({
               <h3 className="dsh-trigger-config-section-title">{t('config.sectionFilter')}</h3>
               <div className="dsh-trigger-field">
                 <span className="dsh-trigger-field-label">{t('config.filter')}</span>
-                <p className={`dsh-trigger-config-summary${filterSummary.kind === 'raw' ? ' is-code' : ''}`} title={filterSummary.kind === 'raw' ? filterSummary.text : undefined}>
-                  {filterSummary.text}
-                </p>
+                <CodeInput
+                  aria-label={t('config.filterExpression')}
+                  rows={3}
+                  value={form.filter ?? ''}
+                  placeholder={t('config.filterPlaceholder')}
+                  spellCheck={false}
+                  onChange={(event) => clearAndUpdate({ filter: event.target.value }, ['filter'])}
+                />
                 <p className="dsh-trigger-field-hint">{t('config.filterVisualHint')}</p>
                 {errorOf('filter') === undefined ? null : (
                   <p className="dsh-trigger-field-error" role="alert">{errorOf('filter')}</p>
@@ -581,7 +597,14 @@ export function TriggerConfigDialog({
             </div>
             <div className="dsh-trigger-field">
               <span className="dsh-trigger-field-label">{t('config.actions')}</span>
-              <p className="dsh-trigger-config-summary">{actionSummaryText}</p>
+              <CodeInput
+                aria-label={t('config.actionsExpression')}
+                rows={5}
+                value={actionText}
+                placeholder={t('config.actionsPlaceholder')}
+                spellCheck={false}
+                onChange={(event) => changeActionText(event.target.value)}
+              />
               <p className="dsh-trigger-field-hint">{t('config.actionsVisualHint')}</p>
               {errorOf('actions') === undefined ? null : (
                 <p className="dsh-trigger-field-error" role="alert">{errorOf('actions')}</p>

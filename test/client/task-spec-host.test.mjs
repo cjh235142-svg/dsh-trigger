@@ -4,7 +4,7 @@
  * The frontend form model is only useful if the Host's own translator accepts
  * exactly what it builds. This file imports the backend *pure* functions
  * (`src/lifecycle/translate.js`, `src/tools/task-spec.js`) and feeds them the
- * `buildSpec` output for all nine trigger types, then checks the
+ * `buildSpec` output for all eight trigger types, then checks the
  * `buildPatch → applyPatch → specFromTask` loop. Backend code is not modified.
  */
 
@@ -92,23 +92,6 @@ const CASES = [
     },
   },
   {
-    name: 'random',
-    form: makeForm('random', {
-      intervalMs: '90000',
-      randomKind: 'normal',
-      randomMeanMs: '60000',
-      randomStddevMs: '5000',
-    }),
-    check(config) {
-      assert.equal(config.triggerType, 'random')
-      assert.deepEqual(config.triggerConfig, {
-        kind: 'random',
-        intervalMs: 90000,
-        random: { kind: 'normal', meanMs: 60000, stddevMs: 5000 },
-      })
-    },
-  },
-  {
     name: 'cron',
     form: makeForm('cron', { expression: '0 9 * * *' }),
     check(config) {
@@ -191,9 +174,9 @@ const CASES = [
   },
 ]
 
-test('frontend buildSpec is accepted by the Host translator for all nine trigger types', () => {
-  // 10 cases: `at` is covered in both absolute and relative form.
-  assert.equal(new Set(CASES.map((entry) => entry.form.triggerType)).size, 9)
+test('frontend buildSpec is accepted by the Host translator for all eight trigger types', () => {
+  // 9 cases: `at` is covered in both absolute and relative form.
+  assert.equal(new Set(CASES.map((entry) => entry.form.triggerType)).size, 8)
   for (const entry of CASES) {
     const spec = buildSpec(entry.form)
     let config

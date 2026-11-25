@@ -18,7 +18,7 @@ export const LAYOUT_BREAKPOINT = 720
 export const SUMMARY_LIMIT = 3
 
 /** Trigger types listed as "upcoming time triggers" (design §6). */
-export const TIME_TRIGGER_TYPES = Object.freeze(['at', 'after', 'periodic', 'random', 'cron'])
+export const TIME_TRIGGER_TYPES = Object.freeze(['at', 'after', 'periodic', 'cron'])
 
 /** Trigger types listed as probes (design §6). */
 export const PROBE_TRIGGER_TYPES = Object.freeze(['shell', 'web'])
@@ -31,7 +31,7 @@ export const PROBE_TRIGGER_TYPES = Object.freeze(['shell', 'web'])
  * they are excluded even though the Host emits occurrences for probes/delays
  * (P10 UX: day cells are the schedule view, not a task census).
  */
-export const CALENDAR_CELL_TYPES = Object.freeze(['at', 'periodic', 'random', 'cron'])
+export const CALENDAR_CELL_TYPES = Object.freeze(['at', 'periodic', 'cron'])
 
 /**
  * Drop occurrences that must not appear in the day cells.

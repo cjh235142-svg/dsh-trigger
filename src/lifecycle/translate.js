@@ -40,7 +40,6 @@ const SPEC_FIELDS = new Set([
 const TRIGGER_FIELDS = Object.freeze({
   after: ['delayMs'],
   periodic: ['intervalMs', 'jitterMs', 'random'],
-  random: ['intervalMs', 'jitterMs', 'random'],
   cron: ['expression'],
   shell: ['command', 'cwd', 'intervalMs', 'timeoutMs', 'condition', 'once', 'burst'],
   web: ['url', 'intervalMs', 'timeoutMs', 'maxBytes', 'condition', 'once', 'burst'],
@@ -59,7 +58,6 @@ const TRIGGER_TYPES = new Set([
   'at',
   'after',
   'periodic',
-  'random',
   'cron',
   'event',
   'variable',

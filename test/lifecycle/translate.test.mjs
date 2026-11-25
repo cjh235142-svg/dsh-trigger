@@ -139,13 +139,13 @@ test('B16 §14-4: 8 种 trigger 翻译成对应 triggerConfig', () => {
     ],
     [
       {
-        type: 'random',
+        type: 'periodic',
         intervalMs: 60_000,
         random: { kind: 'uniform', minMs: 1_000, maxMs: 2_000 },
       },
-      'random',
+      'periodic',
       {
-        kind: 'random',
+        kind: 'periodic',
         intervalMs: 60_000,
         random: { kind: 'uniform', minMs: 1_000, maxMs: 2_000 },
       },
