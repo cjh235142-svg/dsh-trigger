@@ -42,6 +42,8 @@ export const STYLE_TEXT = `
   max-width: var(--dsh-trigger-content-max);
   margin-inline: auto;
   min-width: 0;
+  /* 高度不足时整页滚动，而不是把日历/卡片压扁（#5）。 */
+  flex: 0 0 auto;
 }
 .dsh-trigger-header {
   display: flex;
@@ -1205,7 +1207,7 @@ export const STYLE_TEXT = `
 }
 
 /* ------------------------------------------------------------------ P9 */
-.dsh-trigger-calendar-page { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.dsh-trigger-calendar-page { display: flex; flex-direction: column; gap: 12px; min-height: 0; flex: 0 0 auto; }
 .dsh-trigger-calendar-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .dsh-trigger-calendar-heading { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .dsh-trigger-calendar-title { font-size: 16px; font-weight: 600; margin: 0; }
@@ -1285,7 +1287,14 @@ export const STYLE_TEXT = `
   flex-wrap: wrap;
 }
 .dsh-trigger-session-toolbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.dsh-trigger-session-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.dsh-trigger-session-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  /* 高度不足时让面板整体滚动，避免日历被压缩/裁切（#5）。 */
+  flex: 0 0 auto;
+}
 
 .dsh-trigger-config-dialog { display: flex; flex-direction: column; gap: 12px; width: min(720px, 92vw); max-height: 88vh; overflow: auto; }
 .dsh-trigger-config-infobar { display: flex; align-items: center; gap: 8px; justify-content: space-between; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: var(--dsw-alias-interactive-bg-hover, #ffffff0a); font-size: 12px; }
