@@ -228,8 +228,8 @@ test('buildUpdateRequest sends the full-replacement patch', () => {
 
 /* ------------------------------------------------------ action expression */
 
-test('the action box shows Host-style statements; JSON arrays are still accepted on input', async () => {
-  const { actionsText, actionsFromText, parseActionsText } = await import('../../src/client/tasks/config-dialog-model.js')
+test('the action box shows Host-style statements (no JSON input)', async () => {
+  const { actionsText } = await import('../../src/client/tasks/config-dialog-model.js')
 
   // 展示：动作糖 → Host 会生成的表达式语句（不是 JSON）。
   assert.equal(
@@ -250,34 +250,29 @@ test('the action box shows Host-style statements; JSON arrays are still accepted
   // 不完整字段用占位符展示（保存校验仍以结构化 actions 为准）。
   assert.equal(actionsText([{ kind: 'sendEvent', event: '' }]), 'sendEvent("")')
 
-  // 输入：JSON 数组保留结构化糖；非 JSON 文本按表达式解析。
-  const sugar = [{ kind: 'sendEvent', event: 'weather.rain' }]
-  assert.deepEqual(parseActionsText(JSON.stringify(sugar)), { ok: true, actions: sugar })
-  assert.deepEqual(actionsFromText('sendPrompt("hi")'), [{ kind: 'expression', source: 'sendPrompt("hi")' }])
-  assert.deepEqual(actionsFromText(''), [])
-  assert.deepEqual(actionsFromText('   '), [])
 })
 
 
 /* ------------------------------------------------ strict action box input */
 
-test('parseActionsText accepts action arrays and real expressions only', () => {
-  // Structured sugar: an action-array JSON.
-  const sugar = [{ kind: 'sendPrompt', template: 'hi' }]
-  assert.deepEqual(parseActionsText(JSON.stringify(sugar)), { ok: true, actions: sugar })
-  // raw expression source (advanced): calls and assignments are real effects.
+test('parseActionsText accepts expression statements only (JSON is rejected)', () => {
+  // Calls / assignments / multiple statements are real effects.
   assert.deepEqual(parseActionsText('sendPrompt("hi")'), {
     ok: true,
     actions: [{ kind: 'expression', source: 'sendPrompt("hi")' }],
   })
   assert.equal(parseActionsText('x = 1').ok, true)
+  assert.equal(parseActionsText('sendEvent("a"); flag = 1').ok, true)
 
-  // Typos / free text / JSON-looking garbage no longer save silently (#7).
+  // JSON (even a valid action array) is rejected: the box is statements-only.
+  const sugar = [{ kind: 'sendPrompt', template: 'hi' }]
+  assert.deepEqual(parseActionsText(JSON.stringify(sugar)), { ok: false, errorKey: 'validation.actionsStatementsOnly' })
+  assert.deepEqual(parseActionsText('[]'), { ok: false, errorKey: 'validation.actionsStatementsOnly' })
+  assert.deepEqual(parseActionsText('[{"kind": "sendPrompt"'), { ok: false, errorKey: 'validation.actionsStatementsOnly' })
+
+  // Typos / free text no longer save silently (#7).
   assert.deepEqual(parseActionsText(''), { ok: false, errorKey: 'validation.actionsRequired' })
   assert.deepEqual(parseActionsText('   '), { ok: false, errorKey: 'validation.actionsRequired' })
-  assert.deepEqual(parseActionsText('[{"kind": "sendPrompt"'), { ok: false, errorKey: 'validation.actionsJson' })
-  assert.deepEqual(parseActionsText('[]'), { ok: false, errorKey: 'validation.actionsRequired' })
-  assert.deepEqual(parseActionsText('[{"kind":"nope"}]'), { ok: false, errorKey: 'validation.actions' })
   // A bare name/literal compiles but does nothing.
   assert.deepEqual(parseActionsText('a'), { ok: false, errorKey: 'validation.actionsTrivial' })
   assert.deepEqual(parseActionsText('测试'), { ok: false, errorKey: 'validation.actionsTrivial' })
@@ -291,5 +286,5 @@ test('validateDialogForm surfaces the action-box error over the generic one', ()
   form.actions = []
   const result = validateDialogForm(form, { actionText: '[{"kind":"sendPrompt"' })
   assert.equal(result.ok, false)
-  assert.equal(result.errors.actions, 'validation.actionsJson')
+  assert.equal(result.errors.actions, 'validation.actionsStatementsOnly')
 })

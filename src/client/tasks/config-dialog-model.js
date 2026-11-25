@@ -17,7 +17,7 @@
  * @module dsh-trigger/client/tasks/config-dialog-model
  */
 
-import { buildPatch, buildSpec, emptyForm, serializeActions, validateAction, validateForm } from './model.js'
+import { buildPatch, buildSpec, emptyForm, validateForm } from './model.js'
 
 /** Displayed delay units; `ms` is the value each unit converts to. */
 export const DELAY_UNITS = Object.freeze([
@@ -329,12 +329,12 @@ function checkExpressionAction(source) {
 /**
  * Parse and validate the action-config box text.
  *
- * Accepted forms:
- * - an action-array JSON (`[{ kind: 'sendPrompt', template: '…' }]`);
- * - a raw expression source (`sendPrompt("…")`, `x = 1`) — advanced usage.
+ * The box is **statement-only** (no JSON): `sendPrompt("…")`,
+ * `sendEvent("x"); flag = 1`, `demo = 1`. The text is kept as one
+ * `expression` action (the Host executes it as an action program).
  *
- * JSON-looking text that fails to parse is an error, never a raw expression
- * (that used to make typos save silently as expression actions).
+ * JSON-looking text is rejected with a dedicated error instead of being parsed:
+ * hand-writing the action-array JSON is never the intended workflow.
  *
  * @param {unknown} text
  * @returns {{ ok: true, actions: Array<Record<string, any>> } | { ok: false, errorKey: string }}
@@ -342,24 +342,8 @@ function checkExpressionAction(source) {
 export function parseActionsText(text) {
   const source = typeof text === 'string' ? text : ''
   if (source.trim() === '') return { ok: false, errorKey: 'validation.actionsRequired' }
-  const trimmed = source.trim()
-  if (trimmed.startsWith('[')) {
-    let parsed
-    try {
-      parsed = JSON.parse(trimmed)
-    } catch {
-      return { ok: false, errorKey: 'validation.actionsJson' }
-    }
-    if (!Array.isArray(parsed)) return { ok: false, errorKey: 'validation.actionsJson' }
-    if (parsed.length === 0) return { ok: false, errorKey: 'validation.actionsRequired' }
-    for (const action of parsed) {
-      if (!validateAction(action)) return { ok: false, errorKey: 'validation.actions' }
-      if (action !== null && typeof action === 'object' && action.kind === 'expression') {
-        const checked = checkExpressionAction(action.source)
-        if (checked.ok !== true) return checked
-      }
-    }
-    return { ok: true, actions: parsed }
+  if (source.trim().startsWith('[')) {
+    return { ok: false, errorKey: 'validation.actionsStatementsOnly' }
   }
   const checked = checkExpressionAction(source)
   if (checked.ok !== true) return checked
@@ -429,28 +413,4 @@ export function actionsText(actions) {
     if (expression !== null && expression !== '') parts.push(expression)
   }
   return parts.join('; ')
-}
-
-/**
- * Parse the action-expression box back into the editable action list.
- *
- * A JSON array keeps the structured sugar; everything else becomes one
- * `expression` action (same fallback `formFromDetail` uses).
- *
- * @param {unknown} text - expression box text.
- * @returns {Array<Record<string, any>>} action list.
- */
-export function actionsFromText(text) {
-  const source = typeof text === 'string' ? text : ''
-  if (source.trim() === '') return []
-  const trimmed = source.trim()
-  if (trimmed.startsWith('[')) {
-    try {
-      const parsed = JSON.parse(trimmed)
-      if (Array.isArray(parsed)) return parsed
-    } catch {
-      // Fall through to the expression form.
-    }
-  }
-  return [{ kind: 'expression', source }]
 }
