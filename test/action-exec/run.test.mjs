@@ -116,11 +116,11 @@ test('runAction：显式 timeSnapshot 优先于 clock', () => {
   assert.equal(result.value, 20);
 });
 
-test('runFilter/runAction：probe / triggerEvent 透传到上下文', () => {
+test('runFilter/runAction：vars / triggerEvent 透传到上下文', () => {
   const { executor, expressionEngine: engine } = makeExecutor();
   const options = {
     task: makeTask(),
-    probe: { kind: 'web', status: 200 },
+    vars: new Map([['probe.status', 200], ['lastProbe.status', 0]]),
     triggerEvent: 'global/probe.up',
   };
 

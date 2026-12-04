@@ -3,7 +3,11 @@
  * 组合成 B01 需要的 `EvalContext`，并收集本轮副作用。
  *
  * 读取顺序（小作用域 → 大作用域）：
- *   pending changes → probe.* → 任务字段 → 任务状态字段 → session/global → time.* → None
+ *   pending changes → 触发期 vars（probe.* / lastProbe.*）→ 任务字段 → 任务状态字段
+ *   → session/global → time.* → None
+ *
+ * 触发期 vars 是"遮蔽"语义：名字不在全局保留，只在本次分发里遮蔽同名存储变量。
+ * 写入遵循"写前先读"：先按任务作用域读，命中（含触发期 vars）即拒绝写入。
  *
  * 写入只进 `changes`（完整名 → 标量），不调用 B09；由 B15 在整轮后批量应用。
  */
@@ -16,23 +20,8 @@ import { TIME_SNAPSHOT_FIELDS } from './snapshot.js';
 
 const TASK_FIELD_NAMES = new Set(['taskId', 'sessionId', 'taskName', 'triggerEvent']);
 const TASK_STATE_NAMES = new Set(TASK_STATE_VAR_NAMES);
-const PROBE_FIELDS = new Set([
-  'kind',
-  'ok',
-  'stdout',
-  'stderr',
-  'exitCode',
-  'signal',
-  'status',
-  'body',
-  'finalUrl',
-  'truncated',
-  'timedOut',
-  'durationMs',
-]);
 const TIME_FIELDS = new Set(TIME_SNAPSHOT_FIELDS);
 
-const PROBE_PREFIX = 'probe.';
 const TIME_PREFIX = 'time.';
 const SYS_PREFIX = 'sys/';
 
@@ -87,7 +76,7 @@ function asVarValue(value) {
  *
  * @param {{
  *   task: import('../contracts/index.js').Task,
- *   probe?: import('../contracts/index.js').ProbeInfo,
+ *   vars?: ReadonlyMap<string, import('../contracts/index.js').VarValue> | null,
  *   triggerEvent?: string,
  *   timeSnapshot?: Readonly<import('../contracts/index.js').TimeSnapshot>,
  *   taskStorage: import('../contracts/index.js').TaskStorage,
@@ -107,7 +96,7 @@ export function createEvalContext(options = {}) {
     throw invalidInput('createEvalContext: options 必须是对象');
   }
 
-  const { task, probe, triggerEvent, timeSnapshot, taskStorage, poolStore, expressionEngine } =
+  const { task, vars, triggerEvent, timeSnapshot, taskStorage, poolStore, expressionEngine } =
     /** @type {Record<string, any>} */ (options);
 
   if (task === null || typeof task !== 'object' || Array.isArray(task)) {
@@ -119,8 +108,8 @@ export function createEvalContext(options = {}) {
   if (task.sessionId !== null && (typeof task.sessionId !== 'string' || task.sessionId.length === 0)) {
     throw invalidInput('createEvalContext: task.sessionId 必须是 null 或非空字符串');
   }
-  if (probe !== undefined && probe !== null && (typeof probe !== 'object' || Array.isArray(probe))) {
-    throw invalidInput('createEvalContext: probe 必须是对象');
+  if (vars !== undefined && vars !== null && !(vars instanceof Map)) {
+    throw invalidInput('createEvalContext: vars 必须是 Map');
   }
   if (triggerEvent !== undefined && triggerEvent !== null && typeof triggerEvent !== 'string') {
     throw invalidInput('createEvalContext: triggerEvent 必须是字符串');
@@ -155,18 +144,17 @@ export function createEvalContext(options = {}) {
   const prompts = [];
 
   /**
-   * 任务作用域只读层（探测输出 / 任务字段 / 任务状态）。
+   * 任务作用域只读层（触发期 vars / 任务字段 / 任务状态）。
+   *
+   * 读：vars 优先（遮蔽同名存储变量）；
+   * 写：命中任一层即拒绝（"写前先读"规则）。
    *
    * @param {string} name
    * @returns {{ hit: boolean, value: import('../contracts/index.js').VarValue | undefined }}
    */
   function readTaskScope(name) {
-    if (name.startsWith(PROBE_PREFIX)) {
-      const field = name.slice(PROBE_PREFIX.length);
-      if (probe === undefined || probe === null || !PROBE_FIELDS.has(field)) {
-        return { hit: true, value: null };
-      }
-      return { hit: true, value: asVarValue(probe[field]) };
+    if (vars !== undefined && vars !== null && vars.has(name)) {
+      return { hit: true, value: asVarValue(vars.get(name)) };
     }
 
     if (TASK_STATE_NAMES.has(name)) {
@@ -216,7 +204,7 @@ export function createEvalContext(options = {}) {
       }
     }
 
-    // 2-5. probe.* / 任务字段 / 任务状态（同一 task 层）
+    // 2-5. 触发期 vars / 任务字段 / 任务状态（同一 task 层）
     const local = readTaskScope(name);
     if (local.hit) {
       return local.value;
@@ -253,7 +241,7 @@ export function createEvalContext(options = {}) {
       return taskStorage.getVarFullNameWr(task.sessionId, task.taskId, name);
     }
 
-    // 写裸名前先读任务作用域：命中只读名（含值可为 None 的名字）→ 拒绝
+    // 写裸名前先读任务作用域（含触发期 vars）：命中只读名（含值可为 None 的名字）→ 拒绝。
     const local = readTaskScope(name);
     if (local.hit) {
       throw invalidInput(`任务作用域变量只读，禁止写入: ${name}`);

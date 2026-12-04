@@ -26,7 +26,7 @@ import {
   createConditionContext,
   defaultConditionMet,
 } from './condition.js';
-import { normalizeProbe } from './normalize.js';
+import { normalizeProbe, probeToVars } from './normalize.js';
 import { SHELL_TRIGGER_TYPE, executeShellProbe, validateShellFields } from './shell.js';
 import { WEB_TRIGGER_TYPE, executeWebProbe, validateWebFields } from './web.js';
 
@@ -281,12 +281,20 @@ function createProbeTrigger(options) {
    *   epoch: number,
    *   burstUntil: number,
    *   nextAt: number | null,
+   *   failureNotified: boolean,
+   *   lastProbe: import('../contracts/index.js').ProbeInfo | null,
    * }}
    */
   function ensureState(taskId) {
     let state = states.get(taskId);
     if (state === undefined) {
-      state = { epoch: 0, burstUntil: 0, nextAt: null, failureNotified: false };
+      state = {
+        epoch: 0,
+        burstUntil: 0,
+        nextAt: null,
+        failureNotified: false,
+        lastProbe: null,
+      };
       states.set(taskId, state);
     }
     return state;
@@ -410,11 +418,13 @@ function createProbeTrigger(options) {
    * @param {import('../contracts/index.js').TriggerContext} ctx
    * @param {import('../contracts/index.js').Task} task
    * @param {{ condition: string | undefined }} policy
-   * @param {import('../contracts/index.js').ProbeInfo} probe
+   * @param {import('../contracts/index.js').ProbeInfo} probe 本轮归一化输出
+   * @param {ReadonlyMap<string, import('../contracts/index.js').VarValue>} vars
+   *   本轮触发期变量（`probe.*` / `lastProbe.*` 平铺）
    * @param {number} now
    * @returns {boolean}
    */
-  function isConditionMet(ctx, task, policy, probe, now) {
+  function isConditionMet(ctx, task, policy, probe, vars, now) {
     if (policy.condition === undefined) {
       return defaultConditionMet(probe);
     }
@@ -435,7 +445,7 @@ function createProbeTrigger(options) {
 
     try {
       const snapshot = resolveSnapshot(now, ctx.timeZone);
-      const context = createConditionContext({ probe, task, timeSnapshot: snapshot });
+      const context = createConditionContext({ vars, task, timeSnapshot: snapshot });
       return expression.evaluate(entry.program, context) === true;
     } catch (error) {
       logSafely(
@@ -528,13 +538,17 @@ function createProbeTrigger(options) {
     state.failureNotified = false;
 
     const probe = normalizeProbe(kind, result);
+    const lastProbe = state.lastProbe;
+    // 本轮结果先存为「上一次」，再求值条件：条件里 lastProbe.* 永远是上一轮的值。
+    state.lastProbe = probe;
+    const vars = probeToVars(probe, lastProbe);
     const now = ctx.clock.now();
 
-    if (isConditionMet(ctx, fresh, policy, probe, now)) {
+    if (isConditionMet(ctx, fresh, policy, probe, vars, now)) {
       ctx.sendTrigger(
         buildTriggerMessage(fresh, {
           triggerUtcTime: now,
-          probe,
+          vars,
           isSingleTask: policy.once,
         }),
       );

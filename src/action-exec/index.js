@@ -185,13 +185,13 @@ export function createActionExecutor(options = {}) {
       throw invalidInput('createContext: options 必须是对象');
     }
 
-    const { task, probe, triggerEvent, timeSnapshot } =
+    const { task, vars, triggerEvent, timeSnapshot } =
       /** @type {Record<string, any>} */ (contextOptions);
     const snapshot = timeSnapshot ?? createTimeSnapshot(clock.now());
 
     return createEvalContext({
       task,
-      probe,
+      vars,
       triggerEvent,
       timeSnapshot: snapshot,
       taskStorage,
@@ -205,7 +205,7 @@ export function createActionExecutor(options = {}) {
    * 求值 filter：返回严格布尔值（只有顶层 true 为 true；None 由 B01 转 false）。
    *
    * @param {object} compiledFilter
-   * @param {object} contextOptions `{ task, probe?, triggerEvent?, timeSnapshot? }`
+   * @param {object} contextOptions `{ task, vars?, triggerEvent?, timeSnapshot? }`
    * @returns {boolean}
    */
   function runFilter(compiledFilter, contextOptions) {
@@ -217,7 +217,7 @@ export function createActionExecutor(options = {}) {
    * 求值 action 并返回本轮副作用。
    *
    * @param {object} compiledAction
-   * @param {object} contextOptions `{ task, probe?, triggerEvent?, timeSnapshot? }`
+   * @param {object} contextOptions `{ task, vars?, triggerEvent?, timeSnapshot? }`
    * @returns {import('../contracts/index.js').ActionRunResult}
    */
   function runAction(compiledAction, contextOptions) {

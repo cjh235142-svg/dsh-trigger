@@ -286,7 +286,7 @@ test('B10 §10-3: onFire 抛错不吞，向上交给 B02 onError', () => {
   );
 });
 
-test('B10 §10-6: buildTriggerMessage 构造完整 trigger 消息（无 probe）', () => {
+test('B10 §10-6: buildTriggerMessage 构造完整 trigger 消息（无 vars）', () => {
   const task = makeTask({ taskId: 't1', sessionId: 's1', version: 4 });
 
   const message = buildTriggerMessage(task, { triggerUtcTime: 123_456 });
@@ -302,24 +302,19 @@ test('B10 §10-6: buildTriggerMessage 构造完整 trigger 消息（无 probe）
   });
 });
 
-test('B10 §10-6: buildTriggerMessage 保留 sessionId=null、isSingleTask=true 与 probe', () => {
+test('B10 §10-6: buildTriggerMessage 保留 sessionId=null、isSingleTask=true 与 vars', () => {
   const task = makeTask({ taskId: 't1', sessionId: null, version: 2 });
-  const probe = {
-    kind: 'shell',
-    ok: true,
-    stdout: 'hello',
-    stderr: '',
-    exitCode: 0,
-    signal: null,
-    truncated: false,
-    timedOut: false,
-    durationMs: 12,
-  };
+  const vars = new Map([
+    ['probe.kind', 'shell'],
+    ['probe.ok', true],
+    ['probe.stdout', 'hello'],
+    ['lastProbe.stdout', ''],
+  ]);
 
   const message = buildTriggerMessage(task, {
     triggerUtcTime: 999,
     isSingleTask: true,
-    probe,
+    vars,
   });
 
   assert.deepEqual(message, {
@@ -330,17 +325,17 @@ test('B10 §10-6: buildTriggerMessage 保留 sessionId=null、isSingleTask=true 
     triggerUtcTime: 999,
     isSingleTask: true,
     isDelayWake: false,
-    probe,
+    vars,
   });
-  assert.equal(message.probe, probe, 'probe 原样传递');
+  assert.equal(message.vars, vars, 'vars 原样传递');
 });
 
-test('B10 §10-6: buildTriggerMessage 的 probe 为 null/undefined 时省略字段', () => {
+test('B10 §10-6: buildTriggerMessage 的 vars 为 null/undefined 时省略字段', () => {
   const task = makeTask({ taskId: 't1' });
 
-  for (const probe of [undefined, null, false]) {
-    const message = buildTriggerMessage(task, { triggerUtcTime: 1, probe });
-    assert.equal(Object.hasOwn(message, 'probe'), false);
+  for (const vars of [undefined, null]) {
+    const message = buildTriggerMessage(task, { triggerUtcTime: 1, vars });
+    assert.equal(Object.hasOwn(message, 'vars'), false);
   }
 });
 

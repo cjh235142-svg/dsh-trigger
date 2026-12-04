@@ -12,7 +12,7 @@ import {
   makeTaskStorage,
 } from './helpers.mjs';
 
-test('getVar：pending → probe.* → 任务字段 → state → session/global → time.* → None', () => {
+test('getVar：pending → 触发期 vars → 任务字段 → state → session/global → time.* → None', () => {
   const taskStorage = makeTaskStorage();
   taskStorage.seed('sess-1/x', 'stored-session');
   taskStorage.seed('global/x', 'stored-global');
@@ -27,7 +27,10 @@ test('getVar：pending → probe.* → 任务字段 → state → session/global
   const { context } = makeEvalContext({
     task,
     taskStorage,
-    probe: { kind: 'shell', ok: true },
+    vars: new Map([
+      ['probe.kind', 'shell'],
+      ['probe.ok', true],
+    ]),
     triggerEvent: 'global/weather.rain',
   });
 
@@ -37,11 +40,11 @@ test('getVar：pending → probe.* → 任务字段 → state → session/global
   // 读取不受作用域限制
   assert.equal(context.getVar('sess-2/other'), 'other-session');
 
-  // probe.* 遮蔽同名存储变量；缺字段 → None
+  // 触发期 vars 遮蔽同名存储变量；vars 未命中的名字 → None（不落回存储层）
   assert.equal(context.getVar('probe.kind'), 'shell');
   assert.equal(context.getVar('probe.ok'), true);
-  assert.equal(context.getVar('probe.stdout'), null);
-  assert.equal(context.getVar('probe.noSuchField'), null);
+  assert.equal(context.getVar('probe.stdout'), undefined);
+  assert.equal(context.getVar('probe.noSuchField'), undefined);
 
   // 任务字段
   assert.equal(context.getVar('taskId'), 'task-1');
@@ -67,13 +70,19 @@ test('getVar：pending → probe.* → 任务字段 → state → session/global
   assert.equal(context.getVar('global/x'), 'stored-global');
 });
 
-test('getVar：无 probe 时 probe.* 一律 None（不落回存储层）', () => {
+test('getVar：触发期 vars 只做遮蔽，不保留命名空间（无 vars 时点分名按普通存储变量读）', () => {
   const taskStorage = makeTaskStorage();
   taskStorage.seed('sess-1/probe.kind', 'stored');
   const { context } = makeEvalContext({ taskStorage });
 
-  assert.equal(context.getVar('probe.kind'), null);
-  assert.equal(context.getVar('probe.stdout'), null);
+  assert.equal(context.getVar('probe.kind'), 'stored');
+  assert.equal(context.getVar('probe.stdout'), undefined);
+
+  const withVars = makeEvalContext({
+    taskStorage,
+    vars: new Map([['probe.kind', 'shadow']]),
+  });
+  assert.equal(withVars.context.getVar('probe.kind'), 'shadow');
 });
 
 test('getVar：全局任务 sessionId/taskName/triggerEvent 缺省为 None', () => {
@@ -144,9 +153,6 @@ test('setVar：任务作用域只读名与 time.* 拒绝', () => {
     'executedToday',
     'executedTotal',
     'lastActionTime',
-    'probe.kind',
-    'probe.stdout',
-    'probe.noSuchField',
     'time.hour',
     'time.isWorkday',
     'time.whatever',
@@ -154,6 +160,17 @@ test('setVar：任务作用域只读名与 time.* 拒绝', () => {
   for (const name of readonly) {
     assertInvalidInput(() => context.setVar(name, 1), name);
   }
+});
+
+test('setVar：写前先读——命中触发期 vars 的任务级变量 → 拒绝；未命中则是普通变量', () => {
+  // 命中任务级（vars）→ 只读，拒绝写入。
+  const withVars = makeEvalContext({ vars: new Map([['probe.ok', true]]) });
+  assertInvalidInput(() => withVars.context.setVar('probe.ok', false));
+
+  // 未命中任务级 → 按普通变量名写入当前任务作用域（点号不保留）。
+  const plain = makeEvalContext();
+  plain.context.setVar('probe.ok', false);
+  assert.deepEqual([...plain.changes], [['sess-1/probe.ok', false]]);
 });
 
 test('setVar：只允许标量，其余 invalid-input', () => {

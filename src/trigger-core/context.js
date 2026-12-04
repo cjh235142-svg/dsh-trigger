@@ -213,12 +213,12 @@ export function scheduleGuarded(ctx, task, at, onFire) {
  * @param {{
  *   triggerUtcTime: number,
  *   isSingleTask?: boolean,
- *   probe?: object,
+ *   vars?: ReadonlyMap<string, import('../contracts/index.js').VarValue>,
  * }} options
  * @returns {import('../contracts/index.js').TriggerMessage}
  */
 export function buildTriggerMessage(task, options = {}) {
-  const { triggerUtcTime, isSingleTask = false, probe } = options ?? {};
+  const { triggerUtcTime, isSingleTask = false, vars } = options ?? {};
 
   const message = {
     opt: OPT.TRIGGER,
@@ -230,8 +230,8 @@ export function buildTriggerMessage(task, options = {}) {
     isDelayWake: false,
   };
 
-  if (probe) {
-    message.probe = probe;
+  if (vars !== undefined && vars !== null) {
+    message.vars = vars;
   }
 
   return message;

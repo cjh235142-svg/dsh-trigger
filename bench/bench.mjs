@@ -475,7 +475,7 @@ async function benchExpression(scale, results, note) {
     const snapshot = harness.actionExecutor.createTimeSnapshot(T0);
     const filterContext = {
       task,
-      probe: null,
+      vars: null,
       triggerEvent: null,
       timeSnapshot: snapshot,
     };

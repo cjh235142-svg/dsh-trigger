@@ -11,6 +11,7 @@ import {
   makeHarness,
   makeSecurity,
   makeTask,
+  probeOf,
   shellResult,
   webResult,
 } from './helpers.mjs';
@@ -100,9 +101,10 @@ test('B13 §10-19: 命中默认继续轮询，消息带 probe/probe 输出与正
   assert.equal(message.triggerUtcTime, harness.clock.now());
   assert.equal(message.isSingleTask, false);
   assert.equal(message.isDelayWake, false);
-  assert.equal(message.probe.kind, 'shell');
-  assert.equal(message.probe.ok, true);
-  assert.equal(message.probe.stdout, 'load 0.42');
+  const probe = probeOf(message);
+  assert.equal(probe.kind, 'shell');
+  assert.equal(probe.ok, true);
+  assert.equal(probe.stdout, 'load 0.42');
 
   // 默认 burst 关闭：命中后仍按 intervalMs 继续。
   assert.equal(harness.timer.get(harness.task.taskId).at, harness.clock.now() + 5_000);
@@ -119,7 +121,7 @@ test('B13 §10-19: web 命中携带 web 结果，默认按 intervalMs 继续', a
   await flush();
 
   assert.equal(harness.send.messages.length, 1);
-  const { probe } = harness.send.messages[0];
+  const probe = probeOf(harness.send.messages[0]);
   assert.equal(probe.kind, 'web');
   assert.equal(probe.ok, true);
   assert.equal(probe.status, 200);

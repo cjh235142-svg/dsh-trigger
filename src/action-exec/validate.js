@@ -70,7 +70,7 @@ function validateAssignName(state, name) {
 
   const slash = name.indexOf('/');
   if (slash === -1) {
-    if (READONLY_TASK_NAMES.has(name) || name.startsWith('probe.')) {
+    if (READONLY_TASK_NAMES.has(name)) {
       throw invalidInput(`任务作用域变量只读，禁止写入: ${name}`);
     }
     if (name.startsWith('time.')) {

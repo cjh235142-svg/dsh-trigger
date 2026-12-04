@@ -10,6 +10,7 @@ import {
   flush,
   makeHarness,
   makeSecurity,
+  probeOf,
   shellResult,
   webResult,
 } from './helpers.mjs';
@@ -207,9 +208,8 @@ test('B13 §10-24: shell 结果归一化全部字段', async () => {
     }),
   });
 
-  const { probe } = harness.send.messages[0] ?? {};
-  // ok=false 时默认条件不命中，因此这里直接用失败条件验证归一化。
-  assert.equal(probe, undefined);
+  // ok=false 时默认条件不命中，不发消息；归一化用下面的强制条件验证。
+  assert.equal(harness.send.messages.length, 0);
 
   const forced = await runOnce({
     config: shellConfig({ condition: 'true' }),
@@ -225,7 +225,7 @@ test('B13 §10-24: shell 结果归一化全部字段', async () => {
       sandbox: 'bwrap',
     }),
   });
-  assert.deepEqual(forced.send.messages[0].probe, {
+  assert.deepEqual(probeOf(forced.send.messages[0]), {
     kind: 'shell',
     ok: true,
     stdout: 'out',
@@ -252,7 +252,7 @@ test('B13 §10-24: web 结果归一化全部字段', async () => {
     }),
   });
 
-  assert.deepEqual(harness.send.messages[0].probe, {
+  assert.deepEqual(probeOf(harness.send.messages[0]), {
     kind: 'web',
     ok: true,
     status: 201,
@@ -266,7 +266,7 @@ test('B13 §10-24: web 结果归一化全部字段', async () => {
 
 test('B13 §10-24: 结果缺字段时 ProbeInfo 有稳定缺省值', async () => {
   const shell = await runOnce({ result: { ok: true } });
-  assert.deepEqual(shell.send.messages[0].probe, {
+  assert.deepEqual(probeOf(shell.send.messages[0]), {
     kind: 'shell',
     ok: true,
     stdout: '',
@@ -279,7 +279,7 @@ test('B13 §10-24: 结果缺字段时 ProbeInfo 有稳定缺省值', async () =>
   });
 
   const web = await runOnce({ kind: 'web', result: { ok: true } });
-  assert.deepEqual(web.send.messages[0].probe, {
+  assert.deepEqual(probeOf(web.send.messages[0]), {
     kind: 'web',
     ok: true,
     status: 0,
@@ -293,7 +293,7 @@ test('B13 §10-24: 结果缺字段时 ProbeInfo 有稳定缺省值', async () =>
 
 test('B13 §10-24: shell ok 缺省时按 exitCode/timedOut 推导', async () => {
   const success = await runOnce({ result: { exitCode: 0, timedOut: false } });
-  assert.equal(success.send.messages[0].probe.ok, true);
+  assert.equal(probeOf(success.send.messages[0]).ok, true);
 
   const failure = await runOnce({ result: { exitCode: 1, timedOut: false } });
   assert.equal(failure.send.messages.length, 0);
@@ -408,17 +408,27 @@ test('B13 §10-23: 条件编译失败只记一次 error（缓存失败结果）'
   assert.equal(harness.log.errors().length, 1);
 });
 
-test('B13 §7.3: 条件上下文边界——未知 probe.*/time.* → None，无快照 → None，不读 session/global', () => {
+test('B13 §7.3: 条件上下文边界——只认 vars/task/time，未知名 → None，不读 session/global', () => {
   const task = { taskId: 't1', config: { name: '任务' } };
-  const probe = { kind: 'shell', ok: true, exitCode: 0, stdout: 'hi', truncated: false, timedOut: false, durationMs: 1 };
+  const vars = new Map([
+    ['probe.kind', 'shell'],
+    ['probe.ok', true],
+    ['probe.exitCode', 0],
+    ['probe.stdout', 'hi'],
+    ['lastProbe.stdout', 'previous'],
+    ['lastProbe.ok', false],
+  ]);
 
   const withSnapshot = createConditionContext({
-    probe,
+    vars,
     task,
     timeSnapshot: { hour: 9, slot: 'work_morning' },
   });
+  assert.equal(withSnapshot.getVar('lastProbe.stdout'), 'previous');
+  assert.equal(withSnapshot.getVar('lastProbe.ok'), false);
+  assert.equal(withSnapshot.getVar('lastProbe.unknown'), undefined);
   assert.equal(withSnapshot.getVar('probe.stdout'), 'hi');
-  assert.equal(withSnapshot.getVar('probe.unknown'), null);
+  assert.equal(withSnapshot.getVar('probe.unknown'), undefined);
   assert.equal(withSnapshot.getVar('time.hour'), 9);
   assert.equal(withSnapshot.getVar('time.unknown'), null);
   assert.equal(withSnapshot.getVar('global/x'), undefined);
@@ -426,6 +436,115 @@ test('B13 §7.3: 条件上下文边界——未知 probe.*/time.* → None，无
   assert.equal(withSnapshot.getVar('taskId'), 't1');
   assert.equal(withSnapshot.getVar('taskName'), '任务');
 
-  const noSnapshot = createConditionContext({ probe, task });
+  const noSnapshot = createConditionContext({ vars, task });
   assert.equal(noSnapshot.getVar('time.hour'), null);
+});
+
+// ---- lastProbe（B13 上一次探针值，仅在探针内存状态里，不持久化） ----
+
+test('B13: lastProbe.* 可见且首轮为 None —— None 参与比较 → None → 不命中', async () => {
+  // 条件 `probe.stdout != lastProbe.stdout`：首轮 lastProbe 为 None，
+  // None 参与 != 比较结果是 None（视作不命中）；同值轮不命中；值变化才命中。
+  const outputs = ['A', 'A', 'B'];
+  const harness = makeHarness({
+    kind: 'shell',
+    taskConfig: shellConfig({ condition: 'probe.stdout != lastProbe.stdout' }),
+    security: makeSecurity().setShellHandler(async () => shellResult({ stdout: outputs.shift() })),
+  });
+  harness.trigger.listen(harness.ctx, harness.task);
+
+  harness.timer.fire(harness.task.taskId);
+  await flush();
+  assert.equal(harness.send.messages.length, 0, '首轮 lastProbe=None → 不命中');
+
+  harness.timer.fire(harness.task.taskId);
+  await flush();
+  assert.equal(harness.send.messages.length, 0, '同值 → 不命中');
+
+  harness.timer.fire(harness.task.taskId);
+  await flush();
+  assert.equal(harness.send.messages.length, 1, '值变化 → 命中');
+  const message = harness.send.messages[0];
+  assert.equal(probeOf(message).stdout, 'B');
+  assert.equal(probeOf(message, 'lastProbe.').stdout, 'A');
+});
+
+test('B13: 探针执行失败不更新 lastProbe（失败轮不污染基线）', async () => {
+  let calls = 0;
+  const harness = makeHarness({
+    kind: 'shell',
+    taskConfig: shellConfig({ condition: 'probe.stdout != lastProbe.stdout' }),
+    security: makeSecurity().setShellHandler(async () => {
+      calls += 1;
+      if (calls === 2) {
+        throw new Error('probe boom');
+      }
+      return shellResult({ stdout: 'B' });
+    }),
+  });
+  harness.trigger.listen(harness.ctx, harness.task);
+
+  harness.timer.fire(harness.task.taskId); // 成功 B：首轮 lastProbe=None → 不命中，基线=B
+  await flush();
+  harness.timer.fire(harness.task.taskId); // 失败：不更新基线
+  await flush();
+  harness.timer.fire(harness.task.taskId); // 成功 B：与基线相同 → 不命中
+  await flush();
+
+  assert.equal(harness.send.messages.length, 0);
+  assert.ok(harness.log.warnings().some((entry) => /探针执行失败/.test(String(entry.args[0]))));
+});
+
+test('B13: remove 后重新 listen 丢弃 lastProbe 基线', async () => {
+  const harness = makeHarness({
+    kind: 'shell',
+    taskConfig: shellConfig({ condition: 'lastProbe.stdout == "A"' }),
+    security: makeSecurity().setShellHandler(async () => shellResult({ stdout: 'A' })),
+  });
+  harness.trigger.listen(harness.ctx, harness.task);
+
+  harness.timer.fire(harness.task.taskId); // 首轮 lastProbe=None → 不命中
+  await flush();
+  assert.equal(harness.send.messages.length, 0);
+
+  harness.timer.fire(harness.task.taskId); // 上一轮=A → 命中
+  await flush();
+  assert.equal(harness.send.messages.length, 1);
+
+  harness.trigger.remove(harness.ctx, harness.task);
+  harness.trigger.listen(harness.ctx, harness.task);
+
+  harness.timer.fire(harness.task.taskId); // 基线已随 state 删除 → None → 不命中
+  await flush();
+  assert.equal(harness.send.messages.length, 1);
+});
+
+test('B13: web 探针同样带 lastProbe.*（status/body/finalUrl 平铺）', async () => {
+  const bodies = ['v1', 'v1', 'v2'];
+  const harness = makeHarness({
+    kind: 'web',
+    taskConfig: webConfig({ condition: 'probe.status == 200 && probe.body != lastProbe.body' }),
+    security: makeSecurity().setWebHandler(async () =>
+      webResult({ status: 200, body: bodies.shift(), finalUrl: 'https://example.com/health' }),
+    ),
+  });
+  harness.trigger.listen(harness.ctx, harness.task);
+
+  harness.timer.fire(harness.task.taskId); // 首轮 lastProbe=None → 不命中
+  await flush();
+  assert.equal(harness.send.messages.length, 0);
+
+  harness.timer.fire(harness.task.taskId); // 同 body → 不命中
+  await flush();
+  assert.equal(harness.send.messages.length, 0);
+
+  harness.timer.fire(harness.task.taskId); // body 变化 → 命中
+  await flush();
+  assert.equal(harness.send.messages.length, 1);
+  const message = harness.send.messages[0];
+  assert.equal(probeOf(message).body, 'v2');
+  assert.equal(probeOf(message).status, 200);
+  assert.equal(probeOf(message, 'lastProbe.').body, 'v1');
+  assert.equal(probeOf(message, 'lastProbe.').status, 200);
+  assert.equal(probeOf(message, 'lastProbe.').finalUrl, 'https://example.com/health');
 });

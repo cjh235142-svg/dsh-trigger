@@ -36,7 +36,7 @@ export async function executeTask(deps, options = {}) {
   const rootEvent = options.rootEvent ?? null
   const isDelayWake = options.isDelayWake === true
   const isSingleTask = options.isSingleTask === true
-  const probe = options.probe ?? null
+  const vars = options.vars ?? null
   const triggerUtcTime = Number.isFinite(options.triggerUtcTime)
     ? options.triggerUtcTime
     : clock.now()
@@ -140,7 +140,7 @@ export async function executeTask(deps, options = {}) {
         result = await runTask(deps, task, {
           snapshot,
           triggerEvent: taskEvents.get(task.taskId) ?? null,
-          probe: task === rootTask ? probe : null,
+          vars: task === rootTask ? vars : null,
           isDelayWake: isDelayWake && task === rootTask,
           isSingleTask: task === rootTask ? isSingleTask : false,
           // 事件派生任务已在候选预检查（步骤④）求值过 filter；根任务没有预检查。
@@ -239,7 +239,7 @@ export async function executeTask(deps, options = {}) {
           actionExecutor,
           snapshot,
           triggerEvent: taskEvents.get(taskId) ?? null,
-          probe: null,
+          vars: null,
         })
       } catch (error) {
         const info = errorInfo(error)

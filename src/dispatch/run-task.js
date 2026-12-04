@@ -98,7 +98,7 @@ function asArray(value) {
  * @param {{
  *   snapshot: Readonly<import('../contracts/index.js').TimeSnapshot>,
  *   triggerEvent: string | null,
- *   probe: import('../contracts/index.js').ProbeInfo | null,
+ *   vars: ReadonlyMap<string, import('../contracts/index.js').VarValue> | null,
  *   isDelayWake: boolean,
  *   isSingleTask: boolean,
  *   filterPrechecked: boolean,
@@ -143,7 +143,7 @@ export async function runTask(deps, task, context) {
         actionExecutor,
         snapshot: context.snapshot,
         triggerEvent: context.triggerEvent,
-        probe: context.probe,
+        vars: context.vars,
       })
       if (!decision.passed) {
         const detail = { ...baseDetail(context), reason: decision.reason }
@@ -156,7 +156,7 @@ export async function runTask(deps, task, context) {
       scheduleDelayWake({ timer, clock, sendTrigger, logger }, task, {
         delayMs,
         isSingleTask: context.isSingleTask,
-        probe: context.probe,
+        vars: context.vars,
       })
       const detail = { ...baseDetail(context), delayMs }
       await effects.record(task, 'delayed', detail)
@@ -169,7 +169,7 @@ export async function runTask(deps, task, context) {
         ? { changes: new Map(), events: [], prompts: [] }
         : actionExecutor.runAction(compiledAction, {
             task,
-            probe: context.probe ?? null,
+            vars: context.vars ?? null,
             triggerEvent: context.triggerEvent ?? null,
             timeSnapshot: context.snapshot,
           })

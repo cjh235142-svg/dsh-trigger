@@ -1,31 +1,14 @@
 /**
  * B13 探针条件：B01 filter 表达式的编译缓存与求值上下文。
  *
- * 上下文只暴露 `probe.*`、任务字段（taskId/taskName）与本次 `time.*` 快照；
- * 其余名字一律 None（undefined → B01 归一化为 null）。不访问 session/global 变量。
+ * 上下文只暴露探针构造的触发期 vars（`probe.*` / `lastProbe.*`）、任务字段
+ * （taskId/taskName）与本次 `time.*` 快照；其余名字一律 None
+ * （undefined → B01 归一化为 null）。不访问 session/global 变量。
  */
 
 import { TIME_SNAPSHOT_FIELDS } from '../core/snapshot.js';
 
-/** ProbeInfo 允许在条件里读取的字段（与 contracts.ProbeInfo 一致）。 */
-export const PROBE_FIELDS = Object.freeze([
-  'kind',
-  'ok',
-  'stdout',
-  'stderr',
-  'exitCode',
-  'signal',
-  'status',
-  'body',
-  'finalUrl',
-  'truncated',
-  'timedOut',
-  'durationMs',
-]);
-
-const PROBE_FIELD_SET = new Set(PROBE_FIELDS);
 const TIME_FIELD_SET = new Set(TIME_SNAPSHOT_FIELDS);
-const PROBE_PREFIX = 'probe.';
 const TIME_PREFIX = 'time.';
 
 /**
@@ -124,17 +107,18 @@ export function createConditionCache(expressionEngine) {
 /**
  * 构造 B01 求值上下文（只读）。
  *
- * 读取顺序：probe.* → taskId/taskName → time.* → None。
+ * 读取顺序：vars（probe.* / lastProbe.*）→ taskId/taskName → time.* → None。
+ * vars 里没有的 `probe.<field>` / `lastProbe.<field>` 自然落到 None。
  *
  * @param {{
- *   probe: import('../contracts/index.js').ProbeInfo,
+ *   vars?: ReadonlyMap<string, import('../contracts/index.js').VarValue> | null,
  *   task: import('../contracts/index.js').Task,
  *   timeSnapshot?: Readonly<object> | null,
  * }} options
  * @returns {{ getVar: (name: string) => import('../contracts/index.js').VarValue | undefined }}
  */
 export function createConditionContext(options = {}) {
-  const { probe, task, timeSnapshot } = options;
+  const { vars, task, timeSnapshot } = options;
   const snapshot = timeSnapshot ?? null;
 
   return {
@@ -147,12 +131,8 @@ export function createConditionContext(options = {}) {
         return undefined;
       }
 
-      if (name.startsWith(PROBE_PREFIX)) {
-        const field = name.slice(PROBE_PREFIX.length);
-        if (!PROBE_FIELD_SET.has(field)) {
-          return null;
-        }
-        return asVarValue(probe?.[field]);
+      if (vars !== undefined && vars !== null && vars.has(name)) {
+        return asVarValue(vars.get(name));
       }
 
       if (name.startsWith(TIME_PREFIX)) {

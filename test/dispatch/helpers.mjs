@@ -727,7 +727,7 @@ export function makeDispatcher(overrides = {}) {
  *   triggerUtcTime?: number,
  *   isSingleTask?: boolean,
  *   isDelayWake?: boolean,
- *   probe?: object,
+ *   vars?: ReadonlyMap<string, import('../../src/contracts/index.js').VarValue>,
  * }} [options]
  */
 export function makeTriggerMessage({
@@ -738,7 +738,7 @@ export function makeTriggerMessage({
   triggerUtcTime = 1_000_000,
   isSingleTask = false,
   isDelayWake = false,
-  probe,
+  vars,
 } = {}) {
   return {
     opt: OPT.TRIGGER,
@@ -749,7 +749,7 @@ export function makeTriggerMessage({
     triggerUtcTime,
     isSingleTask,
     isDelayWake,
-    ...(probe === undefined ? {} : { probe }),
+    ...(vars === undefined ? {} : { vars }),
   }
 }
 

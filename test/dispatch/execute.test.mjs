@@ -550,15 +550,15 @@ test('B15 §14-10: maxRounds 超限提前结束、truncated=true、log error、�
   assert.match(deps.log.text('error'), /轮次/)
 })
 
-test('B15 §14-18: probe 只给根任务；事件派生任务 triggerEvent 正确且 probe 为 None', async () => {
+test('B15 §14-18: 触发期 vars 只给根任务；事件派生任务 triggerEvent 正确且 vars 为 None', async () => {
   const deps = makeDispatcher()
-  const probe = { kind: 'shell', ok: true, stdout: 'x', truncated: false, timedOut: false, durationMs: 1 }
+  const vars = new Map([['probe.ok', true], ['probe.stdout', 'x'], ['lastProbe.stdout', '']])
   const seen = []
   deps.taskStorage.add(
     makeTask({
       taskId: 'root',
       action: (options) => {
-        seen.push({ who: 'root', probe: options.probe, triggerEvent: options.triggerEvent })
+        seen.push({ who: 'root', vars: options.vars, triggerEvent: options.triggerEvent })
         return { changes: new Map(), events: ['sess-1/e1'], prompts: [] }
       },
     }),
@@ -568,19 +568,19 @@ test('B15 §14-18: probe 只给根任务；事件派生任务 triggerEvent 正�
       taskId: 'child',
       triggerEvents: ['sess-1/e1'],
       action: (options) => {
-        seen.push({ who: 'child', probe: options.probe, triggerEvent: options.triggerEvent })
+        seen.push({ who: 'child', vars: options.vars, triggerEvent: options.triggerEvent })
         return { changes: new Map(), events: [], prompts: [] }
       },
     }),
   )
 
   await deps.dispatcher.handleTrigger(
-    makeTriggerMessage({ taskId: 'root', taskVersion: 1, probe }),
+    makeTriggerMessage({ taskId: 'root', taskVersion: 1, vars }),
   )
 
   assert.deepEqual(seen, [
-    { who: 'root', probe, triggerEvent: null },
-    { who: 'child', probe: null, triggerEvent: 'sess-1/e1' },
+    { who: 'root', vars, triggerEvent: null },
+    { who: 'child', vars: null, triggerEvent: 'sess-1/e1' },
   ])
 })
 

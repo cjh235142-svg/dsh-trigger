@@ -374,7 +374,7 @@ export function createDispatcher(options = {}) {
         isDelayWake,
         isSingleTask,
         triggerUtcTime,
-        probe: message.probe ?? null,
+        vars: message.vars ?? null,
       })
 
       if (result.status === 'delayed') {

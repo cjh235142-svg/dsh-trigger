@@ -100,7 +100,7 @@ export function isOpt(value) {
 /**
  * 路由消息。按 opt 取用字段：
  * - `opt:'trigger'`（触发信号）：`taskId` / `eventName` 二选一，
- *   以及 `taskVersion`/`triggerUtcTime`/`isSingleTask`/`isDelayWake`/`sessionId`/`probe`；
+ *   以及 `taskVersion`/`triggerUtcTime`/`isSingleTask`/`isDelayWake`/`sessionId`/`vars`；
  * - `opt:'command'`（B16 生命周期的写命令）：只使用 `command`，由 B16 解释。
  *
  * @typedef {object} TriggerMessage
@@ -112,7 +112,9 @@ export function isOpt(value) {
  * @property {number} [triggerUtcTime] 仅 trigger
  * @property {boolean} [isSingleTask] 仅 trigger
  * @property {boolean} [isDelayWake] 仅 trigger
- * @property {ProbeInfo} [probe] 仅 trigger：探针触发时携带的输出
+ * @property {ReadonlyMap<string, VarValue>} [vars] 仅 trigger：触发期只读变量
+ *   （平铺名，如 `probe.stdout`、`lastProbe.stdout`；由 B13 等触发器构造，
+ *   B15 原样交给 B14 求值上下文，只给根任务）
  * @property {LifecycleCommand} [command] 仅 command：B16 生命周期命令
  * @property {(error: unknown, result?: unknown) => void} [cb] 结果回调，仅内存传递
  */
@@ -325,7 +327,8 @@ export function isOpt(value) {
  */
 
 /**
- * 探针输出（B13 归一化，B14 以 `probe.*` 变量暴露）。
+ * 探针输出（B13 归一化；B13 用 `probe.*` / `lastProbe.*` 平铺进触发消息 `vars`，
+ * 经 B15 交给 B14 以只读变量暴露，不直接进消息）。
  *
  * @typedef {object} ProbeInfo
  * @property {'shell' | 'web'} kind
@@ -416,7 +419,7 @@ export function isOpt(value) {
  * @property {boolean} [isDelayWake] 本次是否 delay 唤醒
  * @property {boolean} [isSingleTask] 根任务是否一次性（仅决定收尾，不影响循环）
  * @property {number} [triggerUtcTime] 触发时刻（缺省用 clock.now()）
- * @property {ProbeInfo | null} [probe] 探针输出，只给根任务
+ * @property {ReadonlyMap<string, VarValue> | null} [vars] 触发期只读变量（只给根任务）
  */
 
 /**

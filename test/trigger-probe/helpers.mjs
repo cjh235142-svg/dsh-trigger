@@ -492,3 +492,34 @@ export function isInvalidInput(error) {
   }
   return true;
 }
+
+/**
+ * 把触发消息的 vars Map 取成普通对象（测试断言用）。
+ *
+ * @param {{ vars?: ReadonlyMap<string, any>, [key: string]: any }} message
+ * @returns {Record<string, any>}
+ */
+export function varsOf(message) {
+  return Object.fromEntries(message?.vars ?? new Map());
+}
+
+/**
+ * 取消息里 `probe.*` / `lastProbe.*` 平铺变量，去掉前缀成 ProbeInfo 形状。
+ *
+ * @param {{ vars?: ReadonlyMap<string, any>, [key: string]: any }} message
+ * @param {string} [prefix]
+ * @returns {Record<string, any>}
+ */
+export function probeOf(message, prefix = 'probe.') {
+  const out = {};
+  const vars = message?.vars;
+  if (!(vars instanceof Map)) {
+    return out;
+  }
+  for (const [name, value] of vars) {
+    if (name.startsWith(prefix)) {
+      out[name.slice(prefix.length)] = value;
+    }
+  }
+  return out;
+}

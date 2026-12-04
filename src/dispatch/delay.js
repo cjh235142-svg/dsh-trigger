@@ -18,7 +18,7 @@ function errorMessage(error) {
  * 排一次延时唤醒；`timer.insert` 的错误交给调用方（runTask 记 error）。
  *
  * 唤醒消息是一次新的分发：快照用唤醒时刻，`isSingleTask` 从原触发透传，
- * 原触发的 `probe` 一并透传（探针任务在唤醒复查/动作里仍可读 `probe.*`），
+ * 原触发的 `vars` 一并透传（探针任务在唤醒复查/动作里仍可读 `probe.*` / `lastProbe.*`），
  * 任务在延时期间被改/删时由入口的版本校验丢弃。
  *
  * 唤醒投递失败只 log：一次性任务可能滞留且没有后续触发（B16 恢复策略负责）。
@@ -33,11 +33,11 @@ function errorMessage(error) {
  * @param {{
  *   delayMs: number,
  *   isSingleTask: boolean,
- *   probe?: import('../contracts/index.js').ProbeInfo | null,
+ *   vars?: ReadonlyMap<string, import('../contracts/index.js').VarValue> | null,
  * }} options
  * @returns {void}
  */
-export function scheduleDelayWake(deps, task, { delayMs, isSingleTask, probe = null }) {
+export function scheduleDelayWake(deps, task, { delayMs, isSingleTask, vars = null }) {
   const { timer, clock, sendTrigger, logger } = deps
   const at = clock.now() + delayMs
 
@@ -51,7 +51,7 @@ export function scheduleDelayWake(deps, task, { delayMs, isSingleTask, probe = n
         triggerUtcTime: clock.now(),
         isSingleTask,
         isDelayWake: true,
-        ...(probe ? { probe } : {}),
+        ...(vars ? { vars } : {}),
       })
     } catch (error) {
       // 保留日志：一次性任务可能滞留、无后续触发（恢复策略归 B16）。

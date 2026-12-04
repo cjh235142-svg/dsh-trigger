@@ -52,8 +52,6 @@ test('validateActionAst：裸名命中只读任务作用域/time.* → invalid-i
     'executedToday',
     'executedTotal',
     'lastActionTime',
-    'probe.kind',
-    'probe.stdout',
     'time.hour',
     'time.isWorkday',
     'time.whatever',
@@ -62,6 +60,13 @@ test('validateActionAst：裸名命中只读任务作用域/time.* → invalid-i
     assertInvalidInput(() => validate(`${name} = 1`), name);
     assertInvalidInput(() => validate(`\${${name}} = 1`), name);
   }
+});
+
+test('validateActionAst：点分名不保留命名空间（触发期 vars 命中才只读，属运行期判定）', () => {
+  // 创建期不知道触发期 vars，因此点分名按普通变量名放行。
+  assert.doesNotThrow(() => validate('probe.ok = 1'));
+  assert.doesNotThrow(() => validate('a.b = 1'));
+  assert.doesNotThrow(() => validate('probe.ok = 1', { sessionId: null }));
 });
 
 test('validateActionAst：前缀赋值权限矩阵', () => {

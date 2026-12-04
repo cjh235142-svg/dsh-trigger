@@ -284,7 +284,7 @@ export function makeExecutor(overrides = {}) {
  *
  * @param {{
  *   task?: object,
- *   probe?: object,
+ *   vars?: Map<string, any>,
  *   triggerEvent?: string,
  *   timeSnapshot?: object,
  *   taskStorage?: object,
@@ -304,7 +304,7 @@ export function makeEvalContext(overrides = {}) {
 
   const result = createEvalContext({
     task,
-    probe: overrides.probe,
+    vars: overrides.vars,
     triggerEvent: overrides.triggerEvent,
     timeSnapshot,
     taskStorage,

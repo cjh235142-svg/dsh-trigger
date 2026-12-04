@@ -48,11 +48,11 @@ export function limitReason(task) {
  *   actionExecutor: import('../contracts/index.js').ActionExecutor,
  *   snapshot: Readonly<import('../contracts/index.js').TimeSnapshot>,
  *   triggerEvent: string | null,
- *   probe: import('../contracts/index.js').ProbeInfo | null,
+ *   vars: ReadonlyMap<string, import('../contracts/index.js').VarValue> | null,
  * }} context
  * @returns {{ passed: boolean, reason: 'filter' | 'limit-daily' | 'limit-total' | null }}
  */
-export function filterDecision(task, { actionExecutor, snapshot, triggerEvent, probe }) {
+export function filterDecision(task, { actionExecutor, snapshot, triggerEvent, vars }) {
   const reason = limitReason(task)
   if (reason !== null) {
     return { passed: false, reason }
@@ -66,7 +66,7 @@ export function filterDecision(task, { actionExecutor, snapshot, triggerEvent, p
   const passed =
     actionExecutor.runFilter(compiledFilter, {
       task,
-      probe: probe ?? null,
+      vars: vars ?? null,
       triggerEvent: triggerEvent ?? null,
       timeSnapshot: snapshot,
     }) === true

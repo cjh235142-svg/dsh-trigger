@@ -299,24 +299,17 @@ test('B15 §3.3: 运行期 delayMs 非法 → 无延时 + warn，按正常任务
   assert.match(deps.log.text('warn'), /task-1/)
 })
 
-test('F1/§7.2: 唤醒消息携带原触发 probe，唤醒复查 filter 可读 probe.ok 并执行', async () => {
+test('F1/§7.2: 唤醒消息携带原触发 vars，唤醒复查 filter 可读 probe.ok 并执行', async () => {
   const deps = makeDispatcher()
-  const probe = {
-    kind: 'shell',
-    ok: true,
-    stdout: 'up',
-    truncated: false,
-    timedOut: false,
-    durationMs: 3,
-  }
-  const filterProbes = []
+  const vars = new Map([['probe.ok', true], ['probe.stdout', 'up'], ['lastProbe.stdout', '']])
+  const filterVars = []
   deps.taskStorage.add(
     makeTask({
       taskId: 'task-1',
       delayConfig: { delayMs: 1000 },
       filter: (options) => {
-        filterProbes.push(options.probe)
-        return options.probe?.ok === true
+        filterVars.push(options.vars)
+        return options.vars?.get('probe.ok') === true
       },
       action: () => ({ changes: new Map([['sess-1/ran', true]]), events: [], prompts: [] }),
     }),
@@ -324,7 +317,7 @@ test('F1/§7.2: 唤醒消息携带原触发 probe，唤醒复查 filter 可读 p
 
   assert.equal(
     await deps.dispatcher.handleTrigger(
-      makeTriggerMessage({ taskId: 'task-1', taskVersion: 1, probe }),
+      makeTriggerMessage({ taskId: 'task-1', taskVersion: 1, vars }),
     ),
     RESULT.DELAYED,
   )
@@ -334,12 +327,12 @@ test('F1/§7.2: 唤醒消息携带原触发 probe，唤醒复查 filter 可读 p
   await flushAsync()
 
   const wakeMessage = deps.sendTrigger.messages[0]
-  assert.deepEqual(wakeMessage.probe, probe)
+  assert.deepEqual(wakeMessage.vars, vars)
 
   assert.equal(await deps.dispatcher.handleTrigger(wakeMessage), RESULT.OK)
 
-  // 延时前 filter 一次、唤醒复查一次，两次都能读到原触发的 probe。
-  assert.deepEqual(filterProbes, [probe, probe])
+  // 延时前 filter 一次、唤醒复查一次，两次都能读到原触发的 vars。
+  assert.deepEqual(filterVars, [vars, vars])
   assert.equal(deps.taskStorage.vars.get('sess-1/ran'), true)
   assert.deepEqual(
     deps.runStore.recordsFor('sess-1').map((record) => record.result),
@@ -347,7 +340,7 @@ test('F1/§7.2: 唤醒消息携带原触发 probe，唤醒复查 filter 可读 p
   )
 })
 
-test('F1/§7.2: 无 probe 时唤醒消息不带 probe 字段', async () => {
+test('F1/§7.2: 无 vars 时唤醒消息不带 vars 字段', async () => {
   const deps = makeDispatcher()
   deps.taskStorage.add(makeTask({ taskId: 'task-1', delayConfig: { delayMs: 1000 } }))
 
@@ -361,7 +354,7 @@ test('F1/§7.2: 无 probe 时唤醒消息不带 probe 字段', async () => {
   deps.timer.fire('task-1', 'delay')
   await flushAsync()
 
-  assert.equal('probe' in deps.sendTrigger.messages[0], false)
+  assert.equal('vars' in deps.sendTrigger.messages[0], false)
 })
 
 test('F3/§7.3: delay 在途优先于 filter —— 二次触发即使 filter 会失败也仍 delayed、不写记录、不收尾', async () => {
