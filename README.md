@@ -1,5 +1,7 @@
 # dsh-trigger
 
+> 中文 | [English](README.en.md)
+
 DeepSeek Harness（DSH）的**任务式触发器** Host 插件：在后台按时间、事件、变量或探针条件执行动作 —— 给会话发提示词（提醒/唤醒）、发事件、写变量、从内容池随机抽文案，并提供过滤表达式、任务级延时、执行次数限额、执行记录与 Web 管理页。
 
 当前版本 **0.1.0**（重写版）。与旧 0.6.2 不兼容：旧 `~/.dsh/storages/trigger.json` 不会被迁移。
@@ -123,6 +125,89 @@ npm run link-host-deps   # 把宿主包软链到本仓库 node_modules/@deepseek
 - **会话面板**（会话头部 ⏱ chip / 输入框左侧日历图标）：该会话的日历汇总、触发器列表、变量、执行记录。
 - 新建/编辑为原地弹窗；删除、池写、安全白名单写、跨会话/global 修改需要确认。
 - 页面**不自动刷新**：首次进入、UI 内写操作成功、或手动点刷新时重新取数；模型工具/后台执行产生的变化需要手动刷新。
+
+## 架构
+
+### 总览：插件在 DSH 中的位置
+
+`entry`（`src/entry/`）负责把以下模块装配成 Cordis 插件：工具体注册到宿主 `tools` 服务，会话投递走注入的 `agents/sessions`，Web 界面通过 Remote API 暴露。
+
+```mermaid
+flowchart LR
+  subgraph HOST["DeepSeek Harness 宿主进程"]
+    AGENTS["agents / sessions<br/>会话与消息投递"]
+    TOOLS["tools service"]
+    WEBUI["Web GUI / Remote"]
+  end
+
+  subgraph PLUGIN["dsh-trigger Host 插件"]
+    TOOLAPI["工具层<br/>9 个 trigger_*"]
+    UIAPI["Remote API<br/>全局页 / 会话面板"]
+    INBOX["inbox<br/>全局串行 FIFO"]
+    LIFECYCLE["lifecycle<br/>命令管线 / 启动恢复"]
+    TRIGGERS["触发器<br/>at / after / periodic / cron<br/>event / variable / shell / web"]
+    TIMER["定时器<br/>trigger / delay 槽"]
+    SECURITY["安全<br/>bwrap 沙箱 / 命令与 URL 白名单 / SSRF"]
+    DISPATCH["分发引擎<br/>filter → delay → actions → record"]
+    EXEC["动作执行<br/>sendPrompt / sendEvent / setVar / pool"]
+    STORES["存储层<br/>config / state / run / pool"]
+  end
+
+  subgraph DISK["~/.dsh/storages/dsh-trigger/"]
+    DATA[("tasks / state / runs / pools")]
+    POLICY[("security.json / calendar 缓存")]
+  end
+
+  AGENTS --> TOOLAPI
+  WEBUI --> UIAPI
+  TOOLAPI --> INBOX
+  UIAPI --> INBOX
+  UIAPI --> STORES
+  INBOX -->|"command：创建 / 修改 / 删除 / 变量"| LIFECYCLE
+  INBOX -->|"trigger：定时 / 事件 / 探针 / 延时唤醒"| DISPATCH
+  LIFECYCLE --> STORES
+  LIFECYCLE --> TRIGGERS
+  TRIGGERS --> TIMER
+  TRIGGERS -->|"shell / web 探针"| SECURITY
+  TRIGGERS -->|"sendTrigger"| INBOX
+  DISPATCH --> TIMER
+  DISPATCH --> EXEC
+  EXEC -->|"sendPrompt 投递"| AGENTS
+  EXEC -->|"sendEvent 派生事件"| INBOX
+  EXEC --> STORES
+  STORES --> DATA
+  SECURITY --> POLICY
+```
+
+### 一次触发的执行链路
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant T as 触发器
+  participant I as inbox
+  participant D as 分发引擎
+  participant E as 动作执行
+  participant S as 存储
+  participant H as 宿主会话
+
+  T->>I: post({opt:"trigger", taskId, vars})
+  I->>D: handleTrigger（串行，单条执行）
+  D->>S: 读任务 / 变量 / 状态，校验 taskVersion
+  alt filter 不通过
+    D->>S: 记录 skipped（含原因）
+  else 通过
+    opt 任务配置了 delayMs
+      D->>D: 延时后复查一次 filter
+    end
+    D->>E: 依次执行 actions
+    E->>H: sendPrompt → 会话收到 ⏱ 触发器消息
+    E->>I: sendEvent → 派生事件（再次分发，有轮次上限）
+    E->>S: 写变量 / 写 executed 记录
+  end
+```
+
+**要点**：所有触发信号（定时器、事件、探针命中、延时唤醒）都汇入 `inbox` 的 `trigger` 通道，由分发引擎串行处理；所有写操作（工具、Web UI）都走 `inbox` 的 `command` 通道，与分发互斥，避免并发改写。探针在 `security` 中执行（shell 走 bwrap 沙箱、web 走公网 GET），并通过 `security.json` 的白名单收口。
 
 ## 仓库结构
 
