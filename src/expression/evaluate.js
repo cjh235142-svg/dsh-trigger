@@ -11,6 +11,14 @@ import { BUILTIN_FUNCTIONS } from './functions.js';
 
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
+/**
+ * 允许接收 None 参数的内置函数（"None 短路"的豁免名单）。
+ *
+ * 默认语义：函数参数实际求值到 None → 不调用函数、返回 None。
+ * `isNone` 必须能收到 None，否则永远返回 None、无法用于判空。
+ */
+const NONE_ARG_TOLERANT_FUNCTIONS = new Set(['isNone']);
+
 function isScalar(value) {
   return value === null
     || typeof value === 'boolean'
@@ -256,7 +264,10 @@ export function evaluateProgram(program, context, functions = BUILTIN_FUNCTIONS)
 
       case 'call': {
         const args = node.args.map((argument) => evaluateNode(argument));
-        if (args.some((argument) => argument === null)) {
+        if (
+          args.some((argument) => argument === null)
+          && !NONE_ARG_TOLERANT_FUNCTIONS.has(node.name)
+        ) {
           return null;
         }
 

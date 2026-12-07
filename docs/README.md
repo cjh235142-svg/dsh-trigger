@@ -30,7 +30,9 @@ B20 Remote + Web 客户端框架、页面拆分、槽位、接口接入点与批
 
 面向使用者/agent 的操作手册（怎么用、坑在哪）：
 
-- 索引与 5 分钟上手：`usage/README.md`
+- 索引与 10 分钟上手（用户视角）：`usage/README.md`
+- 常见场景教程（照着配）：`usage/scenarios.md`
+- 术语表（人话版）：`usage/glossary.md`
 - 触发器类型：`usage/triggers.md`
 - 过滤表达式与动作表达式：`usage/expressions.md`
 - 作用域与变量（含会话级变量）：`usage/scopes-variables.md`

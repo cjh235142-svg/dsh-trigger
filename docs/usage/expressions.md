@@ -1,5 +1,9 @@
 # 过滤表达式与动作表达式
 
+> **一句话**：条件（过滤表达式）决定"这次要不要执行"，动作表达式决定"做什么"。
+>
+> **看不懂表达式可以不写**：Web 界面里条件和动作都有「配置过滤器 / 配置动作」的可视化方式（简单的"与/或"比较和动作选择）；复杂需求可以让 agent 写。本文前半部分解释常用写法，后半部分才是语法细节。
+
 dsh-trigger 用同一套**表达式引擎**做三件事：任务的 `filter`（过滤）、探针的 `condition`（条件）、任务的 `actions`（动作）。两者模式不同：**filter/condition 只读**，**action 可以赋值和调用特殊函数**。
 
 ## 值模型
@@ -50,9 +54,22 @@ dsh-trigger 用同一套**表达式引擎**做三件事：任务的 `filter`（�
 
 **推论（常见坑）**
 
-- `x != null` / `x == null` **永远不会通过**——比较结果本身是 None。判空用 `len(x) > 0`、`contains(...)`，或两个变量比较。
+- `x != null` / `x == null` **永远不会通过**——比较结果本身是 None。**判空请用 `isNone(x)` / `!isNone(x)`**（见下），或 `len(x) > 0`、`contains(...)`、两个变量比较。
 - 变量不存在即 None，所以 `probe.stdout != lastProbe.stdout` 在首轮（`lastProbe.*` 为空）不会误触发。
 - 只有 `&&`/`\|\|` 短路；不要依赖其他运算的"提前失败"。
+
+### 判空：`isNone(x)`
+
+因为 None 会"传染"，`x == null` 这类写法永远拿不到 `true`。需要"变量存在吗/有值吗"时用：
+
+```text
+isNone(buildStatus)          // 不存在或值为 None → true
+!isNone(buildStatus)         // 存在且不是 None → true
+isNone(probe.stderr) == false
+```
+
+- `isNone` 是唯一允许接收 None 参数的内置函数；其它函数遇到 None 参数仍直接返回 None。
+- 注意：`isNone("")` / `isNone(0)` / `isNone(false)` 都是 `false`——空字符串和 0 不是 None。
 
 ## 过滤表达式（`filter`）
 
@@ -118,6 +135,7 @@ dsh-trigger 用同一套**表达式引擎**做三件事：任务的 `filter`（�
 | `number(x)` | 十进制字符串/数字 → 数字；其它 → None |
 | `string(x)` | 数字/布尔/字符串 → 字符串 |
 | `abs(n)` / `min(...)` / `max(...)` | 数值函数 |
+| **`isNone(v)`** | 判空：值为 None / 变量不存在 → `true`，其它标量 → `false`（唯一能接收 None 参数的内置函数） |
 | `promptPool(name)` | 从提示词池抽一条原文（filter/action/模板均可用；空池 → None） |
 
 ## `time.*`（每次触发的本地时间快照）

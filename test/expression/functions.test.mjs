@@ -154,3 +154,46 @@ test('number uses the engine decimal grammar (no leading/trailing bare dot)', ()
 test('unknown functions with a None argument return None instead of erroring', () => {
   assert.equal(call('totallyUnknown(None)'), null);
 });
+
+test('isNone: 判定 None（唯一可接收 None 参数的内置函数）', () => {
+  const callCtx = (source, context = { getVar: () => null }) =>
+    engine.evaluate(engine.compile(source, { mode: 'action' }), context);
+
+  // 字面量 None 与不存在的变量都算 None
+  assert.equal(callCtx('isNone(null)'), true);
+  assert.equal(callCtx('isNone(missing)'), true);
+  assert.equal(callCtx('isNone(missing, "extra")'), true);
+
+  // 其它标量（含假值）都不是 None
+  for (const source of ['isNone(0)', 'isNone("")', 'isNone(false)', 'isNone(1)', 'isNone("x")']) {
+    assert.equal(callCtx(source), false, source);
+  }
+
+  // 与逻辑/比较组合可用（None 值经 isNone 归一为 boolean）
+  assert.equal(callCtx('!isNone(1)'), true);
+  assert.equal(callCtx('isNone(missing) == true'), true);
+  assert.equal(callCtx('isNone(1) == false'), true);
+
+  // 变量存在且非 None 时 !isNone(x) 为 true
+  assert.equal(callCtx('!isNone(x)', { getVar: () => 'v' }), true);
+
+  // filter 模式：isNone 结果为 boolean，顶层 true 才通过
+  const filterEngine = createExpressionEngine();
+  const filter = (source, value) =>
+    filterEngine.evaluate(
+      filterEngine.compile(source, { mode: 'filter' }),
+      { getVar: () => value },
+    );
+  assert.equal(filter('!isNone(x)', 'v'), true);
+  assert.equal(filter('!isNone(x)', null), false);
+  assert.equal(filter('isNone(x)', null), true);
+  assert.equal(filter('isNone(x)', 0), false);
+});
+
+test('isNone 是 None 参数豁免名单的唯一内置函数：其它内置函数仍保持 None 短路', () => {
+  const callCtx = (source) =>
+    engine.evaluate(engine.compile(source, { mode: 'action' }), { getVar: () => null });
+  assert.equal(callCtx('len(missing)'), null);
+  assert.equal(callCtx('lower(missing)'), null);
+  assert.equal(callCtx('string(missing)'), null);
+});

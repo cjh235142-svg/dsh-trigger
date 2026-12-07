@@ -80,6 +80,17 @@ export const BUILTIN_FUNCTIONS = Object.freeze({
     return null;
   },
 
+  /**
+   * None 判定（唯一允许接收 None 参数的内置函数）。
+   *
+   * 因为 None 参与任何比较/运算都会得到 None（filter 里永远不通过），
+   * `x == null` / `x != null` 无法用于判空；需要判空/判存在时用：
+   * `isNone(x)`（不存在/None → true）或 `!isNone(x)`（存在且非 None → true）。
+   */
+  isNone(value) {
+    return value === null || value === undefined;
+  },
+
   abs(value) {
     return typeof value === 'number' ? Math.abs(value) : null;
   },
