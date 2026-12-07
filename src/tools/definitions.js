@@ -286,7 +286,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_create',
         description:
-          '创建触发器任务。trigger 按 type 判别：at（at 或 relativeMs）/after/periodic/cron/event/variable/shell/web；actions 为动作糖数组（sendPrompt/sendEvent/sentEventPool/setVar/expression）。时间参数单位都是毫秒。periodic 可带 random 分布规格（uniform/normal/exponential）实现随机间隔。注意：创建（启用状态）shell/web 探针时会做可运行性预检——shell 命令须在 shell 白名单内且 bwrap 沙箱可用，web URL 须在 web 白名单内且不是内网/回环/保留地址；不满足会被拒绝并提示原因与配置入口（改白名单用 trigger_security op=update，需用户授权）。可用 available:false 先建草稿，启用时再校验。',
+          '在后台创建一条自动化任务：触发条件满足时自动执行动作——给本会话发提示词（提醒/唤醒）、发事件、写变量、从内容池随机抽文案。典型用途：每天 9 点提醒、每 5 分钟检查一个命令输出并在命中时通知、等某个事件或变量变化后继续。触发方式用 trigger.type 选择：at（指定时间或相对毫秒，一次性）、after（会话内最多一条，通常用 trigger_delay）、periodic（可加随机分布）、cron、event、variable、shell（轮询命令）、web（轮询 URL）。shell/web 探针要求命令/URL 已在安全白名单内（见 trigger_security），否则创建会被拒绝；可先建 available:false 的停用草稿，启用时再校验。全局任务不能发提示词。相比内置 schedule_*，这里额外支持事件/变量/探针触发、过滤条件、动作链与任务级延时。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           trigger: {
@@ -331,7 +331,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_delay',
         description:
-          '创建一个"延迟唤醒"任务（会话级单例）：delayMs 后给当前会话发送提示词（排期按 [1 秒, 365 天] clamp）。没有 scope 参数；全局任务没有会话可唤醒。第二次创建会被 B16 拒绝。',
+          '最简单的一次性提醒：N 毫秒后让本会话收到一条提示词，用于"过一会儿再继续"（等构建、下载、审批等）。等价于一条 after 触发 + sendPrompt 的动作；每个会话最多一条，触发后自动删除，重启后重新计时（不是墙钟时间）。需要绝对时间、多条定时或其它动作，用 trigger_create。',
         parameters: {
           delayMs: {
             type: 'integer',
@@ -359,7 +359,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_update',
         description:
-          '修改任务：先读当前任务、按 canonical 配置重建完整 spec，再用 patch 覆盖后提交（全量替换语义）。patch 至少一个字段；trigger 提供时整体替换。探针任务在 shell 命令/web URL 变化或从停用改启用时会重新做可运行性预检。',
+          '修改一条已有任务：触发方式、过滤条件、动作、启停等。全量替换语义：内部先读出当前任务，用 patch 覆盖指定字段后整体校验保存；只需提供要改的字段，提供 trigger 时需给出该触发方式的完整配置。探针任务在 shell 命令/web URL 变化或从停用改为启用时会重新检查白名单/沙箱，不满足会被拒绝；只改名/停用/改过滤不受白名单影响。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', required: true, description: '任务 id' },
@@ -397,7 +397,7 @@ export function createDefinitions(options) {
     {
       definition: defineTool({
         name: 'trigger_delete',
-        description: '删除任务（支持其他会话/全局，需授权）。',
+        description: '删除一条任务，使其不再触发。支持当前会话、全局或指定会话的任务（跨作用域需要用户授权）。一次性任务（at/after）触发后通常会自动删除，不需要手动清理。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', required: true, description: '任务 id' },
@@ -416,7 +416,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_get',
         description:
-          '查询任务：省略 taskId = 列表（availableOnly/triggerType 过滤、limit/offset 分页、按 taskId 排序）；提供 taskId = 详情（canonical 字段与 state，表达式原样）。',
+          '查看任务，确认是否存在、配置是否正确、下次何时触发：省略 taskId 返回任务列表（可按是否启用、触发类型过滤并分页）；提供 taskId 返回单条详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、运行状态与下次触发时间）。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', description: '任务 id；省略=列表，提供=详情' },
@@ -471,7 +471,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_record_list',
         description:
-          '查询执行记录（新→旧）：可按 taskId/result/from/to 过滤，limit/offset 分页；返回 B06 原样记录（含 detail）。',
+          '查看任务每次触发的执行记录（新→旧）：是否执行、被跳过/延迟的原因、错误信息，以及触发时投递的提示词内容。可按 taskId、result（executed/skipped/delayed/error）、时间范围过滤并分页。排错先看这里：例如探针任务反复出现 skipped(probe-error)，通常是白名单、网络或沙箱问题。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', description: '只看某个任务的记录' },
@@ -528,7 +528,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_var',
         description:
-          '变量二级菜单。op=get：读变量（name 必填，未命中 value=null）；op=list：列出当前作用域可见变量（名字带 global/ 或会话前缀）；默认合并全局变量需要授权，includeGlobal=false 只列当前会话变量（免授权）；op=set：写变量（name、value 必填；value=null 删除）。可选 taskId 影响裸名解析。',
+          '读写本插件自带的变量（不是系统环境变量）：任务可以在 filter/条件里读变量、在动作里用 setVar 写，用来做计数、开关、保存最近一次结果等小型状态。作用域分当前会话/全局/指定会话，跨作用域读写需要用户授权。op=get 读单个（不存在返回 null）、op=list 列出可见变量（默认合并全局）、op=set 写入（value=null 删除）。注意：手动 set 不会触发 variable 触发器，变量触发只发生在任务动作链内。',
         parameters: {
           op: {
             type: 'string',
@@ -611,7 +611,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_pool',
         description:
-          '提示词池/事件池二级菜单。op=list：列池名；op=get：读池（name）；op=create：建池（name）；op=delete：删池（name）；op=entry_set：新增/更新条目（name、value；id 提供=更新，weight 缺省 1）；op=entry_delete：删条目（name、id）；op=preview：试抽（name、count 缺省 1，clamp 1..100）。kind 必填（prompt/event）。读操作放行，写操作需授权。',
+          '维护随机内容池，供任务随机取用：提示词池（在 sendPrompt 模板里用 promptPool("池名") 抽一条文案，适合随机提醒/问候）与事件池（随机发出一个事件）。条目可设权重控制出现概率。op=list 列出池、op=get 查看内容、op=create/delete 建删池、op=entry_set/entry_delete 增删改条目、op=preview 试抽；查看免授权，写操作需要用户授权。',
         parameters: {
           op: {
             type: 'string',
@@ -714,7 +714,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_security',
         description:
-          '安全白名单二级菜单（读写都需要用户授权）。op=get：读取 shell/web 白名单与 fake-ip 段；op=update：整体替换提供的数组（patch 字段缺省=不动，非法由 B03 拒绝）。创建/修改 shell/web 探针遇到白名单错误时，按错误信息用 op=get 读当前数组、op=update 整体替换加入所需条目（需用户授权）。',
+          '查看或修改安全白名单：shell 探针的命令白名单、web 探针的 URL 白名单、以及 fake-ip 代理段（IP 白名单）。shell/web 探针能否创建和运行由它决定：命令/URL 不在白名单时创建会被拒绝，错误信息会给出要加的条目。op=get 读当前三个数组；op=update 整体替换指定数组（未提供的字段保持不变；要先 get 再连同原有项一起提交，不能在末尾追加）。读写都需要用户授权。',
         parameters: {
           op: {
             type: 'string',
