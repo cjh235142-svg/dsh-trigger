@@ -81,7 +81,7 @@ npm run link-host-deps   # 把宿主包软链到本仓库 node_modules/@deepseek
 | 工具 | 用途 |
 |---|---|
 | `trigger_create` | 创建任务（时间/事件/变量/探针触发） |
-| `trigger_delay` | 会话级一次性延迟唤醒（每会话最多一条） |
+| `trigger_delay` | 会话级一次性延迟唤醒（每会话最多一条；给 agent 自用的异步等待，替代 shell `sleep`） |
 | `trigger_update` | 修改任务（全量替换语义，只传要改的字段） |
 | `trigger_delete` | 删除任务 |
 | `trigger_get` | 查任务列表/详情（含下次触发时间、运行状态） |

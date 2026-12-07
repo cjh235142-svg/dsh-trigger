@@ -331,7 +331,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_delay',
         description:
-          '最简单的一次性提醒：N 毫秒后让本会话收到一条提示词，用于"过一会儿再继续"（等构建、下载、审批等）。等价于一条 after 触发 + sendPrompt 的动作；每个会话最多一条，触发后自动删除，重启后重新计时（不是墙钟时间）。需要绝对时间、多条定时或其它动作，用 trigger_create。',
+          '给 agent 自己的异步等待原语：N 毫秒后给本会话投递一条提示词，把自己唤醒后继续（等构建/下载/审批完成、稍后复查状态等）。需要等待一段时间时不要用 shell sleep——长时间 sleep 会先撞工具超时并转后台，醒来后上下文已经续不上；用本工具等，到点会以一条消息把你叫回来。等价于一条 after 触发 + sendPrompt 动作；每个会话最多一条（单等待槽，避免堆积；第二次创建会被拒绝并给出现有 taskId），触发后自动删除，重启后重新计时（相对语义）。需要绝对时间、多条定时、过滤条件或其它动作，用 trigger_create。',
         parameters: {
           delayMs: {
             type: 'integer',

@@ -81,7 +81,7 @@ Storage: `~/.dsh/storages/dsh-trigger/` (per-scope task configs, per-day state /
 | Tool | Purpose |
 |---|---|
 | `trigger_create` | Create a task (time / event / variable / probe trigger) |
-| `trigger_delay` | Session-scoped one-shot delayed wake-up (at most one per session) |
+| `trigger_delay` | Session-scoped one-shot delayed wake-up (at most one per session; an async wait primitive for the agent, replacing a long shell `sleep`) |
 | `trigger_update` | Modify a task (full-replacement semantics; send only the fields to change) |
 | `trigger_delete` | Delete a task |
 | `trigger_get` | List tasks / get task details (including next firing time and run state) |

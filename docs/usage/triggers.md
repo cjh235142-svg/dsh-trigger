@@ -45,7 +45,8 @@
 ```
 
 - 单次触发；`delayMs` clamp **1s ~ 365 天**。
-- **每个会话最多一条 `after` 任务**（含用 `trigger_create` 建的；`trigger_delay` 就是它）。需要多条相对定时用 `at` + `relativeMs`。
+- **设计定位**：`after`/`trigger_delay` 是给 **agent 自己**的异步等待原语（self-wake），用来替代 shell 里 `sleep` 长等——长 sleep 会先撞工具超时并转后台，醒来后上下文已经接不上；延迟任务到点会以一条消息把 agent 叫回会话继续。
+- **单等待槽**：每个会话最多一条 `after` 任务（含用 `trigger_create` 建的；故意限制，避免等待任务堆积）；第二次创建会被拒绝并给出现有 `taskId`。需要多条相对定时用 `at` + `relativeMs`（不受限制）。
 - 相对语义：重启后重新计时。
 
 ## `periodic`
