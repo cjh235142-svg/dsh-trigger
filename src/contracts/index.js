@@ -519,6 +519,17 @@ export function isOpt(value) {
  * @typedef {object} Trigger
  * @property {() => string[]} getSupportTriggerType
  * @property {(config: object) => void} validateConfig 抛错 = 配置非法
+ * @property {(config: object) => (null | {
+ *   code: string,
+ *   message: string,
+ *   suggestion: string,
+ *   sandboxUnavailable?: boolean,
+ *   cause?: unknown,
+ * })} [checkRunnable]
+ *   可选：创建/修改任务时的"可运行性预检"（只读、不执行）。返回 null = 当前安全策略下能跑；
+ *   否则返回不可运行原因，由 B16 转成带修复指引的 invalid-config（预检自身异常 → internal-error）。
+ *   约定：只对已通过 validateConfig 的配置调用；实现方不应抛错（B13 兜底把异常转成
+ *   `preflight-error` issue）。启动恢复不调用它（安全策略变化不应让历史任务消失）。
  * @property {(task: Task) => boolean} isSingleShot 触发一次后是否收尾
  * @property {(ctx: TriggerContext, task: Task) => void} listen 同步
  * @property {(ctx: TriggerContext, task: Task) => void} remove
@@ -932,12 +943,34 @@ export function isOpt(value) {
 /**
  * 运行时安全模块（B03）：shell 沙箱执行 + web GET + 全局策略存储。
  *
+ * @typedef {object} SecurityShellPreflight
+ * @property {boolean} ok true = 可运行
+ * @property {'not-whitelisted' | 'sandbox-unavailable'} [code] 不可运行原因（ok=false 时）
+ * @property {boolean} [sandboxUnavailable] 沙箱不可用标记（not-whitelisted 时也可能为 true）
+ * @property {string[]} argv 解析后的命令 argv
+ * @property {string} [message] 不可运行时的人类可读说明
+ */
+
+/**
+ * @typedef {object} SecurityWebPreflight
+ * @property {boolean} ok true = 可运行
+ * @property {'blocked-url' | 'not-whitelisted'} [code] 不可运行原因（ok=false 时）
+ * @property {string} url 校验后的绝对 URL
+ * @property {string} [message] 不可运行时的人类可读说明
+ */
+
+/**
  * @typedef {object} Security
  * @property {() => Promise<void>} open 加载 security.json + bwrap 自检（幂等）
  * @property {() => Readonly<SecurityPolicy>} getPolicy
  * @property {(patch: object) => Promise<void>} updatePolicy 整体替换白名单数组；授权由 B17/B18 负责
  * @property {(request: { command: string, cwd?: string, timeoutMs?: number, maxOutputBytes?: number }) => Promise<ShellResult>} runShell
  * @property {(request: { url: string, timeoutMs?: number, maxBytes?: number }) => Promise<WebResult>} fetchUrl
+ * @property {(request: { command: string }) => SecurityShellPreflight} [checkShellCommand]
+ *   只读预检：不执行命令，判断 runShell 是否会被白名单/沙箱拒绝（创建期校验用）。
+ *   真实装配（createSecurity）一定提供；B13 对旧替身/单测桩做能力检测并退化。
+ * @property {(request: { url: string }) => SecurityWebPreflight} [checkWebUrl]
+ *   只读预检：不发起请求，判断 fetchUrl 是否会被静态 SSRF 检查/白名单拒绝（创建期校验用）
  * @property {() => 'bwrap' | 'unavailable'} getSandboxStatus
  * @property {() => Promise<void>} flush
  * @property {() => Promise<void>} close

@@ -168,6 +168,124 @@ export function prepareTaskConfig(config, options) {
 }
 
 /**
+ * 与"能否运行"相关的触发器输入：只有 shell 命令 / web URL 会受白名单与静态 SSRF 影响
+ * （沙箱是全局状态、与配置无关）。用它而不是整份 `triggerConfig` 深比较来判断 update
+ * 是否需要预检：客户端/工具重建 spec 时可能补/丢默认字段（如 `once:false`），整份比较会
+ * 把"只改名"误判成"触发器变了"。
+ *
+ * @param {Readonly<Record<string, any>>} config
+ * @returns {string | null} null = 非探针（没有可运行性输入）
+ */
+function runnabilityKey(config) {
+  const triggerConfig = config?.triggerConfig ?? {}
+  if (config?.triggerType === 'shell') {
+    return `shell:${String(triggerConfig.command ?? '')}`
+  }
+  if (config?.triggerType === 'web') {
+    return `web:${String(triggerConfig.url ?? '')}`
+  }
+  return null
+}
+
+/**
+ * 探针可运行性预检（B13 `checkRunnable`）：返回 null = 当前安全策略下能跑。
+ *
+ * 只对实现了预检的触发器类型生效（当前 shell/web）。**启动恢复不调用**：
+ * 安全策略可能在任务创建后才变化，历史任务应继续存活（运行期仍失败关闭）。
+ *
+ * @param {import('../contracts/index.js').TriggerManager} triggerManager
+ * @param {Readonly<Record<string, any>>} config
+ * @returns {null | { code: string, message: string, suggestion: string, sandboxUnavailable?: boolean, cause?: unknown }}
+ */
+function preflightTrigger(triggerManager, config) {
+  const trigger = triggerManager.getTriggerType(config.triggerType)
+  if (trigger === undefined || typeof trigger.checkRunnable !== 'function') {
+    return null
+  }
+  return trigger.checkRunnable(config.triggerConfig) ?? null
+}
+
+/**
+ * 把预检结果转成面向用户/agent 的失败说明：说清"哪条命令/URL、要加进哪个白名单、
+ * 去哪加"，并区分"改白名单能救"与"改白名单也救不了"（SSRF/沙箱）两类原因。
+ *
+ * @param {Readonly<Record<string, any>>} config
+ * @param {{
+ *   code: string,
+ *   message: string,
+ *   suggestion: string,
+ *   sandboxUnavailable?: boolean,
+ * }} issue
+ * @param {'create' | 'update'} mode
+ * @returns {string}
+ */
+function runnableErrorMessage(config, issue, mode) {
+  const action = mode === 'update' ? '保存任务修改' : '创建任务'
+  const isShell = config.triggerType === 'shell'
+  const isWeb = config.triggerType === 'web'
+  const reason = typeof issue.message === 'string' && issue.message !== ''
+    ? issue.message
+    : '当前安全策略不允许它运行'
+  const prefix = `无法${action}`
+
+  if (issue.code === 'sandbox-unavailable') {
+    return `${prefix}：${reason}。请先让宿主恢复 bwrap 沙箱后再试；web 探针不受影响。`
+  }
+  if (issue.code === 'blocked-url') {
+    return `${prefix}：${reason}。这是 web 探针的 SSRF 静态拦截（内网/回环/保留地址与内网主机名一律拒绝），`
+      + '加入 web 白名单也不能放行；请改用公网可访问的 URL。'
+  }
+  if (!isShell && !isWeb) {
+    return `${prefix}：${reason}。请检查探针配置与安全白名单后再试。`
+  }
+  if (issue.code !== 'not-whitelisted') {
+    return `${prefix}：${reason}。请检查探针命令/URL 配置后重试。`
+  }
+
+  const target = isShell ? 'shell 命令白名单' : 'web URL 白名单'
+  const field = isShell ? 'shellWhitelist' : 'webWhitelist'
+  const suggestion = typeof issue.suggestion === 'string' ? issue.suggestion : ''
+  const example = suggestion === '' ? '' : `，例如 ${JSON.stringify(suggestion)}`
+  const uiHint = isShell
+    ? 'Web 端在「安全」页编辑「Shell 命令白名单」'
+    : 'Web 端在「安全」页编辑「Web URL 白名单」'
+  const toolHint = `模型端先 trigger_security {"op":"get"} 读出当前 ${field}，`
+    + `再用 trigger_security {"op":"update"} 提交「原有项 + 该条目」的完整数组（整体替换，需用户确认）`
+  const sandboxNote = issue.sandboxUnavailable === true
+    ? '；另：bwrap 沙箱当前也不可用，需要一并恢复。'
+    : ''
+  return `${prefix}：${reason}。请先把它加入 ${target}${example}：${uiHint}；`
+    + `${toolHint}，然后重试。${sandboxNote}`
+}
+
+/**
+ * 创建/修改任务前的可运行性校验：不可运行直接失败（不落盘、不排期）。
+ *
+ * 预检自身的内部异常（B13 兜底成 `preflight-error`）按 internal-error 处理并保留 cause，
+ * 不伪装成"用户的配置错误"。
+ *
+ * @param {import('../contracts/index.js').TriggerManager} triggerManager
+ * @param {Readonly<Record<string, any>>} config
+ * @param {'create' | 'update'} mode
+ * @returns {void}
+ */
+function assertTriggerRunnable(triggerManager, config, mode) {
+  const issue = preflightTrigger(triggerManager, config)
+  if (issue === null) {
+    return
+  }
+  const message = runnableErrorMessage(config, issue, mode)
+  if (issue.code === 'preflight-error') {
+    throw new StoreError(
+      ERROR_CODE.INTERNAL,
+      message,
+      issue.cause === undefined ? {} : { cause: issue.cause },
+    )
+  }
+  throw invalidConfig(message)
+}
+
+/**
  * 任务只读视图（TaskView；读取不回译糖）。
  *
  * @param {Readonly<Record<string, any>>} task
@@ -312,6 +430,12 @@ export function createCommandPipeline(options) {
 
     const config = translateAndValidate(sessionId, taskId, spec)
     const compiled = prepare(config, sessionId)
+    // 创建期可运行性预检：探针命令/URL 不在白名单（或沙箱不可用/静态 SSRF 拦截）时
+    // 直接拒绝，并在错误里告诉用户/agent 需要先配置白名单（而不是等运行期静默失败）。
+    // 显式 available:false（草稿）不预检：任务本就不排期，启用时（update）还会再检。
+    if (config.available !== false) {
+      assertTriggerRunnable(triggerManager, config, 'create')
+    }
     assertDelaySingleton(sessionId, config.triggerType, taskId)
 
     try {
@@ -368,6 +492,12 @@ export function createCommandPipeline(options) {
     const configScope = await ensureScope(sessionId)
     const config = translateAndValidate(sessionId, taskId, spec)
     const compiled = prepare(config, sessionId)
+    // 只在"与能否运行相关的触发器输入变了"（shell 命令 / web URL / 触发器类型）或
+    // "从停用改成启用"时预检：白名单事后收窄不应阻塞改名/停用/改过滤等操作。
+    const enabling = existing.available === false && config.available !== false
+    if (enabling || runnabilityKey(existing.config) !== runnabilityKey(config)) {
+      assertTriggerRunnable(triggerManager, config, 'update')
+    }
     assertDelaySingleton(sessionId, config.triggerType, taskId)
 
     try {

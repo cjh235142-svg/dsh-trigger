@@ -55,6 +55,32 @@ export function validateShellFields(config) {
 }
 
 /**
+ * 创建期可运行性预检：命令不在 shell 白名单 / 沙箱不可用 → 返回 issue。
+ *
+ * 只读（B03 `checkShellCommand` 不执行命令）；返回 null = 当前安全策略下能跑。
+ * 注入的 B03 没有预检能力（旧替身/单测桩）时返回 null，交给运行期失败关闭。
+ *
+ * @param {{ checkShellCommand?: Function }} security
+ * @param {Record<string, unknown>} config
+ * @returns {null | { code: string, message: string, suggestion: string }}
+ */
+export function checkShellRunnable(security, config) {
+  if (typeof security?.checkShellCommand !== 'function') {
+    return null;
+  }
+  const result = security.checkShellCommand({ command: config.command });
+  if (result?.ok === true) {
+    return null;
+  }
+  return {
+    code: typeof result?.code === 'string' ? result.code : 'not-whitelisted',
+    message: typeof result?.message === 'string' ? result.message : 'shell 探针当前无法运行',
+    suggestion: typeof config.command === 'string' ? config.command.trim() : '',
+    sandboxUnavailable: result?.sandboxUnavailable === true,
+  };
+}
+
+/**
  * 发起一次 shell 探针。
  *
  * 可选字段只在配置里出现时才放进 request，避免把 undefined 传给 B03。

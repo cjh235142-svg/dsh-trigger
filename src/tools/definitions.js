@@ -286,7 +286,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_create',
         description:
-          '创建触发器任务。trigger 按 type 判别：at（at 或 relativeMs）/after/periodic/cron/event/variable/shell/web；actions 为动作糖数组（sendPrompt/sendEvent/sentEventPool/setVar/expression）。时间参数单位都是毫秒。periodic 可带 random 分布规格（uniform/normal/exponential）实现随机间隔。',
+          '创建触发器任务。trigger 按 type 判别：at（at 或 relativeMs）/after/periodic/cron/event/variable/shell/web；actions 为动作糖数组（sendPrompt/sendEvent/sentEventPool/setVar/expression）。时间参数单位都是毫秒。periodic 可带 random 分布规格（uniform/normal/exponential）实现随机间隔。注意：创建（启用状态）shell/web 探针时会做可运行性预检——shell 命令须在 shell 白名单内且 bwrap 沙箱可用，web URL 须在 web 白名单内且不是内网/回环/保留地址；不满足会被拒绝并提示原因与配置入口（改白名单用 trigger_security op=update，需用户授权）。可用 available:false 先建草稿，启用时再校验。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           trigger: {
@@ -359,7 +359,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_update',
         description:
-          '修改任务：先读当前任务、按 canonical 配置重建完整 spec，再用 patch 覆盖后提交（全量替换语义）。patch 至少一个字段；trigger 提供时整体替换。',
+          '修改任务：先读当前任务、按 canonical 配置重建完整 spec，再用 patch 覆盖后提交（全量替换语义）。patch 至少一个字段；trigger 提供时整体替换。探针任务在 shell 命令/web URL 变化或从停用改启用时会重新做可运行性预检。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', required: true, description: '任务 id' },
@@ -714,7 +714,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_security',
         description:
-          '安全白名单二级菜单（读写都需要用户授权）。op=get：读取 shell/web 白名单与 fake-ip 段；op=update：整体替换提供的数组（patch 字段缺省=不动，非法由 B03 拒绝）。',
+          '安全白名单二级菜单（读写都需要用户授权）。op=get：读取 shell/web 白名单与 fake-ip 段；op=update：整体替换提供的数组（patch 字段缺省=不动，非法由 B03 拒绝）。创建/修改 shell/web 探针遇到白名单错误时，按错误信息用 op=get 读当前数组、op=update 整体替换加入所需条目（需用户授权）。',
         parameters: {
           op: {
             type: 'string',

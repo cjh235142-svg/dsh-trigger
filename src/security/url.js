@@ -6,6 +6,7 @@
  */
 
 import { SecurityError } from './errors.js';
+import { isPublicAddress, normalizeIpLiteral } from './ip.js';
 
 const ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
 
@@ -76,7 +77,7 @@ export function validateUrl(raw) {
  * @param {string} hostname
  * @returns {string}
  */
-function normalizeHost(hostname) {
+export function normalizeHost(hostname) {
   let host = hostname.toLowerCase();
   if (host.startsWith('[') && host.endsWith(']')) {
     host = host.slice(1, -1);
@@ -85,6 +86,43 @@ function normalizeHost(hostname) {
     host = host.slice(0, -1);
   }
   return host;
+}
+
+/**
+ * 内网主机名黑名单：这些名字语义上指向内网，运行期 `resolveTarget` 在 DNS 之前
+ * 就快速拒绝（`src/security/web.js`）。
+ *
+ * @param {string} host 已归一化的 host
+ * @returns {boolean}
+ */
+function isBlockedHostname(host) {
+  return (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'home.arpa' ||
+    host.endsWith('.home.arpa')
+  );
+}
+
+/**
+ * 静态主机判定（不需要 DNS）：内网主机名 / 非公网 IP 字面量 → 拒绝原因。
+ *
+ * 运行期 `resolveTarget` 与创建期只读预检 `checkWebUrl`/`validateWebFields`
+ * 共用同一判定：这类目标"无论如何都跑不通"，应尽早拒绝（白名单也放行不了）。
+ * IP 字面量不接受 fake-ip 例外（fake-ip 只对 DNS 解析结果生效）。
+ *
+ * @param {string} hostname URL 的 hostname（可含 IPv6 方括号）
+ * @returns {string | null} null = 静态层面可访问
+ */
+export function staticHostBlockReason(hostname) {
+  const literal = normalizeIpLiteral(hostname);
+  if (literal !== null) {
+    return isPublicAddress(literal) ? null : `禁止访问非公网 IP 字面量: ${literal}`;
+  }
+  const host = normalizeHost(hostname);
+  return isBlockedHostname(host) ? `禁止访问内网主机名: ${host}` : null;
 }
 
 /**

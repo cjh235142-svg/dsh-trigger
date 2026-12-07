@@ -17,7 +17,7 @@ import { SecurityError } from './errors.js';
 import { clampShellOutputBytes, clampTimeout, clampWebMaxBytes } from './limits.js';
 import { createPolicyStore, validatePolicyPatch } from './policy.js';
 import { executeSandboxed, matchCommand, minimalEnv, parseCommand } from './shell.js';
-import { validateUrl } from './url.js';
+import { matchesWebWhitelist, staticHostBlockReason, validateUrl } from './url.js';
 import { performFetch } from './web.js';
 
 const SELF_CHECK_TIMEOUT_MS = 5_000;
@@ -271,6 +271,83 @@ export function createSecurity(options = {}) {
   }
 
   /**
+   * 只读预检：不执行命令，判断 runShell 是否会被白名单/沙箱拒绝。
+   *
+   * 供创建期拦截"注定跑不起来"的 shell 探针（B13/B16）：只做与 runShell
+   * 相同的前置判定，不 spawn bwrap、不写盘、不改状态。
+   * 尚未 open() 时策略快照还是空默认值，因此必然返回 not-whitelisted（fail-closed，
+   * 不会返回 ok）；沙箱状态判定在 open() 完成后才生效。真实装配总在 open() 之后
+   * 才会创建任务，所以线上不受影响。
+   *
+   * @param {{ command: string }} request
+   * @returns {{ ok: true, argv: string[] }
+   *   | { ok: false, code: 'not-whitelisted' | 'sandbox-unavailable', message: string, argv: string[] }}
+   */
+  function checkShellCommand(request) {
+    if (!isPlainObject(request)) {
+      throw invalidInput('checkShellCommand: request 必须是对象');
+    }
+    const argv = parseCommand(request.command);
+    const sandboxUnavailable = opened && sandboxStatus !== 'bwrap';
+    const snapshot = policyStore.getCompiled();
+    if (!matchCommand(argv, snapshot.shellTokens)) {
+      return {
+        ok: false,
+        code: 'not-whitelisted',
+        message: `命令不在 shell 白名单内: ${argv[0]}`,
+        argv: [...argv],
+        // 双重失败时把沙箱状态也带出去，避免用户按提示改完白名单才发现沙箱也不可用。
+        sandboxUnavailable,
+      };
+    }
+    if (sandboxUnavailable) {
+      return {
+        ok: false,
+        code: 'sandbox-unavailable',
+        message: 'bwrap 沙箱不可用，shell 探针被禁用',
+        argv: [...argv],
+        sandboxUnavailable: true,
+      };
+    }
+    return { ok: true, argv: [...argv] };
+  }
+
+  /**
+   * 只读预检：不发起请求，判断 fetchUrl 是否会被静态检查/白名单拒绝。
+   *
+   * 覆盖"创建期就能确定"的部分：URL 形状、内网主机名/非公网 IP 字面量（SSRF 静态拒绝，
+   * 与运行期 resolveTarget 共用 staticHostBlockReason）、web 白名单。
+   * 不覆盖 DNS 解析结果与重定向逐跳校验（创建期无法预知），这些仍由运行期负责。
+   * 判定顺序与运行期不同：这里先报"静态不可修复"的原因（内网地址加白名单也没用），
+   * 再报白名单不命中，避免把人引向错误的白名单修改。
+   *
+   * @param {{ url: string }} request
+   * @returns {{ ok: true, url: string }
+   *   | { ok: false, code: 'blocked-url' | 'not-whitelisted', message: string, url: string }}
+   */
+  function checkWebUrl(request) {
+    if (!isPlainObject(request)) {
+      throw invalidInput('checkWebUrl: request 必须是对象');
+    }
+    const url = validateUrl(request.url);
+    const staticReason = staticHostBlockReason(url.hostname);
+    if (staticReason !== null) {
+      return { ok: false, code: 'blocked-url', message: staticReason, url: url.href };
+    }
+    const target = `${url.origin}${url.pathname}`;
+    const snapshot = policyStore.getCompiled();
+    if (!matchesWebWhitelist(url, snapshot.webEntries)) {
+      return {
+        ok: false,
+        code: 'not-whitelisted',
+        message: `URL 不在 web 白名单内: ${target}`,
+        url: url.href,
+      };
+    }
+    return { ok: true, url: url.href };
+  }
+
+  /**
    * @param {unknown} request
    */
   function validateShellRequest(request) {
@@ -440,6 +517,8 @@ export function createSecurity(options = {}) {
     updatePolicy,
     runShell,
     fetchUrl,
+    checkShellCommand,
+    checkWebUrl,
     getSandboxStatus,
     flush,
     close,

@@ -12,7 +12,7 @@ import { isIP } from 'node:net';
 
 import { SecurityError } from './errors.js';
 import { isFakeIp, isPublicAddress, normalizeIpLiteral } from './ip.js';
-import { matchesWebWhitelist, validateUrl } from './url.js';
+import { matchesWebWhitelist, normalizeHost, staticHostBlockReason, validateUrl } from './url.js';
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 3;
@@ -46,41 +46,14 @@ function timeoutError() {
 }
 
 /**
- * @param {string} hostname
- * @returns {string}
- */
-function stripBrackets(hostname) {
-  if (hostname.startsWith('[') && hostname.endsWith(']')) {
-    return hostname.slice(1, -1);
-  }
-  return hostname;
-}
-
-/**
+ * 本地 host 归一化 = `url.js` 的 normalizeHost（小写、去 IPv6 方括号、去末尾点）；
+ * 这里保留短别名，避免调用处到处写全名。
+ *
  * @param {string} hostname
  * @returns {string}
  */
 function normalizeDnsHostname(hostname) {
-  let host = hostname.toLowerCase();
-  if (host.endsWith('.')) {
-    host = host.slice(0, -1);
-  }
-  return host;
-}
-
-/**
- * @param {string} host
- * @returns {boolean}
- */
-function isBlockedHostname(host) {
-  return (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal') ||
-    host === 'home.arpa' ||
-    host.endsWith('.home.arpa')
-  );
+  return normalizeHost(hostname);
 }
 
 /**
@@ -151,20 +124,17 @@ function lookupAll(hostname, dnsImpl) {
  */
 async function resolveTarget(url, dnsImpl, fakeCidrs) {
   const literal = normalizeIpLiteral(url.hostname);
-  if (literal) {
-    // IP 字面量没有"解析结果"，不接受 fake-ip 例外，必须本身是公网地址。
-    if (!isPublicAddress(literal)) {
-      throw blockedUrl(`禁止访问非公网 IP 字面量: ${literal}`);
-    }
+  // 字面量公网校验 / 内网主机名拒绝：与只读预检共用 staticHostBlockReason。
+  const staticReason = staticHostBlockReason(url.hostname);
+  if (staticReason !== null) {
+    throw blockedUrl(staticReason);
+  }
+  if (literal !== null) {
     const family = isIP(literal.split('%')[0]);
     return [{ address: literal, family: family === 6 ? 6 : 4 }];
   }
 
-  const host = normalizeDnsHostname(stripBrackets(url.hostname));
-  if (isBlockedHostname(host)) {
-    throw blockedUrl(`禁止访问内网主机名: ${host}`);
-  }
-
+  const host = normalizeDnsHostname(url.hostname);
   const addresses = await lookupAll(host, dnsImpl);
   if (addresses.length === 0) {
     throw blockedUrl(`DNS 未解析到任何地址: ${host}`);
@@ -214,7 +184,7 @@ function isIpLiteral(host) {
  */
 function buildRequestOptions(url, addresses) {
   const chosen = addresses.find((entry) => entry.family === 4) ?? addresses[0];
-  const hostname = normalizeDnsHostname(stripBrackets(url.hostname));
+  const hostname = normalizeDnsHostname(url.hostname);
 
   /**
    * @param {string} requestedHost

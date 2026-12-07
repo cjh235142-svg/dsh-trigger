@@ -27,8 +27,18 @@ import {
   defaultConditionMet,
 } from './condition.js';
 import { normalizeProbe, probeToVars } from './normalize.js';
-import { SHELL_TRIGGER_TYPE, executeShellProbe, validateShellFields } from './shell.js';
-import { WEB_TRIGGER_TYPE, executeWebProbe, validateWebFields } from './web.js';
+import {
+  SHELL_TRIGGER_TYPE,
+  checkShellRunnable,
+  executeShellProbe,
+  validateShellFields,
+} from './shell.js';
+import {
+  WEB_TRIGGER_TYPE,
+  checkWebRunnable,
+  executeWebProbe,
+  validateWebFields,
+} from './web.js';
 
 const MIN_INTERVAL_MS = 1_000;
 const MAX_INTERVAL_MS = 24 * 60 * 60 * 1_000;
@@ -233,6 +243,7 @@ function logSafely(logger, level, ...args) {
  *   resolveSnapshot: (triggerUtcTime: number, timeZone?: string) => Readonly<object>,
  *   validateFields: (config: Record<string, unknown>) => void,
  *   execute: (security: object, config: Record<string, unknown>) => Promise<object>,
+ *   preflight: (security: object, config: Record<string, unknown>) => null | object,
  *   onProbeFailure?: (task: import('../contracts/index.js').Task, error: unknown, triggerUtcTime: number) => void,
  * }} options
  * @returns {import('../contracts/index.js').Trigger}
@@ -245,8 +256,12 @@ function createProbeTrigger(options) {
     resolveSnapshot,
     validateFields,
     execute,
+    preflight,
     onProbeFailure,
   } = options;
+  if (typeof preflight !== 'function') {
+    throw invalidInput('createProbeTrigger: preflight 必须是函数');
+  }
   if (onProbeFailure !== undefined && typeof onProbeFailure !== 'function') {
     throw invalidInput('createProbeTrigger: onProbeFailure 必须是函数或省略');
   }
@@ -596,6 +611,34 @@ function createProbeTrigger(options) {
     },
 
     /**
+     * 创建期可运行性预检（B16 创建/修改命令管线调用；启动恢复不调用）。
+     *
+     * 返回 null = 当前安全策略下能跑；否则 `{ code, message, suggestion }`，
+     * 由 B16 转成带"去配置白名单"指引的 invalid-config 错误。只读，不执行探针；
+     * 安全边界仍在运行期（这里是提前提示，不是替运行期放行）。
+     *
+     * @param {unknown} config
+     * @returns {null | { code: string, message: string, suggestion: string }}
+     */
+    checkRunnable(config) {
+      if (!isPlainObject(config)) {
+        return null;
+      }
+      try {
+        return preflight(security, /** @type {Record<string, any>} */ (config));
+      } catch (error) {
+        // 预检只应在配置已通过 validateConfig 后调用；真抛错（未来其它实现/怪输入）
+        // 时转成 issue，避免把裸 SecurityError 抛给 B16/模型。
+        return {
+          code: 'preflight-error',
+          message: `探针可运行性预检失败（${/** @type {Error} */ (error)?.message ?? String(error)}）`,
+          suggestion: '',
+          cause: error,
+        };
+      }
+    },
+
+    /**
      * @param {import('../contracts/index.js').Task} task
      * @returns {boolean}
      */
@@ -689,10 +732,18 @@ function createProbeTrigger(options) {
  * 创建 shell + web 两个探针触发器。
  *
  * @param {{
- *   security: { runShell: Function, fetchUrl: Function },
+ *   security: {
+ *     runShell: Function,
+ *     fetchUrl: Function,
+ *     checkShellCommand?: Function,
+ *     checkWebUrl?: Function,
+ *   },
  *   expression?: { compile: Function, evaluate: Function },
  *   resolveTimeSnapshot?: Function,
+ *   logger?: import('../contracts/index.js').Logger,
  * }} options
+ *   `checkShellCommand/checkWebUrl`（B03 只读预检）缺失时退化为不预检（旧替身/单测桩），
+ *   并 warn 一次（真实装配由 createSecurity 提供）。
  * @returns {{ shell: import('../contracts/index.js').Trigger, web: import('../contracts/index.js').Trigger }}
  */
 export function createProbeTriggers(options = {}) {
@@ -728,6 +779,19 @@ export function createProbeTriggers(options = {}) {
     throw invalidInput('createProbeTriggers: onProbeFailure 必须是函数或省略');
   }
 
+  // 创建期白名单预检需要 B03 的 checkShellCommand/checkWebUrl；旧替身没有时
+  // 退化为不预检（运行期仍失败关闭），但记一次 warn 免得预检被无声关掉。
+  if (
+    typeof security.checkShellCommand !== 'function'
+    || typeof security.checkWebUrl !== 'function'
+  ) {
+    logSafely(
+      options.logger,
+      'warn',
+      'B13: security 缺少 checkShellCommand/checkWebUrl，探针创建期可运行性预检已禁用（退化为运行期失败关闭）',
+    );
+  }
+
   return Object.freeze([
     createProbeTrigger({
       kind: SHELL_TRIGGER_TYPE,
@@ -736,6 +800,7 @@ export function createProbeTriggers(options = {}) {
       resolveSnapshot,
       validateFields: validateShellFields,
       execute: executeShellProbe,
+      preflight: checkShellRunnable,
       onProbeFailure,
     }),
     createProbeTrigger({
@@ -745,6 +810,7 @@ export function createProbeTriggers(options = {}) {
       resolveSnapshot,
       validateFields: validateWebFields,
       execute: executeWebProbe,
+      preflight: checkWebRunnable,
       onProbeFailure,
     }),
   ]);
