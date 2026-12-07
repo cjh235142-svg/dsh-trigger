@@ -4,6 +4,8 @@
 
 A **task-style trigger engine** Host plugin for DeepSeek Harness (DSH): run actions in the background when a time, event, variable or probe condition matches — send prompts to a session (reminders / wake-ups), emit events, write variables, or draw random text from a content pool. It also provides filter expressions, task-level delays, execution limits, run records and a Web management UI.
 
+> "Send prompt (reminder)" targets the **task's own session**: the session's agent receives it as a user message and processes it, and the user also sees it in the Web chat UI. It is not an email/phone/system push — for outside notifications, pair it with a mail/Talk bridge or call the relevant tool from the action.
+
 Current version **0.1.0** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
 
 > The built-in `schedule_*` tools can only send a prompt to a session at a given time. This project is a full background automation engine: multiple trigger types + filters + action chains + variables/pools + probes.
