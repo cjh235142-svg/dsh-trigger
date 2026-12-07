@@ -55,7 +55,7 @@
 ```bash
 # 1) 升级 DSH（按官方方式；Node 版本需满足目标 DSH 的 engines）
 # 2) 重新链接宿主依赖（DSH 升级/重装后必做）
-cd <REPO>
+cd <path-to-dsh-trigger>
 npm run link-host-deps
 
 # 3) 静态检查 + 全量测试

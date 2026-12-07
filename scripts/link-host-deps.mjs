@@ -3,8 +3,8 @@
  * 为 link: 安装的插件补宿主依赖软链（dsh 升级/重装后需要重跑）。
  *
  * 背景：本插件以 `link:` 方式装进 web profile，Node ESM 按**真实路径**
- * (<REPO>) 解析裸包名，而仓库没有 node_modules，
- * 因此 dsh 的 `@deepseek-ai/*` 宿主包必须在仓库 node_modules 下可见。
+ * （仓库目录）解析裸包名，而仓库没有 node_modules，因此 dsh 的
+ * `@deepseek-ai/*` 宿主包必须在仓库 node_modules 下可见。
  * 该目录已被 .gitignore 忽略，不进入版本库。
  */
 
@@ -25,12 +25,12 @@ const HOST_PACKAGES = Object.freeze([
 
 const pluginRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 
-/** 全局 node_modules 根目录（npm root -g；失败时回退本机默认路径）。 */
+/** 全局 node_modules 根目录（npm root -g）。 */
 function globalRoot() {
   try {
     return execFileSync('npm', ['root', '-g'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-  } catch {
-    return '<GLOBAL_NODE_MODULES>'
+  } catch (error) {
+    throw new Error(`无法定位全局 node_modules（npm root -g 失败）：${error?.message ?? error}`)
   }
 }
 

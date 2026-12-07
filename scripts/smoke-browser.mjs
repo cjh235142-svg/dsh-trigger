@@ -56,9 +56,7 @@ import { zh } from '../src/client/i18n/zh.js'
 import { REMOTE_METHODS } from '../src/client/shared/remote.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const ARCHIVE_NODE_MODULES =
-  process.env.DSH_TRIGGER_SMOKE_MODULES
-  ?? '<ARCHIVE_NODE_MODULES>'
+const MODULES_DIR = process.env.DSH_TRIGGER_SMOKE_MODULES
 const REQUIRED = ['jsdom', 'react', 'react-dom', 'esbuild']
 
 const startedAt = Date.now()
@@ -75,7 +73,7 @@ function elapsed() {
 
 function skip(reason) {
   log(`SKIP  browser smoke: ${reason}`)
-  log(`SKIP  (install/locate jsdom + react + react-dom + esbuild, or set DSH_TRIGGER_SMOKE_MODULES)`)
+  log('SKIP  (install jsdom + react + react-dom + esbuild, or set DSH_TRIGGER_SMOKE_MODULES)')
   process.exit(0)
 }
 
@@ -105,7 +103,7 @@ function makeT(dictionary) {
   }
 }
 
-const archivedRequire = createRequire(join(ARCHIVE_NODE_MODULES, 'smoke-bootstrap.cjs'))
+const archivedRequire = createRequire(join(MODULES_DIR ?? ROOT, 'smoke-bootstrap.cjs'))
 
 function resolveArchived(packageName) {
   try {
@@ -362,7 +360,7 @@ function buildRenderBundle() {
       platform: 'browser',
       target: 'es2022',
       jsx: 'automatic',
-      nodePaths: [ARCHIVE_NODE_MODULES],
+      nodePaths: MODULES_DIR === undefined ? [] : [MODULES_DIR],
       define: { 'process.env.NODE_ENV': '"development"' },
       legalComments: 'none',
       logLevel: 'silent',

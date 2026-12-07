@@ -12,21 +12,14 @@
  *      that contains `esbuild/`);
  *   3. the archived build tools at the path below (esbuild 0.28.2).
  *
- * The archive fallback is host-specific: this repository was originally built
- * on a machine without a local `node_modules`, so the only esbuild available
- * was the one archived with the old checkout. Keep it as the last resort for
- * reproducibility there, but a portable setup should install esbuild locally
- * (`npm i -D esbuild`) or point `DSH_TRIGGER_ESBUILD_DIR` at it. If none
- * resolve, the script fails with an explicit hint instead of silently emitting
- * an empty/stale bundle.
+ * A portable setup should install esbuild locally (`npm i -D esbuild`) or
+ * point `DSH_TRIGGER_ESBUILD_DIR` at it. If none resolve, the script fails
+ * with an explicit hint instead of silently emitting an empty/stale bundle.
  */
 
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-
-const ARCHIVE_ESBUILD_DIR =
-  '<ESBUILD_DIR>'
 
 /**
  * @param {string} directory
@@ -62,7 +55,7 @@ async function loadEsbuild() {
   }
 
   const override = process.env.DSH_TRIGGER_ESBUILD_DIR
-  for (const directory of [override, ARCHIVE_ESBUILD_DIR]) {
+  for (const directory of [override]) {
     if (typeof directory !== 'string' || directory === '') continue
     const esbuild = await importEsbuildAt(directory)
     if (esbuild !== null) return esbuild
@@ -73,8 +66,7 @@ async function loadEsbuild() {
     + 'Fix one of:\n'
     + '  - install it locally:            npm i -D esbuild\n'
     + '  - point at an esbuild package:   DSH_TRIGGER_ESBUILD_DIR=/path/to/node_modules/esbuild npm run build:client\n'
-    + '  - point at a node_modules dir:   DSH_TRIGGER_ESBUILD_DIR=/path/to/node_modules npm run build:client\n'
-    + `  - archived fallback on this host: ${ARCHIVE_ESBUILD_DIR}`,
+    + '  - point at a node_modules dir:   DSH_TRIGGER_ESBUILD_DIR=/path/to/node_modules npm run build:client\n',
   )
 }
 
