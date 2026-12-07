@@ -24,7 +24,7 @@
  *      - ManagerPage: all six tabs (dashboard/tasks/records/variables/pools/
  *        security);
  *      - Dashboard: ready / empty / loading / error;
- *      - TaskForm: all nine trigger-kind branches;
+ *      - TaskForm: all eight trigger-kind branches;
  *      - Records / Variables / Pools / Security: loading, empty and error
  *        variants;
  *      - SessionTriggerChip, SessionRowMark, SessionHoverCard,
@@ -726,7 +726,7 @@ async function main() {
       log('PASS  C2 CalendarPage: ready / empty / loading / error')
     }
 
-    /* ---- TaskForm: nine trigger kinds ---- */
+    /* ---- TaskForm: eight trigger kinds ---- */
     {
       const remote = B.createFakeRemote()
       const handle = await mount(h(B.TaskForm, {
@@ -786,7 +786,7 @@ async function main() {
             check(textOf(handle.container).includes(t('field.at')), 'at: absolute mode renders the at field')
           }
         }
-        check(B.TRIGGER_TYPES.length === 9, 'nine trigger kinds in the model')
+        check(B.TRIGGER_TYPES.length === 8, 'eight trigger kinds in the model')
 
         // Task-level "listening events" was removed from More options: only the
         // event trigger owns an events field (`field.events`). The misleading
