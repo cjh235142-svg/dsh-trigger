@@ -1,0 +1,102 @@
+# 工具参考（9 个 `trigger_*`）
+
+插件向宿主 `tools` 服务注册 9 个工具，参数原文以 `src/tools/definitions.js` 为准；本文是速查。
+
+## 通用约定
+
+- **scope**：省略 = 当前会话；`"global"` = 全局；其他字符串 = 指定会话 id。跨作用域读/写需要用户授权。
+- **返回**：成功返回 `{ ok: true, ... }`；失败抛错（`invalid-input` / `invalid-config` / `not-found` / `conflict` / `forbidden` / `storage-error` / `internal-error`），错误信息可直接给用户看。
+- **写操作**统一经 inbox 命令通道执行，与后台分发互斥。
+- 时间参数单位都是**毫秒**。
+
+## 工具表
+
+### `trigger_create`
+
+创建一个任务。参数：`trigger`（必填）、`scope?`、`name?`、`events?`、`filter?`、`actions?`、`delayMs?`、`maxPerDay?`、`maxTotal?`、`available?`、`deliveryHint?`。
+
+- `trigger` 结构见 [触发器类型](triggers.md)。
+- 创建**启用状态**的 shell/web 探针会先做可运行性预检；`available:false` 草稿不预检。
+- 全局任务不能 `sendPrompt`。
+- 返回 `{ ok:true, task: TaskView }`。
+
+```jsonc
+{ "trigger": { "type": "cron", "expression": "0 9 * * 1-5" },
+  "actions": [{ "kind": "sendPrompt", "template": "早会：{{time.date}}" }] }
+```
+
+### `trigger_delay`
+
+会话级一次性延迟唤醒（`after` + `sendPrompt`）。参数：`delayMs`（必填）、`prompt?`、`name?`、`filter?`。
+
+- 排期 clamp 1 秒 ~ 365 天；**每个会话最多一条** `after` 任务。
+- 触发后任务自动删除；重启后重新计时。
+- 返回 `{ ok:true, task, fireAtHint }`。
+
+### `trigger_update`
+
+修改任务（全量替换语义：内部读取当前任务 → 用 `patch` 覆盖 → 重建完整 spec 提交）。参数：`taskId`（必填）、`patch`（必填，至少一个字段）、`scope?`。
+
+- `patch` 可改：`available`/`name`/`events`/`filter`/`actions`/`delayMs`/`maxPerDay`/`maxTotal`/`deliveryHint`/`trigger`（`trigger` 需给该类型的完整配置）。
+- 探针任务在 **shell 命令 / web URL 变化**或**从停用改启用**时重新预检；只改名/停用/改过滤不预检。
+- 修改后 `version+1`，在途触发会被丢弃。
+- 返回 `{ ok:true, task }`。
+
+### `trigger_delete`
+
+删除任务。参数：`taskId`（必填）、`scope?`。返回 `{ ok:true, taskId, deleted:true }`。一次性任务触发后通常自动删除，无需手动清理。
+
+### `trigger_get`
+
+查询任务。参数：`taskId?`、`scope?`、`availableOnly?`、`triggerType?`、`limit?`（默认 50，范围 1~200）、`offset?`。
+
+- 省略 `taskId`：列表（按 taskId 排序；可按是否启用、触发类型过滤）。
+- 提供 `taskId`：详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、运行状态与**下次触发时间**）。
+- 返回 `{ ok:true, items, total, hasMore }` 或 `{ ok:true, task }`；详情不存在 → `not-found`。
+
+### `trigger_record_list`
+
+查询执行记录（新→旧）。参数：`taskId?`、`result?`（`executed`/`skipped`/`delayed`/`error`）、`from?`/`to?`（毫秒时间戳）、`limit?`/`offset?`、`scope?`。返回 `{ ok:true, items, total, hasMore }`。字段与排查方法见 [执行记录](pools-records-ui.md#执行记录)。
+
+### `trigger_var`
+
+变量二级菜单。参数：`op`（必填：`get`/`list`/`set`）、`name?`、`value?`、`taskId?`、`includeGlobal?`、`scope?`。
+
+- `get`：读单个（不存在 `value:null`）。
+- `list`：列可见变量（名字带作用域前缀）；缺省合并 global（需授权），`includeGlobal:false` 只列当前会话（免授权）。
+- `set`：写变量（`name`+`value` 必填；`value:null` 删除）；值只允许标量。
+- 手动 `set` **不会**触发 `variable` 触发器（变量事件只在任务动作链内产生）。
+
+### `trigger_pool`
+
+内容池二级菜单。参数：`op`（必填：`list`/`get`/`create`/`delete`/`entry_set`/`entry_delete`/`preview`）、`kind`（必填：`prompt`/`event`）、`name?`、`id?`、`value?`、`weight?`、`count?`。
+
+- `entry_set`：不传 `id` 新建，传 `id` 更新；`weight` 缺省 1。
+- `preview`：试抽（`count` 缺省 1，范围 1~100）。
+- 查看（list/get/preview）免授权；写操作需要用户授权。
+
+### `trigger_security`
+
+安全白名单。参数：`op`（必填：`get`/`update`）、`patch?`。
+
+- `get`：读 `shellWhitelist`/`webWhitelist`/`fakeIpCidrs`。
+- `update`：**整体替换**提供的数组（未提供的字段保持不变；要先 `get` 再连同原有项一起提交，不能追加）；合法性与形状由安全模块校验。
+- 读写都需要用户授权。创建/修改探针遇到白名单错误时，按错误信息用 `get` 读出当前数组、`update` 整体替换加入条目。
+
+## 错误码
+
+| code | 含义 |
+|---|---|
+| `invalid-input` | 参数/作用域/越权写/第二次 delay 等 |
+| `invalid-config` | 触发器配置非法；或探针不可运行（白名单/沙箱/静态 SSRF） |
+| `not-found` | 任务不存在或不属于该 scope |
+| `conflict` | 版本/状态冲突（如运行中的变更） |
+| `forbidden` | 没有权限或功能不可用 |
+| `storage-error` | 磁盘读写失败 |
+| `internal-error` | 内部错误（预检自身异常等），可重试或反馈 |
+
+## 与内置 `schedule_*` 的区别
+
+- `schedule_*` 只能"到点给会话发一条提示词"。
+- `trigger_*` 支持 8 种触发方式、过滤、动作链、变量、内容池、执行记录与 Web 管理页。
+- 定时提醒两种都能做；需要事件/变量/探针触发或动作链时用 `trigger_create`。

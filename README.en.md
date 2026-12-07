@@ -273,5 +273,7 @@ This project was created through **collaboration between the author and DeepSeek
 
 ## Docs and license
 
+- **User guide**: [`docs/usage/`](docs/usage/README.md) — trigger types, filter/action expressions, scopes and session variables, probes and security, pools/records/Web UI, tool reference.
+- **Version compatibility**: [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) — plugin ↔ DSH version matrix, upgrade and re-verification steps.
 - Backend design: `docs/backend/`; frontend design: `docs/frontend/`; implementation notes: `notes/` (local working notes, not committed).
 - License: MIT (see `package.json`).

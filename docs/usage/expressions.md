@@ -1,0 +1,150 @@
+# 过滤表达式与动作表达式
+
+dsh-trigger 用同一套**表达式引擎**做三件事：任务的 `filter`（过滤）、探针的 `condition`（条件）、任务的 `actions`（动作）。两者模式不同：**filter/condition 只读**，**action 可以赋值和调用特殊函数**。
+
+## 值模型
+
+- 只允许标量：`null`、`boolean`、`number`（有限数）、`string`；没有对象/数组字面量。
+- 变量不存在、值为 `undefined`、空 `${}` → **None**（即 `null`）。
+- 字符串可用单/双引号，支持常见转义（如 `\"`、`\\`、`\n`、`\uXXXX`）。
+- 变量名首字符为字母/下划线，其余可为字母、数字、`_`、`.`；区分大小写。
+- 注释：按设计不支持注释语法；需要说明请写在任务名或外部文档里。
+
+## 运算符与优先级
+
+从低到高：
+
+| 优先级 | 运算符 | 说明 |
+|---|---|---|
+| 1 | `\|\|` | 逻辑或（短路） |
+| 2 | `&&` | 逻辑与（短路） |
+| 3 | `\|` | 按位或 |
+| 4 | `^` | 按位异或 |
+| 5 | `&` | 按位与 |
+| 6 | `==` `!=` | 相等/不等（类型严格：不同类型不相等） |
+| 7 | `<` `<=` `>` `>=` | 数值比较 |
+| 8 | `+` `-` | 加/减 |
+| 9 | `*` `/` `%` | 乘/除/取模 |
+| 前缀 | `!` `-` `~` | 逻辑非/取负/按位取反 |
+
+- 括号 `()` 可改变优先级；函数调用 `name(...)`。
+- 赋值 `=` **只在 action 模式**出现；filter 模式出现 `=` 直接语法错误。
+- 没有隐式类型转换（除了 `+` 的数字相加、字符串拼接按类型严格处理；`1 && true` 是类型错误）。
+- 除零、非数字参与算术 → 运行期类型错误，本次任务记为 `error`。
+
+## None 规则（重点）
+
+引擎的 None 语义是"传染"的：
+
+| 场景 | 结果 |
+|---|---|
+| 任一操作数/参数求值为 None | 整个表达式（非赋值节点）结果 None |
+| 函数参数为 None | 不调用函数，返回 None |
+| `None == None` / `None != "x"` / `!None` | None（filter 最终按 false 处理） |
+| `None + 1` | None |
+| `false && None` | `false`（右侧短路，不求值） |
+| `true \|\| None` | `true`（右侧短路） |
+| `None \|\| true` | None（左侧 None 污染，尽管继续求右侧） |
+| filter/condition 顶层结果 None | **不通过**（false） |
+| 模板中表达式结果 None | 渲染为空串 |
+
+**推论（常见坑）**
+
+- `x != null` / `x == null` **永远不会通过**——比较结果本身是 None。判空用 `len(x) > 0`、`contains(...)`，或两个变量比较。
+- 变量不存在即 None，所以 `probe.stdout != lastProbe.stdout` 在首轮（`lastProbe.*` 为空）不会误触发。
+- 只有 `&&`/`\|\|` 短路；不要依赖其他运算的"提前失败"。
+
+## 过滤表达式（`filter`）
+
+- 必须是**单个表达式**；顶层结果严格为 `true` 才算通过（`false`/None/其它类型都不通过）。
+- 只读：不能赋值、不能调用特殊函数（`sendEvent`/`sendPrompt`/`sentEventPool`）；`promptPool()` 是纯函数，可用。
+- 可读：任务字段（`taskId`/`sessionId`/`taskName`/`triggerEvent`）、任务状态（`executedToday`/`executedTotal`/`lastActionTime`）、触发期 `vars`（探针的 `probe.*`/`lastProbe.*`）、会话/全局变量、`time.*`。
+- 创建任务时就编译；语法/未知函数在创建期即报错。
+
+```jsonc
+"filter": "time.isWorkday == true && time.hour >= 9"
+"filter": "probe.ok == true && contains(probe.stdout, \"UP\")"
+"filter": "count > 0"                          // 读取会话/全局变量
+```
+
+## 动作表达式（`actions`）
+
+动作数组的每一项会被渲染成一段表达式语句，也可直接用 `expression` 写源码。action 模式：
+
+- 由 `;` 分隔的多条语句，按顺序执行；最后一条的值为整体结果。
+- **赋值**：`name = expression`（写变量，规则见 [作用域与变量](scopes-variables.md)）。
+- **特殊函数**（仅 action）：`sendEvent(name)`、`sentEventPool(name, count?)`、`sendPrompt(template)`。
+- 普通函数：内置只读函数 + `promptPool(name)`。
+- 创建期校验：赋值目标只读名/跨作用域越权、全局任务的 `sendPrompt`、`sentEventPool` 的字面量参数、字面量模板语法，都会在创建时拒绝；变量参数留到运行期校验。
+
+动作糖（工具/UI 里更常用）：
+
+| 动作糖 | 等价表达式 |
+|---|---|
+| `{ "kind":"sendPrompt", "template":"…" }` | `sendPrompt("…")` |
+| `{ "kind":"sendEvent", "event":"x" }` | `sendEvent("x")` |
+| `{ "kind":"sentEventPool", "pool":"p", "count":2 }` | `sentEventPool("p", 2)` |
+| `{ "kind":"setVar", "name":"flag", "expression":"1" }` | `flag = 1` |
+| `{ "kind":"expression", "source":"…" }` | 原样拼入 |
+
+### 模板与 `{{ }}`
+
+`sendPrompt` 的参数是**模板**：`{{ ... }}` 内的表达式求值后转字符串，None → 空串。
+
+```jsonc
+"actions": [{ "kind": "sendPrompt",
+  "template": "任务 {{taskName}} 触发：{{time.date}} {{time.weekdayName}}，今日已执行 {{executedToday}} 次" }]
+```
+
+**单遍渲染**：模板只渲染一次。池内文案含变量时，正确写法是
+
+```jsonc
+{ "kind": "sendPrompt", "template": "{{promptPool(\"greeting\")}}" }  // 池原文被当作纯文本插入，变量不会二次展开
+// 推荐：
+{ "kind": "expression", "source": "sendPrompt(promptPool(\"greeting\"))" }
+```
+
+后者把池条目原文作为 `sendPrompt` 的模板参数再渲染一次；两种写法**不等价**，不要混用。
+
+## 内置函数
+
+全部是纯函数，错误输入返回 None（不抛错）；调用方注入的同名函数可覆盖。
+
+| 函数 | 行为 |
+|---|---|
+| `len(s)` | 字符串长度；非字符串 → None |
+| `lower(s)` / `upper(s)` / `trim(s)` | 字符串变换 |
+| `contains(s, part)` / `startsWith(s, p)` / `endsWith(s, p)` | 子串判断 |
+| `number(x)` | 十进制字符串/数字 → 数字；其它 → None |
+| `string(x)` | 数字/布尔/字符串 → 字符串 |
+| `abs(n)` / `min(...)` / `max(...)` | 数值函数 |
+| `promptPool(name)` | 从提示词池抽一条原文（filter/action/模板均可用；空池 → None） |
+
+## `time.*`（每次触发的本地时间快照）
+
+| 变量 | 值 |
+|---|---|
+| `time.year/month/day` | 数字（month 1–12） |
+| `time.hour/minute/second` | 数字 |
+| `time.weekday` | 1=周一 … 7=周日 |
+| `time.date` | `YYYY-MM-DD` |
+| `time.weekdayName` | `mon`…`sun`（小写英文） |
+| `time.timestamp` | 触发时刻的毫秒时间戳 |
+| `time.slot` | 时间段，见下表 |
+| `time.isWorkTime` | `slot` 是否 `work_morning`/`work_afternoon` |
+| `time.isWorkday` | 是否工作日（含调休上班的周末） |
+| `time.isHoliday` | 是否中国法定节假日 |
+| `time.holiday` | 节假日名称，非节假日 None |
+| `time.holidayKnown` | 该年份节假日数据是否已收录 |
+
+`time.slot` 区间（本地时间，左闭右开）：`sleep` 23:00–07:30、`dawn` 07:30–08:30、`work_morning` 08:30–12:00、`lunch` 12:00–13:30、`work_afternoon` 13:30–17:30、`evening` 17:30–19:00、`dinner` 19:00–20:00、`night` 20:00–23:00。
+
+节假日数据来自社区维护的 holiday-cn（运行时抓取+缓存）；数据缺失年份 `holidayKnown=false`，此时 `isHoliday` 不可靠，建议配合 `isWorkday` 使用。
+
+## 另外可读的触发期变量
+
+- 时间触发/事件触发：`triggerEvent`（事件触发时为完整事件名，否则 None）。
+- 探针触发：`probe.*` 与上一轮 `lastProbe.*`（字段见 [探针与安全](probes-security.md)）。
+- 任务状态：`executedToday`、`executedTotal`、`lastActionTime`。
+- 任务字段：`taskId`、`sessionId`、`taskName`。
+- 变量与作用域前缀：见 [作用域与变量](scopes-variables.md)。

@@ -1,0 +1,130 @@
+# 触发器类型
+
+一条任务由 `trigger`（必填）+ 可选过滤/延时/动作/限额组成。本文按触发方式说明字段、语义与限制；探针的安全细节见 [探针与安全](probes-security.md)。
+
+## 任务级字段
+
+| 字段 | 说明 |
+|---|---|
+| `trigger` | 必填，判别结构 `{ type, ... }`，见下 |
+| `name` | 显示名（可省） |
+| `available` | 是否启用，缺省 `true`。停用任务不排期；显式 `available:false` 创建不跑探针预检，启用时再检 |
+| `events` | 额外监听的事件名数组（任意触发类型的任务都可以被事件触发，见 [event](#event)） |
+| `filter` | 过滤表达式源码（只读），顶层严格为 `true` 才通过；缺省不过滤 |
+| `actions` | 动作数组（`sendPrompt`/`sendEvent`/`sentEventPool`/`setVar`/`expression`），按顺序执行 |
+| `delayMs` | 触发且过滤通过后再等多久执行；到点会**再过滤一次**；clamp 1s ~ 24h |
+| `maxPerDay` / `maxTotal` | 每日/累计执行次数上限（正整数）；只拦本次执行，不删任务 |
+| `deliveryHint` | 投递提示词时是否加 `[TRIGGER DELIVERY]` 围栏，缺省 `true` |
+
+**通用语义**
+
+- 触发器配置是**严格 allowlist**：不认识的字段直接拒绝（`invalid-config`）。
+- 一次性触发（`at`/`after`/`once` 探针）触发后任务自动删除；若配了 `delayMs`，收尾延后到延时唤醒消息。
+- 停机/重启：`at` 过期不补发；`after` 从重启时刻重新计时；`cron`/`periodic` 从下一个未来点开始；在途 `delayMs` 唤醒丢弃。
+- 一次分发内每种事件最多分发一次、每个任务最多执行一次；链式事件分发有轮次上限（配置 `maxRounds`，默认 64）。
+- 时区：`at`/`cron` 用本地 wall-clock；默认宿主时区，可在插件配置 `timeZone` 指定 IANA 时区。
+
+## `at`
+
+```jsonc
+{ "type": "at", "at": "2026-12-08T09:00:00" }   // 本地时间（秒级）
+{ "type": "at", "relativeMs": 600000 }           // 相对现在 10 分钟
+```
+
+- `at` 与 `relativeMs` **二选一**；`at` 必须是未来时间（过期直接拒绝创建）。
+- 单次触发；DST 跳变中不存在的本地时间会被跳过，重复时间只取较早的一次。
+
+## `after`
+
+```jsonc
+{ "type": "after", "delayMs": 1800000 }
+```
+
+- 单次触发；`delayMs` clamp **1s ~ 365 天**。
+- **每个会话最多一条 `after` 任务**（含用 `trigger_create` 建的；`trigger_delay` 就是它）。需要多条相对定时用 `at` + `relativeMs`。
+- 相对语义：重启后重新计时。
+
+## `periodic`
+
+```jsonc
+{ "type": "periodic", "intervalMs": 3600000 }
+{ "type": "periodic", "intervalMs": 7200000,
+  "random": { "kind": "uniform", "minMs": 5400000, "maxMs": 9000000 } }
+```
+
+| 字段 | 说明 |
+|---|---|
+| `intervalMs` | 正整数，clamp **1s ~ 24h**，缺省 60s |
+| `jitterMs` | 在间隔上叠加 `uniform(-jitterMs, +jitterMs)`，需 `0 <= jitterMs <= intervalMs` |
+| `random` | 随机分布替代固定间隔：`{kind:"uniform",minMs,maxMs}` / `{kind:"normal",meanMs,stddevMs}` / `{kind:"exponential",meanMs}` |
+
+- 每次重新排期时按分布重新采样（`random` 存在时 `intervalMs` 只作兜底）；采样结果非有限/非正时回退 `intervalMs`。
+- 同时给 `random` 和 `jitterMs`：先采样再叠加抖动。
+- 非单次；重启后从现在重新起算，不补停机期间的点。
+- 旧版独立的 `random` 触发类型已删除（历史任务读取时自动迁移为 `periodic` + `random` 分布）。
+
+## `cron`
+
+```jsonc
+{ "type": "cron", "expression": "0 9 * * MON-FRI" }   // 也可写 0 9 * * 1-5
+```
+
+- 5 字段：`分 时 日 月 周`；支持 `*`、数字、范围 `a-b`、列表 `a,b`、步长 `*/n`、`a-b/n`；周 0/7 = 周日。
+- **不支持**秒字段、`@reboot`、`?`、`L`、`W`、`#`。
+- 日/周同时受限时按 **OR** 匹配（`*` 才算未限定；`*/n`、`a,b` 都算受限）。
+- 单次=false；搜索上限 4 年；停机期间错过的点不补；DST 不存在的时间跳过。
+
+## `event`
+
+```jsonc
+{ "type": "event", "events": ["mail.received"] }              // 裸名 = 任务所在作用域
+{ "type": "event", "events": ["global/weather", "sys/build.failed"] }
+```
+
+- 事件名：裸名 = 任务作用域（会话任务 → `<sid>/x`，全局任务 → `global/x`）；也接受 `global/…`、`<sid>/…`、`sys/…` 显式跨作用域。
+- 空数组合法 = 永不触发（可先建占位任务）。
+- 监听支持**点分层次前缀**：监听 `global/weather` 会收到 `global/weather.rain`。
+- 内置系统事件（会话级）：宿主 `session/disposed` → `<sid>/session.stopped`；`agent/error` → `<sid>/agent.error`。
+- 任意类型的任务都可以通过任务级 `events` 字段监听事件（不限于 `type:"event"`）。
+- 事件只做反查分发，没有定时槽；`nextAt` 恒为 `null`。
+
+## `variable`
+
+```jsonc
+{ "type": "variable", "name": "buildDone" }
+```
+
+- 监听**本任务作用域**的 `var:<name>` 变量变更事件；等价于在 `events` 里写 `var:<name>`（裸名，作用域按任务）。
+- **触发条件**：只由任务动作链里的 `setVar` 产生（删除变量 `setVar(null)` 同样产生事件）。手动 `trigger_var set` 或 Web 变量页改值**不会触发**。
+- 跨作用域监听变量请用显式 `event`：`{ "type":"event", "events":["global/var:buildDone"] }`。
+- 变量名规则见 [作用域与变量](scopes-variables.md)。
+
+## `shell` / `web`（探针）
+
+```jsonc
+{ "type": "shell", "command": "systemctl is-active nginx", "cwd": "/",
+  "intervalMs": 60000, "timeoutMs": 5000,
+  "condition": "probe.ok == true", "once": false,
+  "burst": { "intervalMs": 10000, "windowMs": 300000 } }
+
+{ "type": "web", "url": "https://example.com/health",
+  "intervalMs": 60000, "timeoutMs": 5000, "maxBytes": 65536,
+  "condition": "probe.status == 200 && contains(probe.body, \"OK\")" }
+```
+
+| 字段 | shell | web | 说明 |
+|---|---|---|---|
+| `command` | ✓ | — | 命令字符串（不经 shell；受命令白名单约束） |
+| `cwd` | ✓ | — | 绝对路径；不能在 `/tmp` 下；沙箱内执行 |
+| `url` | — | ✓ | 仅 http(s)，需公网可达且命中 web 白名单 |
+| `intervalMs` | ✓ | ✓ | 轮询间隔，clamp **1s ~ 24h**，缺省 60s |
+| `timeoutMs` | ✓ | ✓ | 单次执行超时（B03 clamp） |
+| `maxBytes` | — | ✓ | 响应体上限（超出截断，不算失败） |
+| `condition` | ✓ | ✓ | 命中条件（filter 表达式，可读 `probe.*`/`lastProbe.*`/`time.*`） |
+| `once` | ✓ | ✓ | 命中一次后停止轮询并删除任务，缺省 `false` |
+| `burst` | ✓ | ✓ | 命中后进入更短间隔的突发窗口（`intervalMs`/`windowMs`） |
+
+- 默认 condition：shell `exitCode === 0 && !timedOut`；web `2xx && !timedOut`。
+- 轮询不重叠（同一任务同时最多一个探针在飞）；探针失败/超时只记录并继续下一轮。
+- **创建期可运行性预检**（启用状态）：命令不在白名单、bwrap 沙箱不可用、web URL 被静态 SSRF 拦截 → 直接拒绝创建并提示修复方式；`available:false` 草稿不预检。
+- 详细字段、条件与安全模型见 [探针与安全](probes-security.md)。

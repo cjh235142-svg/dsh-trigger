@@ -26,6 +26,22 @@ B20 Remote + Web 客户端框架、页面拆分、槽位、接口接入点与批
 - 验收：`frontend/P8-收尾与验收详细设计.md` §5（回归/构建 SHA/冒烟/人工待验收清单）；可重复冒烟 `node scripts/smoke-browser.mjs`（需归档 jsdom/React/esbuild，缺失时 SKIP）
 - P9（全局/会话分离重构，已实现）：`frontend/P9-全局与会话分离重构详细设计.md`（**上下文恢复先读 §14 当前实现清单**；与 P3–P8 冲突处以 P9 为准）
 
+## 使用文档（`usage/`）
+
+面向使用者/agent 的操作手册（怎么用、坑在哪）：
+
+- 索引与 5 分钟上手：`usage/README.md`
+- 触发器类型：`usage/triggers.md`
+- 过滤表达式与动作表达式：`usage/expressions.md`
+- 作用域与变量（含会话级变量）：`usage/scopes-variables.md`
+- 探针与安全（shell/web、白名单、SSRF、创建期预检）：`usage/probes-security.md`
+- 内容池、执行记录与 Web 界面：`usage/pools-records-ui.md`
+- 9 个工具速查：`usage/tools-reference.md`
+
+## 版本兼容性
+
+- `COMPATIBILITY.md`：插件版本 ↔ DSH 版本兼容矩阵、升级/复验步骤、alpha 版本检查结果。
+
 ## 约定
 
 - 文档与代码行为必须一致；实现偏差写回对应设计文档（"偏差记录"小节）。

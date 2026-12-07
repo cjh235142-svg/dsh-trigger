@@ -1,0 +1,82 @@
+# DSH 版本兼容性
+
+本文记录 **dsh-trigger 插件版本 ↔ DeepSeek Harness（DSH）版本**的兼容关系，以及升级/复验方法。
+
+- 最后核对：**2026-12-07**（本机 web profile，`link:` 安装）
+- 插件版本：`0.1.0`（见 `package.json`）
+- 本文只覆盖 Host 插件；浏览器端 bundle 的入口装饰在 DSH Web 版本变化时可能受影响，见下方"残余风险"。
+
+## 兼容矩阵
+
+| DSH 版本 | 状态 | 说明 |
+|---|---|---|
+| `0.2.2-rc.1` | ✅ **已验证**（当前基线） | 插件开发与实机运行基线；全量测试 1943/1943；本机 dsh-web 正在此版本上运行插件 |
+| `0.2.2-rc.5` | ✅ 预期兼容（未单独实机跑） | 同 0.2.2 线：`node >=24.9.0`；宿主依赖（cordis ~4.1.0 / schemastery ~3.19.0）与 rc.1 同大版本。升级后重跑 `npm run link-host-deps` + 重载插件即可 |
+| `0.2.3-alpha.4` | ⚠️ **插件 API 层兼容**，整机升级有前置条件 | 见下方"0.2.3-alpha 检查结果"；需 Node ≥24.22.3，未做 alpha 下浏览器 UI E2E |
+| 其他 `0.2.x`（0.2.0/0.2.1） | ❓ 未验证 | 未测试；按 0.2.2 线的宿主 API 推测大概率可用，使用前请自行跑测试/冒烟 |
+| 旧插件时代（dsh-trigger 0.6.2） | ❌ 数据不兼容 | 0.1.0 是重写版：旧 `~/.dsh/storages/trigger.json` 不迁移；旧版 skill/工具形态也不同 |
+
+> 插件的 `engines.node` 是 `>=24.9.0`；DSH 自身的 Node 要求随版本变化（0.2.3-alpha 为 `^24.22.3 || >=26.13.1`）。
+
+## 0.2.3-alpha 检查结果（2026-12-07）
+
+**方法**：在 scratch 中安装 alpha 的 6 个宿主包（`schemastery@3.20.0-alpha.3`、`cordis@4.2.0-alpha.3`、`dsh-tools/dsh-llm/dsh-home-paths/dsh-typert-protocol@0.2.3-alpha.4`），临时把本仓库 `node_modules/@deepseek-ai/*` 指向 alpha 后：
+
+- `import('./src/entry/index.js')` 成功（`name/inject/Config/apply` 正常）；
+- 全量测试 **1943/1943 通过**；
+- 用 alpha 的 `defineTool` 实际校验 9 个工具定义：**9/9 被接受**；
+- 测试后软链已恢复，运行中的 dsh-web 未受影响。
+
+**契约核对（alpha 中仍保持）**：
+
+| 契约 | 结论 |
+|---|---|
+| `cordis` Context `get/on/emit/effect/logger`、`Service` | 兼容（4.2.0-alpha.3） |
+| 服务键 `agents` / `sessions` / `tools` / `typert` | 不变 |
+| `agents.get(id)` → `Agent{.session,.followup()}`、`sessions.list()/flush()` | 不变 |
+| `tools.register(definition)`、`defineTool` | 兼容（alpha 只新增可选 `environment/guidance`） |
+| `tools/pre-execute` waterfall `(exec, next)`、决策 `allow/ask/deny` | 不变（插件授权层依赖） |
+| `dsh-llm.createUserMessage({content, source})` | 不变 |
+| `dsh-typert-protocol`：`RemoteError`、`TypertRemoteService`、`register(contribution)`、`TypertContribution` | 兼容；`RemoteError` 基类由 `Error` 改为 `HarnessError`（插件按 `code/isDSHRemoteError` 结构化判断，不受影响） |
+| 宿主事件 `session/disposed`、`agent/error`、`tools/pre-execute` | alpha 均存在 |
+| 插件 manifest `dsh.bundle.patch`、`insert` patch、`dsh.client.platform/inject`、`exports["./client"]`、`__ModuleLoader__` | alpha 仍支持 |
+| 客户端服务 `remote/slots/locale/sidebarRight/sidebarRightTabs/uiConversation/sessions/layout/uiWorkspace` | alpha 中均有提供 |
+| 插件使用的 slot（`main`、`sidebar.panellist`、`sidebar.right.pane.tab`、`conversation.session.header.utilities`、`sidebar.session.row.*` 等） | alpha 中存在 |
+
+**alpha 升级前置/注意事项**：
+
+1. **Node 必须 ≥24.22.3**（或 26.13+）：alpha 的 `engines` 会拦当前 24.22.2。
+2. 升级后必须重跑 `npm run link-host-deps`（link 插件按真实路径解析宿主包）。
+3. 插件 `package.json` 声明 `@deepseek-ai/schemastery: ^3.19.0`，alpha 宿主是 `3.20.0-alpha.3`（pre-release 不满足该 range）。link 安装 + link-host-deps 时用的是宿主那份，实测正常；若改为普通 npm 安装，建议同步提升该声明。
+4. **残余风险**：未在 alpha 的真实 `dsh web` 中做浏览器 UI E2E（入口装饰/chip/面板），alpha 仍可能继续变更。
+
+## 升级 / 复验步骤
+
+```bash
+# 1) 升级 DSH（按官方方式；Node 版本需满足目标 DSH 的 engines）
+# 2) 重新链接宿主依赖（DSH 升级/重装后必做）
+cd <REPO>
+npm run link-host-deps
+
+# 3) 静态检查 + 全量测试
+npm run check
+npm test
+
+# 4) 重载插件（GUI 插件开关关/开；或重启 dsh-web），然后冒烟：
+#    - 全局触发器页能打开、列表/记录/变量/池/安全各 tab 正常
+#    - trigger_get 能列任务、trigger_create 能建普通任务
+#    - 创建一个未在白名单的 shell 探针应被拒绝并提示配置白名单
+```
+
+**升级后快速排查**：
+
+- 插件激活失败（GUI 提示 `1 entry did not activate`）：先确认 `node_modules/@deepseek-ai/*` 软链存在且指向当前 DSH 安装；在仓库里执行
+  `node --input-type=module -e "await import('./src/entry/index.js')"` 看具体缺哪个包。
+- 工具/UI 不出现：看 dsh-web 日志里 `dsh-trigger` 相关错误；确认 profile 的 `bundles` 含 `dsh-trigger`、依赖是 `link:`。
+- 客户端改动需 `npm run build:client` 并刷新浏览器；仅 Host 代码改动重载插件即可。
+
+## 版本策略
+
+- 插件不硬编码 DSH 版本号，而是**能力检测 + 兼容退化**：例如注入的 `security` 缺少预检方法时退化为不预检；宿主缺少 typert 时跳过 Remote 装配。
+- 宿主依赖不写进 `dependencies`（仅 `schemastery` 作为 Config schema 依赖），其余通过 `link-host-deps` 复用 DSH 安装内的同一份包，避免双实例。
+- 每次 DSH 升级后按上面的复验步骤跑一遍，并把结论更新到本文件的兼容矩阵。

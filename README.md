@@ -273,5 +273,7 @@ npm run stress       # 压力
 
 ## 文档与许可
 
+- **使用手册**：[`docs/usage/`](docs/usage/README.md) —— 触发器类型、过滤/动作表达式、作用域与会话级变量、探针与安全、内容池/执行记录/Web 界面、工具速查。
+- **版本兼容性**：[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) —— 插件版本 ↔ DSH 版本兼容矩阵、升级与复验步骤。
 - 后端设计：`docs/backend/`；前端设计：`docs/frontend/`；测试与实施记录：`notes/`（本地工作笔记，不入库）。
 - License：MIT（见 `package.json`）。
