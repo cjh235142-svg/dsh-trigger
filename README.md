@@ -1,0 +1,192 @@
+# dsh-trigger
+
+DeepSeek Harness（DSH）的**任务式触发器** Host 插件：在后台按时间、事件、变量或探针条件执行动作 —— 给会话发提示词（提醒/唤醒）、发事件、写变量、从内容池随机抽文案，并提供过滤表达式、任务级延时、执行次数限额、执行记录与 Web 管理页。
+
+当前版本 **0.1.0**（重写版）。与旧 0.6.2 不兼容：旧 `~/.dsh/storages/trigger.json` 不会被迁移。
+
+> 内置的 `schedule_*` 只能"到点给会话发一条提示词"。本项目是完整的后台自动化引擎：多种触发方式 + 过滤 + 动作链 + 变量/池 + 探针。
+
+## 它解决什么问题
+
+- 每天 9:00 提醒/汇总；工作日早会提示。
+- 每 5 分钟检查一个命令输出或一个 URL，命中条件时通知我，并可自动停止。
+- 等某个事件到达、或某个变量变成期望值后继续处理。
+- 每 2 小时随机从一组文案里抽一句发出来。
+
+## 核心概念
+
+一条**任务** = 触发器（`trigger`）+ 可选过滤表达式（`filter`）+ 可选任务级延时（`delayMs`）+ 动作数组（`actions`）+ 次数限额（`maxPerDay` / `maxTotal`）。
+
+| 触发类型 | 说明 |
+|---|---|
+| `at` | 一次性，指定本地时间 `at` 或相对毫秒 `relativeMs` |
+| `after` | 一次性，相对延迟；每个会话最多一条（`trigger_delay` 就是它） |
+| `periodic` | 固定间隔，可带随机分布（uniform / normal / exponential） |
+| `cron` | 5 字段 cron（本地时区，不支持秒） |
+| `event` | 监听事件名（裸名=任务会话作用域，可显式跨作用域） |
+| `variable` | 监听变量变化（只在任务动作链写入时触发） |
+| `shell` | 轮询 shell 命令（bwrap 只读沙箱 + 命令白名单） |
+| `web` | 轮询 http(s) URL（公网 GET + URL 白名单 + SSRF 防护） |
+
+动作按顺序执行：`sendPrompt`（发提示词，全局任务不支持）、`sendEvent`、`sentEventPool`（随机发事件）、`setVar`（写变量）、`expression`（自定义表达式）。
+
+其它：
+- **作用域**：当前会话 / `global` / 指定会话 id；跨作用域读写需要用户授权。
+- **变量**：任务可在 `filter`/条件里读、在动作里写，用于计数、开关、保存最近结果等小状态。
+- **内容池**：提示词池（模板里 `promptPool("池名")` 抽取）与事件池，支持权重。
+- **执行记录**：每次触发是否执行/跳过/延迟及原因、错误、投递正文；记录保留 30 天，任务状态保留 7 天。
+
+## 探针与安全模型
+
+- **shell 探针**：命令不经过 shell，由插件解析成 argv；只允许白名单内命令（token 前缀匹配）；在 bwrap 只读沙箱中执行（tmpfs /tmp、独立 pid、超时杀进程组）。沙箱不可用时 shell 探针被禁用。
+- **web 探针**：只发 GET、只允许 http(s)；要求公网目标，内网主机名/非公网 IP 字面量直接拒绝；URL 白名单按 scheme/host/port/path 匹配；运行期逐跳校验 DNS/SSRF，重定向手动跟随。
+- **白名单默认全空 = 全部拒绝**（fail-closed），需要通过 Web「安全」页或 `trigger_security` 工具配置。
+- **创建期可运行性预检**：创建（启用状态的）shell/web 探针时，命令不在白名单、沙箱不可用、目标 URL 永远被 SSRF 拦截等"注定跑不起来"的情况会直接拒绝，并说明要改哪个白名单、怎么改。`available:false` 的停用草稿不预检，启用时再校验。
+- **启动恢复不预检**：安全策略事后收窄不会让已有任务消失或变得不可管理；运行期仍失败关闭并记录 `skipped(probe-error)`。
+
+## 安装与启用
+
+作为 DSH Host 插件（Cordis patch 插入 `id: dsh-trigger`），通过 profile 的 `package.json` 安装：
+
+```jsonc
+// ~/.dsh/profiles/web/package.json
+{
+  "dsh": { "profile": { "bundles": [/* ... */, "dsh-trigger"] } },
+  "dependencies": { "dsh-trigger": "link:/path/to/dsh-trigger" }
+}
+```
+
+首次安装、或 DSH 升级/重装后（link 安装按真实路径解析宿主包，仓库没有 `node_modules` 时会报 `ERR_MODULE_NOT_FOUND`）：
+
+```bash
+npm run link-host-deps   # 把宿主包软链到本仓库 node_modules/@deepseek-ai/
+```
+
+然后到 GUI「插件」页启用 `dsh-trigger`。
+
+- 只改 Host 代码（`src/**`，不含 `src/client/**`）：重载插件（GUI 插件开关关/开）或重启 dsh-web 后生效。
+- 改 Web 客户端（`src/client/**`）：先 `npm run build:client` 重建产物 `lib/client.js`，再刷新浏览器。
+- 配置项（Cordis `Config`）：`enabled`、`root`（存储根，默认 `~/.dsh/storages/dsh-trigger`）、`timeZone`（默认宿主时区）、`maxRounds`（事件链轮次上限）、`inboxQueueSize`、`calendarRefresh`。
+
+存储位置：`~/.dsh/storages/dsh-trigger/`（各作用域任务配置、按天状态/执行记录、池、安全策略、节假日缓存）。
+
+## 使用
+
+### 模型工具（9 个）
+
+| 工具 | 用途 |
+|---|---|
+| `trigger_create` | 创建任务（时间/事件/变量/探针触发） |
+| `trigger_delay` | 会话级一次性延迟唤醒（每会话最多一条） |
+| `trigger_update` | 修改任务（全量替换语义，只传要改的字段） |
+| `trigger_delete` | 删除任务 |
+| `trigger_get` | 查任务列表/详情（含下次触发时间、运行状态） |
+| `trigger_record_list` | 查执行记录（排错首选） |
+| `trigger_var` | 变量 get / list / set |
+| `trigger_pool` | 内容池与条目的增删改查、加权预览 |
+| `trigger_security` | 查看/修改 shell 命令白名单、web URL 白名单、fake-ip 代理段 |
+
+示例：
+
+```jsonc
+// 30 分钟后提醒我继续
+{ "delayMs": 1800000, "prompt": "30 分钟到了，继续。" }        // trigger_delay
+
+// 每天 9:00（仅工作日）提醒
+{
+  "trigger": { "type": "cron", "expression": "0 9 * * MON-FRI" },
+  "actions": [{ "kind": "sendPrompt", "template": "早会：{{time.date}} {{time.weekdayName}}" }]
+}                                                              // trigger_create
+
+// 每 60 秒检查服务，恢复时通知一次并停止
+{
+  "trigger": { "type": "shell", "command": "systemctl is-active my.service",
+               "intervalMs": 60000, "condition": "probe.ok == true", "once": true },
+  "actions": [{ "kind": "sendPrompt", "template": "my.service 已恢复" }]
+}
+
+// 等事件/变量变化
+{ "trigger": { "type": "event", "events": ["mail.received"] } }
+{ "trigger": { "type": "variable", "name": "mood" }, "filter": "mood == \"calm\"" }
+
+// 每 2 小时随机抽一条提示词池文案
+{
+  "trigger": { "type": "periodic", "intervalMs": 7200000,
+               "random": { "kind": "uniform", "minMs": 5400000, "maxMs": 9000000 } },
+  "actions": [{ "kind": "sendPrompt", "template": "{{promptPool(\"nudges\")}}" }]
+}
+```
+
+### Web 界面
+
+- **全局页**（侧栏 dsh-trigger 图标）：日历汇总、触发器列表、执行记录、变量、池、安全（白名单）。
+- **会话面板**（会话头部 ⏱ chip / 输入框左侧日历图标）：该会话的日历汇总、触发器列表、变量、执行记录。
+- 新建/编辑为原地弹窗；删除、池写、安全白名单写、跨会话/global 修改需要确认。
+- 页面**不自动刷新**：首次进入、UI 内写操作成功、或手动点刷新时重新取数；模型工具/后台执行产生的变化需要手动刷新。
+
+## 仓库结构
+
+```text
+src/
+  entry/          宿主入口（Cordis 插件、装配、配置、投递）
+  core/           基础：时钟、错误、路径、JSON、原子写、快照
+  contracts/      跨模块契约（常量、消息/接口 typedef）
+  timer/          定时器（最小堆 + 双槽 + 护栏）
+  expression/     过滤/动作表达式引擎（tokenizer/parser/evaluator/template）
+  task-model/     任务模型与配置 envelope
+  config-store/ state-store/ run-store/   任务配置、按天状态、执行记录存储
+  trigger-core/   触发器管理器与公共调度 helper
+  trigger-time/   时间类触发器（at/after/periodic/cron）
+  trigger-event/  事件/变量触发器
+  trigger-probe/  shell/web 探针触发器（轮询、条件、归一化）
+  security/       bwrap 沙箱、命令/URL 白名单、SSRF、策略存储
+  dispatch/       分发引擎（过滤→延时→动作→记录）
+  action-exec/    动作执行（表达式求值、变量写入、投递）
+  lifecycle/      创建/修改/删除命令管线、启动恢复、会话清理
+  inbox/          串行消息队列
+  tools/          9 个 trigger_* 模型工具与授权规则
+  ui-api/         Web 端 Remote API（全局页/会话面板数据）
+  client/         Web 客户端（React，构建产物 lib/client.js）
+docs/             后端/前端详细设计文档
+test/             单元/集成测试（node:test）
+scripts/          构建客户端、宿主依赖软链、冒烟脚本
+bench/            基准/压力测试
+```
+
+## 开发与测试
+
+要求 Node.js >= 24.9.0。
+
+```bash
+npm test             # 全量测试（node:test，离线：不跑真实命令/网络）
+npm run check        # 全部源文件 node --check 语法检查
+npm run build:client # 重建 Web 客户端产物 lib/client.js
+npm run link-host-deps
+npm run bench        # 基准
+npm run stress       # 压力
+```
+
+测试采用内存 fake 与注入桩（假 spawn/dns/http、假时钟、假定时器），不依赖外部服务。
+
+## 已知限制
+
+- 探针的 DNS 解析结果与重定向逐跳只能在运行期校验（创建期无法预知）；`cwd` 是否存在、目录与否也在运行期检查。
+- cron 只支持 5 字段（不支持秒/`@reboot`/`?`/`L W #`）。
+- 停机期间错过的一次性触发不补发；`after` 任务重启后按配置相对延迟重新计时。
+- 每个会话最多一条 `after` 任务；全局任务不能发提示词。
+- Web 页面不自动刷新（见上）。
+- 旧 0.6.2 数据不迁移。
+
+## 协作与免责声明
+
+本项目由**作者与 DeepSeek V4.1 Flash 协同创作**：
+
+- **作者**：负责整体需求与架构设计（功能取舍、模块划分、行为约定、验收）。
+- **DeepSeek V4.1 Flash**：编写全部代码（Host 侧与 Web 客户端），并按设计补充测试与文档。
+- **未经过人工逐行代码审计**。测试通过不等于安全审计；涉及 shell 执行、URL 访问、白名单/沙箱等安全敏感能力，请自行评估并做独立审计后再用于生产环境。
+- 本项目按 MIT 许可"按原样"提供，不附带任何明示或暗示的担保；使用风险由使用者自行承担。
+
+## 文档与许可
+
+- 后端设计：`docs/backend/`；前端设计：`docs/frontend/`；测试与实施记录：`notes/`（本地工作笔记，不入库）。
+- License：MIT（见 `package.json`）。

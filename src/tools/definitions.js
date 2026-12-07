@@ -306,7 +306,7 @@ export function createDefinitions(options) {
           actions: {
             type: 'array',
             items: { type: 'object', additionalProperties: true },
-            description: '动作糖数组：sendPrompt/sendEvent/sentEventPool/setVar/expression',
+            description: '动作数组，按顺序执行：发送提示词(sendPrompt)/发送事件(sendEvent)/从事件池抽取(sentEventPool)/写变量(setVar)/自定义表达式(expression)',
           },
           delayMs: { type: 'integer', description: '任务级触发后延时（毫秒）' },
           maxPerDay: { type: 'integer', description: '每日执行次数上限' },
@@ -336,7 +336,7 @@ export function createDefinitions(options) {
           delayMs: {
             type: 'integer',
             required: true,
-            description: '延迟毫秒数；排期时按 [1 秒, 365 天] clamp（B11）',
+            description: '延迟毫秒数；实际排期限制在 1 秒 ~ 365 天之间',
           },
           prompt: { type: 'string', description: '唤醒提示词；缺省使用内置文案' },
           name: { type: 'string', description: '任务显示名' },
@@ -422,7 +422,7 @@ export function createDefinitions(options) {
           taskId: { type: 'string', description: '任务 id；省略=列表，提供=详情' },
           availableOnly: { type: 'boolean', description: '列表：只看启用中的任务' },
           triggerType: { type: 'string', description: '列表：按触发类型过滤（如 cron/at）' },
-          limit: { type: 'integer', description: '列表分页大小，默认 50，clamp 1..200' },
+          limit: { type: 'integer', description: '列表分页大小，默认 50，范围 1~200' },
           offset: { type: 'integer', description: '列表分页偏移，默认 0，负数视为 0' },
         },
         output: JSON_OUTPUT,
@@ -482,7 +482,7 @@ export function createDefinitions(options) {
           },
           from: { type: 'integer', description: '起始时间（毫秒时间戳，含）' },
           to: { type: 'integer', description: '结束时间（毫秒时间戳，含）' },
-          limit: { type: 'integer', description: '分页大小，默认 50，clamp 1..200' },
+          limit: { type: 'integer', description: '分页大小，默认 50，范围 1~200' },
           offset: { type: 'integer', description: '分页偏移，默认 0' },
         },
         output: JSON_OUTPUT,
@@ -635,7 +635,7 @@ export function createDefinitions(options) {
           },
           value: { type: 'string', description: '条目内容（entry_set 必填）' },
           weight: { type: 'number', description: '条目权重（entry_set 可选，缺省 1，>= 0）' },
-          count: { type: 'integer', description: 'preview 抽取数量，缺省 1，clamp 1..100' },
+          count: { type: 'integer', description: 'preview 抽取数量，缺省 1，范围 1~100' },
         },
         output: JSON_OUTPUT,
         async execute(args, exec) {
@@ -726,7 +726,7 @@ export function createDefinitions(options) {
             type: 'object',
             additionalProperties: true,
             description:
-              'update 的补丁：shellWhitelist/webWhitelist/fakeIpCidrs（数组整体替换，缺省不动）',
+              'update 的补丁：shellWhitelist（shell 命令白名单）/webWhitelist（web URL 白名单）/fakeIpCidrs（fake-ip 代理地址段）；数组整体替换，未提供的字段保持不变',
           },
         },
         output: JSON_OUTPUT,
