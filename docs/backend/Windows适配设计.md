@@ -252,3 +252,30 @@ B1→B2 是解除 Windows 阻断的最小闭环；B5 之后 Windows 才能拿测
 - 覆盖 `存储模块设计.md`（B04）、`池存储设计.md`（B07）、`入口装配设计.md`（B00）中与平台相关的实现约束；
 - 与 `docs/COMPATIBILITY.md` 的 DSH 版本矩阵互补：那份写"DSH 版本兼容"，本设计写"操作系统兼容"；
 - COMPATIBILITY 里已记录 npm 包/入口 id 改名（`dsh-trigger-task`），Windows 支持矩阵按本设计补充。
+
+---
+
+## 附二：Windows 上 shell 探针的其余卡点（沙箱之外）
+
+bwrap 缺失只是第一层。逐项核过执行链路后，Windows 上要让 shell 探针可用，还有以下卡点（按"何时卡住"排序）：
+
+| # | 卡点 | 证据 | 影响 | 修法 | 量级 |
+|---|---|---|---|---|---|
+| 1 | **创建期 cwd 校验硬编码 POSIX** | `src/trigger-probe/shell.js`：`config.cwd.startsWith('/')` 否则 `invalid-config`；`src/security/index.js:resolveCwd` 默认 `'/'`、并有 `/tmp` 规则 | 只要任务写了 `cwd: "C:\\..."`，**创建期就被拒**，与沙箱无关 | 平台化：`path.isAbsolute`；`/tmp` 规则仅 POSIX 生效；默认 cwd 改为进程工作目录或显式必填 | 小 |
+| 2 | **白名单匹配大小写敏感** | `matchCommand` 逐 token `token === commandTokens[index]`（实测 `PING.EXE` 不匹配白名单 `ping.exe`） | Windows 命令名/路径大小写不敏感，用户白名单会"看起来配了却跑不了" | 平台化比较：win32 上 case-fold；可选 `.exe` 归一 | 小 |
+| 3 | **命令查找与扩展名** | `spawn(argv[0])` 不经 shell；Windows 的 `CreateProcess` 只自动补 `.exe`，`.cmd/.bat/.com`（`npm`、批处理）必须经 `cmd.exe`；`dir`/`echo` 等是内建命令没有 exe | 白名单写 `npm`、`dir` 直接 spawn 失败 | 明确"只支持 .exe"并给报错；或受限 `cmd /c`（会让"不经过 shell"的安全前提失效，需重审） | 中 |
+| 4 | **最小环境不适用于 Windows** | `minimalEnv()` 固定 `PATH=/usr/local/bin:/usr/bin:/bin`、`HOME=/tmp`、`LANG`；无 `SystemRoot/WINDIR/PATHEXT/TEMP/USERPROFILE` | 原生执行时命令找不到、部分系统工具起不来 | 为 win32 提供独立最小 env（SystemRoot、System32、PATHEXT…），仍不继承用户变量 | 中 |
+| 5 | **超时无法杀进程树** | `executeSandboxed` 超时用 `process.kill(-pid,'SIGKILL')`（POSIX 进程组）；Windows 无负 pid/进程组语义，`detached` 只是建新进程组，`child.kill()` 只杀直接子进程 | 超时后孙进程残留；bwrap 的 `--die-with-parent` 兜底在 Windows 不存在 | Job Object（需 native/FFI）或 `taskkill /T /F`（引入进程调用，要纳入白名单/审计） | 大 |
+| 6 | **输出编码** | `ShellResult.stdout/stderr` 固定 `Buffer.toString('utf8')`；Windows 控制台程序多为 OEM 代码页（中文系统 cp936） | 探针 condition 里的 stdout 正则/包含判断失效，运行记录乱码 | 按代码页解码（或要求显式 `chcp 65001`/PowerShell 设置 `[Console]::OutputEncoding`），文档写明限制 | 中 |
+| 7 | **控制字符策略限制表达力** | `parseCommand` 拒绝未加引号的 `` ; & \| > < ` $ ( ) { } ``；PowerShell 的 `$env:`、`(Get-Item …)` 等写法会被拒 | 能跑的命令面比 Linux 更窄；嵌套引号场景（`cmd /c` 包一层）更容易踩 | 保持现状（安全优先），文档给出"加引号"写法；不为 Windows 放宽 | 小 |
+| 8 | **沙箱状态机只有两态** | `security` 只返回 `'bwrap'` / `'unavailable'`；错误文案不分"平台不支持"与"bwrap 缺失" | UI/创建期错误提示不准确（"沙箱不可用" 在 Windows 是常态而非故障） | 状态枚举扩为 `bwrap | unavailable | unsupported-platform`，文案分开 | 小 |
+| 9 | **安全承诺变化** | 现有文档承诺"只读根 + tmpfs + 独立 pid + 不隔离网络"；Windows 原生执行 = **无任何隔离**，且继承用户全部权限 | 产品语义/授权模型变化：是否要求显式开关、是否每次执行都要确认、默认是否关闭 | 产品决策 + 复用现有 ask/deny 授权规则，安全文档与 UI 文案同步改 | 中（决策成本高） |
+| 10 | **测试与 CI** | shell 安全用例绑定 bwrap 参数、最小环境、`process.kill(-pid)` 语义 | Windows 上无法跑真实沙箱；现有用例只能全跳过，等于没有执行器测试 | 先抽 `Executor` 接口（bwrap / native），mock 执行器做语义测试；真实 Windows 执行另测 | 中 |
+
+**排序结论**：最先卡住的是 **#1（创建期 cwd）和 #2（白名单大小写）**——它们发生在创建/预检阶段，还没走到"没有 bwrap"这一步；#3/#4/#6 决定"能跑什么、跑出来对不对"；#5/#9 是需要立项重写执行器与安全语义的部分。
+
+**建议路径**（若 Windows shell 探针是刚需）：
+1. 先做 #1/#2/#8（小改动，让 Windows 上"创建 → 预检 → 拒绝/放行"的语义正确且可解释）；
+2. 再做 **执行器抽象**（`bwrap | native` 两实现），native 侧补 #3/#4/#5/#6；
+3. #9 作为产品开关（默认关闭 + 显式知情），文档明确"Windows native 模式无沙箱隔离"；
+4. 否则维持现状：Windows 上 shell 探针**失败关闭**，只做 #8 的文案修正。
