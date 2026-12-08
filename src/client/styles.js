@@ -1353,7 +1353,7 @@ export function injectStyles(documentObject = globalThis.document) {
   if (existing !== null && existing !== undefined) return () => {}
   const element = documentObject.createElement('style')
   element.id = STYLE_ELEMENT_ID
-  element.setAttribute('data-plugin', 'dsh-trigger')
+  element.setAttribute('data-plugin', 'dsh-trigger-task')
   element.textContent = STYLE_TEXT
   documentObject.head.appendChild(element)
   return () => {

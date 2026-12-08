@@ -113,8 +113,8 @@ function stripComments(source) {
 }
 
 test('namespaces are stable', () => {
-  assert.equal(NS, 'dsh-trigger')
-  assert.equal(MANAGER_NS, 'dsh-trigger.manager')
+  assert.equal(NS, 'dsh-trigger-task')
+  assert.equal(MANAGER_NS, 'dsh-trigger-task.manager')
 })
 
 test('zh and en expose exactly the same key set', () => {

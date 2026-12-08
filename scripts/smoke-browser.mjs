@@ -150,7 +150,7 @@ function loadClientModule() {
   sandbox.globalThis = sandbox
   vm.runInNewContext(source, sandbox, { filename: 'lib/client.js', timeout: 10000 })
   check(captured !== null, 'lib/client.js did not call window.__ModuleLoader__.load')
-  assert.equal(captured.id, 'dsh-trigger', 'module id')
+  assert.equal(captured.id, 'dsh-trigger-task', 'module id')
   assert.equal(typeof captured.factory, 'function', 'factory is a function')
 
   const requires = []
@@ -428,7 +428,7 @@ async function main() {
     const disposer = await module.exports.apply(ctx)
     assert.equal(typeof disposer, 'function', 'apply returns a disposer')
     assert.equal(state.mounted, true, 'remote.$mount called')
-    assert.equal(state.mountConfig.package, 'dsh-trigger', 'remote package')
+    assert.equal(state.mountConfig.package, 'dsh-trigger-task', 'remote package')
     assert.equal(state.mountConfig.descriptors.length, 24, 'remote descriptor count')
     assert.deepEqual(
       state.registrations.map((entry) => entry.definition.name).sort(),

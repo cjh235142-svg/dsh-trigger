@@ -75,7 +75,7 @@ const esbuild = await loadEsbuild()
 mkdirSync('lib', { recursive: true })
 
 const banner = [
-  "window.__ModuleLoader__.load({ id: 'dsh-trigger', factory: (require) => {",
+  "window.__ModuleLoader__.load({ id: 'dsh-trigger-task', factory: (require) => {",
   'var module = { exports: {} }; var exports = module.exports;',
 ].join('\n')
 const footer = [

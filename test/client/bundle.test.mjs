@@ -87,7 +87,7 @@ function loadClientBundle() {
 test('committed lib/client.js registers a working CJS factory', () => {
   const { definition, exports, requested } = loadClientBundle()
 
-  assert.equal(definition.id, 'dsh-trigger')
+  assert.equal(definition.id, 'dsh-trigger-task')
   assert.equal(typeof definition.factory, 'function')
   assert.deepEqual([...new Set(requested)].sort(), ['react', 'react/jsx-runtime'])
   assert.equal(exports.PANEL_KEY, 'triggers')

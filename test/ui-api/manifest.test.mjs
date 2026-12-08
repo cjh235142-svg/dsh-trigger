@@ -34,7 +34,7 @@ function prototypeMethods(Class) {
 }
 
 test('manifest: package/face/schemas/model 形状符合 registry 要求', () => {
-  assert.equal(TYPERT_MANIFEST.package, 'dsh-trigger')
+  assert.equal(TYPERT_MANIFEST.package, 'dsh-trigger-task')
   assert.equal(TYPERT_MANIFEST.face, 'host')
   assert.deepEqual(TYPERT_MANIFEST.schemas, [])
 
@@ -63,7 +63,7 @@ test('manifest: invocations 与 INVOCATION_SPECS 一一对应、id/namespace 唯
   const ids = new Set()
   const wires = new Set()
   for (const descriptor of invocations) {
-    assert.equal(descriptor.id, `dsh-trigger#trigger/${descriptor.method}`)
+    assert.equal(descriptor.id, `dsh-trigger-task#trigger/${descriptor.method}`)
     assert.equal(ids.has(descriptor.id), false, `重复 id: ${descriptor.id}`)
     ids.add(descriptor.id)
 
@@ -80,10 +80,10 @@ test('manifest: invocations 与 INVOCATION_SPECS 一一对应、id/namespace 唯
       assert.equal(parameter.wire, 'request')
       assert.equal(parameter.source, 'json')
       assert.equal(parameter.codec.mode, 'src-json')
-      assert.match(parameter.codec.typeSymbol, /^dsh-trigger#[A-Za-z]+$/)
+      assert.match(parameter.codec.typeSymbol, /^dsh-trigger-task#[A-Za-z]+$/)
     }
     assert.equal(descriptor.result.mode, 'src-json')
-    assert.equal(descriptor.result.typeSymbol, 'dsh-trigger#Json')
+    assert.equal(descriptor.result.typeSymbol, 'dsh-trigger-task#Json')
   }
 
   assert.deepEqual(
@@ -127,10 +127,10 @@ test('remote-spec: buildInvocations(strictCodec) 产出 strict 参数 codec（P3
 })
 
 test('remote-spec: srcJsonCodec/strictCodec 形状', () => {
-  assert.deepEqual(srcJsonCodec('dsh-trigger#X'), { mode: 'src-json', typeSymbol: 'dsh-trigger#X' })
-  const strict = strictCodec('dsh-trigger#X')
+  assert.deepEqual(srcJsonCodec('dsh-trigger-task#X'), { mode: 'src-json', typeSymbol: 'dsh-trigger-task#X' })
+  const strict = strictCodec('dsh-trigger-task#X')
   assert.equal(strict.mode, 'strict')
-  assert.equal(strict.typeSymbol, 'dsh-trigger#X')
+  assert.equal(strict.typeSymbol, 'dsh-trigger-task#X')
   assert.deepEqual(strict.create(), {})
 })
 

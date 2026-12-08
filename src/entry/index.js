@@ -14,7 +14,7 @@ import { RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protoc
 import { applyRuntime } from './wire.js';
 
 /** Cordis 插件名。 */
-export const name = 'dsh-trigger';
+export const name = 'dsh-trigger-task';
 
 /** 缺少任一服务则不挂载（由 Cordis 保证顺序）。 */
 export const inject = ['agents', 'sessions', 'tools'];

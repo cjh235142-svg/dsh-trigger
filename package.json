@@ -1,6 +1,6 @@
 {
   "name": "dsh-trigger-task",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Task-style trigger engine plugin for DeepSeek Harness (DSH): cron/interval/event/variable/probe triggers, filters, action chains, variables, pools, run records and a Web UI.",
   "type": "module",
   "engines": {

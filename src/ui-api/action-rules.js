@@ -87,7 +87,7 @@ function askRule(subject) {
   return {
     evaluate: () => 'ask',
     reason: (context) =>
-      `dsh-trigger 需要用户确认：${subject}（scope=${scopeLabel(context.scope)}）`,
+      `dsh-trigger-task 需要用户确认：${subject}（scope=${scopeLabel(context.scope)}）`,
   }
 }
 
@@ -111,7 +111,7 @@ function currentSessionRule(subject) {
       return context.callerSessionId === context.scope.sessionId ? 'allow' : 'ask'
     },
     reason: (context) =>
-      `dsh-trigger 需要用户确认：${subject}（scope=${scopeLabel(context.scope)}）`,
+      `dsh-trigger-task 需要用户确认：${subject}（scope=${scopeLabel(context.scope)}）`,
   }
 }
 

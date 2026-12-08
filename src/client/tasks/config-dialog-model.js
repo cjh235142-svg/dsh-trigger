@@ -17,6 +17,7 @@
  * @module dsh-trigger/client/tasks/config-dialog-model
  */
 
+import { parse as parseExpressionSource } from '../../expression/parser.js'
 import { buildPatch, buildSpec, emptyForm, validateForm } from './model.js'
 
 /** Displayed delay units; `ms` is the value each unit converts to. */
@@ -299,9 +300,11 @@ const TRIVIAL_EXPRESSION = /^(?:[A-Za-z_$\u4e00-\u9fff][\w$\u4e00-\u9fff]*|[-+]?
 /**
  * Syntax-check one raw expression action source.
  *
- * The Host compiles the source with its own engine; the browser can only do a
- * JavaScript syntax check. A CSP that forbids `eval`/`new Function` is treated
- * as "cannot check" instead of rejecting every expression.
+ * The Host compiles the source with its own engine; the browser parses it with
+ * the *same* grammar (`mode: 'action'`), so the dialog accepts exactly what the
+ * Host will compile and rejects typos before a round trip. Deliberately no
+ * `eval` / `new Function`: compiling user text into a JS function in the page
+ * is both a CSP hazard and unnecessary.
  *
  * @param {unknown} source
  * @returns {{ ok: true } | { ok: false, errorKey: string }}
@@ -309,19 +312,14 @@ const TRIVIAL_EXPRESSION = /^(?:[A-Za-z_$\u4e00-\u9fff][\w$\u4e00-\u9fff]*|[-+]?
 function checkExpressionAction(source) {
   const text = typeof source === 'string' ? source.trim() : ''
   if (text === '') return { ok: false, errorKey: 'validation.actionsRequired' }
-  // A bare name/literal compiles fine but does nothing — the "typed anything
+  // A bare name/literal parses fine but does nothing — the "typed anything
   // and it saved" case (#7). Require a call, an assignment or another side
   // effect instead of silently creating a no-op action.
   if (TRIVIAL_EXPRESSION.test(text)) return { ok: false, errorKey: 'validation.actionsTrivial' }
   try {
-    // eslint-disable-next-line no-new-func
-    new Function(text)
+    parseExpressionSource(text, { mode: 'action' })
     return { ok: true }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    if (error instanceof EvalError || /Content Security Policy|unsafe-eval/i.test(message)) {
-      return { ok: true }
-    }
+  } catch {
     return { ok: false, errorKey: 'validation.actionsExpr' }
   }
 }

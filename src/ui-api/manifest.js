@@ -29,8 +29,8 @@ export const TYPERT_MANIFEST = Object.freeze({
         key: REMOTE_NAMESPACE,
         exportName: REMOTE_SERVICE_EXPORT,
         description:
-          'dsh-trigger 的任务/记录/变量/池/安全读写服务（浏览器端通过 ctx.remote.trigger 调用）',
-        summary: 'dsh-trigger Host Remote（任务管理与汇总看板）',
+          'dsh-trigger-task 的任务/记录/变量/池/安全读写服务（浏览器端通过 ctx.remote.trigger 调用）',
+        summary: 'dsh-trigger-task Host Remote（任务管理与汇总看板）',
         tags: Object.freeze([]),
         members: SERVICE_MEMBERS,
       }),

@@ -134,7 +134,7 @@ test('committed lib/client.js keeps the ModuleLoader contract', () => {
   assert.equal(existsSync(artifact), true, 'run npm run build:client and commit lib/client.js')
   const source = readFileSync(artifact, 'utf8')
   assert.match(source, /window\.__ModuleLoader__\.load\(/)
-  assert.match(source, /id:\s*'dsh-trigger'|id:\s*"dsh-trigger"/)
+  assert.match(source, /id:\s*'dsh-trigger-task'|id:\s*"dsh-trigger-task"/)
   assert.match(source, /exports\.apply/)
   assert.match(source, /exports\.inject/)
   const requires = [...source.matchAll(/require\(["']([^"']+)["']\)/g)].map((match) => match[1])

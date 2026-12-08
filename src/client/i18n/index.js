@@ -12,10 +12,10 @@ import { zh } from './zh.js'
 export { en, zh }
 
 /** General namespace (panel label, shared copy). */
-export const NS = 'dsh-trigger'
+export const NS = 'dsh-trigger-task'
 
 /** Manager-page namespace. */
-export const MANAGER_NS = 'dsh-trigger.manager'
+export const MANAGER_NS = 'dsh-trigger-task.manager'
 
 /** Bundle passed to `ctx.locale.register`. */
 export const DICTIONARIES = Object.freeze({ zh, en })

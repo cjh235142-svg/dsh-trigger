@@ -238,7 +238,7 @@ function isRemoteErrorLike(error) {
  */
 function businessMessage(error) {
   const message = /** @type {Record<string, unknown>} */ (error).message
-  return typeof message === 'string' && message.trim() !== '' ? message : 'dsh-trigger 操作失败'
+  return typeof message === 'string' && message.trim() !== '' ? message : 'dsh-trigger-task 操作失败'
 }
 
 /**
@@ -297,7 +297,7 @@ export function mapError(error, options) {
       if (code === ERROR_CODE.INVALID_INPUT) {
         return createRemoteError(REMOTE_ERROR.INVALID_INPUT, businessMessage(error))
       }
-      return createRemoteError(REMOTE_ERROR.INTERNAL, 'dsh-trigger 触发器内部错误')
+      return createRemoteError(REMOTE_ERROR.INTERNAL, 'dsh-trigger-task 触发器内部错误')
     case 'ExpressionError':
       return createRemoteError(REMOTE_ERROR.INVALID_CONFIG, businessMessage(error))
     case 'SecurityError':
@@ -313,14 +313,14 @@ export function mapError(error, options) {
         return createRemoteError(REMOTE_ERROR.CONFLICT, businessMessage(error))
       }
       if (code === 'closed') {
-        return createRemoteError(REMOTE_ERROR.INTERNAL, 'dsh-trigger 消息队列已关闭')
+        return createRemoteError(REMOTE_ERROR.INTERNAL, 'dsh-trigger-task 消息队列已关闭')
       }
       return createRemoteError(REMOTE_ERROR.INVALID_INPUT, businessMessage(error))
     default:
       // 未知异常：不透传 message（可能含内部路径/正文），只给稳定文案。
       return createRemoteError(
         REMOTE_ERROR.INTERNAL,
-        `dsh-trigger Remote 调用失败（method=${method}）`,
+        `dsh-trigger-task Remote 调用失败（method=${method}）`,
       )
   }
 }

@@ -12,7 +12,7 @@
  */
 
 /** Typert manifest 的 package 名（服务类名与之一致）。 */
-export const REMOTE_PACKAGE = 'dsh-trigger'
+export const REMOTE_PACKAGE = 'dsh-trigger-task'
 
 /** Remote 命名空间 / Cordis service key / invocation service。 */
 export const REMOTE_NAMESPACE = 'trigger'

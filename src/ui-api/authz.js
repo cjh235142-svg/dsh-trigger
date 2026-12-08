@@ -16,9 +16,9 @@ import { REMOTE_ERROR } from './errors.js'
 import { isConfirmableAction } from './action-rules.js'
 
 /** ask 兜底文案（规则未给 reason 时）。 */
-const ASK_FALLBACK_REASON = 'dsh-trigger 需要用户确认本次操作'
+const ASK_FALLBACK_REASON = 'dsh-trigger-task 需要用户确认本次操作'
 /** deny 兜底文案。 */
-const DENY_FALLBACK_REASON = 'dsh-trigger 授权规则拒绝本次操作'
+const DENY_FALLBACK_REASON = 'dsh-trigger-task 授权规则拒绝本次操作'
 
 /**
  * 创建鉴权代理。
