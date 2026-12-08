@@ -3,7 +3,7 @@
 本文记录 **dsh-trigger 插件版本 ↔ DeepSeek Harness（DSH）版本**的兼容关系，以及升级/复验方法。
 
 - 最后核对：**2026-12-07**（本机 web profile，`link:` 安装）
-- 插件版本：`0.1.0`（见 `package.json`）
+- 插件版本：`0.1.0`（npm 包名：`dsh-trigger-task`；入口 id：`dsh-trigger-task`）
 - 本文只覆盖 Host 插件；浏览器端 bundle 的入口装饰在 DSH Web 版本变化时可能受影响，见下方"残余风险"。
 
 ## 兼容矩阵

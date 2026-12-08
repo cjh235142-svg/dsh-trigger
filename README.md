@@ -50,13 +50,25 @@ DeepSeek Harness（DSH）的**任务式触发器** Host 插件：在后台按时
 
 ## 安装与启用
 
-作为 DSH Host 插件（Cordis patch 插入 `id: dsh-trigger`），通过 profile 的 `package.json` 安装：
+**npm 包名：`dsh-trigger-task`**（项目名 dsh-trigger；Cordis 入口 id 也是 `dsh-trigger-task`，用于避开 npm 上已存在的 `dsh-trigger` 包/入口）。要求 DSH `>=0.2.2-rc.1 <0.3.0`、Node.js `>=24.9.0`。
+
+### 从 npm 安装（推荐）
+
+```bash
+dsh plugin --profile web add dsh-trigger-task
+```
+
+或在 GUI「插件」页搜索 `dsh-trigger-task` 安装，然后启用。存储目录仍是 `~/.dsh/storages/dsh-trigger/`（与包名无关）。
+
+### 从源码 link 安装（开发）
+
+通过 profile 的 `package.json` 安装：
 
 ```jsonc
 // ~/.dsh/profiles/web/package.json
 {
-  "dsh": { "profile": { "bundles": [/* ... */, "dsh-trigger"] } },
-  "dependencies": { "dsh-trigger": "link:/path/to/dsh-trigger" }
+  "dsh": { "profile": { "bundles": [/* ... */, "dsh-trigger-task"] } },
+  "dependencies": { "dsh-trigger-task": "link:/path/to/dsh-trigger" }
 }
 ```
 
@@ -66,7 +78,7 @@ DeepSeek Harness（DSH）的**任务式触发器** Host 插件：在后台按时
 npm run link-host-deps   # 把宿主包软链到本仓库 node_modules/@deepseek-ai/
 ```
 
-然后到 GUI「插件」页启用 `dsh-trigger`。
+然后到 GUI「插件」页启用 `dsh-trigger-task`。
 
 - 只改 Host 代码（`src/**`，不含 `src/client/**`）：重载插件（GUI 插件开关关/开）或重启 dsh-web 后生效。
 - 改 Web 客户端（`src/client/**`）：先 `npm run build:client` 重建产物 `lib/client.js`，再刷新浏览器。
@@ -275,7 +287,7 @@ npm run stress       # 压力
 
 ## 文档与许可
 
-- **使用手册**：[`docs/usage/`](docs/usage/README.md) —— 用户视角的快速上手、常见场景教程、术语表，以及触发器类型、过滤/动作表达式、作用域与会话级变量、探针与安全、内容池/执行记录/Web 界面、工具速查。
-- **版本兼容性**：[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) —— 插件版本 ↔ DSH 版本兼容矩阵、升级与复验步骤。
+- **使用手册**：[docs/usage/](https://github.com/cjh235142-svg/dsh-trigger/blob/main/docs/usage/README.md) —— 用户视角的快速上手、常见场景教程、术语表，以及触发器类型、过滤/动作表达式、作用域与会话级变量、探针与安全、内容池/执行记录/Web 界面、工具速查。
+- **版本兼容性**：[docs/COMPATIBILITY.md](https://github.com/cjh235142-svg/dsh-trigger/blob/main/docs/COMPATIBILITY.md) —— 插件版本 ↔ DSH 版本兼容矩阵、升级与复验步骤。
 - 后端设计：`docs/backend/`；前端设计：`docs/frontend/`；测试与实施记录：`notes/`（本地工作笔记，不入库）。
 - License：MIT（见 `package.json`）。

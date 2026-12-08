@@ -50,13 +50,25 @@ Other concepts:
 
 ## Installation and enabling
 
-It is a DSH Host plugin (a Cordis patch inserting `id: dsh-trigger`), installed through the profile's `package.json`:
+**npm package: `dsh-trigger-task`** (project name dsh-trigger; the Cordis entry id is `dsh-trigger-task` as well, to avoid the existing `dsh-trigger` package/entry on npm). Requires DSH `>=0.2.2-rc.1 <0.3.0` and Node.js `>=24.9.0`.
+
+### Install from npm (recommended)
+
+```bash
+dsh plugin --profile web add dsh-trigger-task
+```
+
+Or install it from the GUI "Plugins" page by searching for `dsh-trigger-task`, then enable it. Storage stays at `~/.dsh/storages/dsh-trigger/` (independent of the package name).
+
+### Install from source via link (development)
+
+Installed through the profile's `package.json`:
 
 ```jsonc
 // ~/.dsh/profiles/web/package.json
 {
-  "dsh": { "profile": { "bundles": [/* ... */, "dsh-trigger"] } },
-  "dependencies": { "dsh-trigger": "link:/path/to/dsh-trigger" }
+  "dsh": { "profile": { "bundles": [/* ... */, "dsh-trigger-task"] } },
+  "dependencies": { "dsh-trigger-task": "link:/path/to/dsh-trigger" }
 }
 ```
 
@@ -66,7 +78,7 @@ On first install, or after a DSH upgrade/reinstall (with a `link:` install, host
 npm run link-host-deps   # symlink host packages into this repo's node_modules/@deepseek-ai/
 ```
 
-Then enable `dsh-trigger` on the GUI "Plugins" page.
+Then enable `dsh-trigger-task` on the GUI "Plugins" page.
 
 - Host code changes (`src/**`, excluding `src/client/**`): reload the plugin (toggle it off/on on the GUI plugin page) or restart dsh-web.
 - Web client changes (`src/client/**`): run `npm run build:client` to rebuild `lib/client.js`, then refresh the browser.
@@ -275,7 +287,7 @@ This project was created through **collaboration between the author and DeepSeek
 
 ## Docs and license
 
-- **User guide**: [`docs/usage/`](docs/usage/README.md) — user-oriented quick start, scenario tutorials, glossary, plus trigger types, filter/action expressions, scopes and session variables, probes and security, pools/records/Web UI, and the tool reference.
-- **Version compatibility**: [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) — plugin ↔ DSH version matrix, upgrade and re-verification steps.
+- **User guide**: [docs/usage/](https://github.com/cjh235142-svg/dsh-trigger/blob/main/docs/usage/README.md) — user-oriented quick start, scenario tutorials, glossary, plus trigger types, filter/action expressions, scopes and session variables, probes and security, pools/records/Web UI, and the tool reference.
+- **Version compatibility**: [docs/COMPATIBILITY.md](https://github.com/cjh235142-svg/dsh-trigger/blob/main/docs/COMPATIBILITY.md) — plugin ↔ DSH version matrix, upgrade and re-verification steps.
 - Backend design: `docs/backend/`; frontend design: `docs/frontend/`; implementation notes: `notes/` (local working notes, not committed).
 - License: MIT (see `package.json`).
