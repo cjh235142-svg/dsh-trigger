@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 
 import {
+  MAX_ENCODED_SESSION_ID_LENGTH,
+  assertSessionIdStorable,
   configFile,
   dayFileName,
   decodeSessionId,
@@ -155,3 +157,46 @@ test('paths: 安全策略文件路径', () => {
   assert.equal(securityFile(ROOT), path.join(ROOT, 'security.json'));
   assert.throws(() => securityFile(''), TypeError);
 });
+
+
+/* ----------------------------- Windows 文件名安全（见 docs/backend/Windows适配设计.md §5.5） */
+
+const WINDOWS_RESERVED_NAMES = Object.freeze([
+  'CON', 'PRN', 'AUX', 'NUL',
+  ...Array.from({ length: 9 }, (_, index) => `COM${index + 1}`),
+  ...Array.from({ length: 9 }, (_, index) => `LPT${index + 1}`),
+])
+
+test('paths: 目录名编码永远不会命中 Windows 保留设备名', () => {
+  // 目录名 = 规范 base64url(UTF-8(sessionId))。可达的两个条件：
+  // 1) 名字本身是规范编码（encode 永远产出规范编码）；
+  // 2) base64url 解码后的字节恰好是某个合法 UTF-8 序列。
+  // 对每个保留名逐条验证至少有一条不成立。
+  for (const name of WINDOWS_RESERVED_NAMES) {
+    const bytes = Buffer.from(name, 'base64url')
+    const canonical = bytes.toString('base64url') === name
+    if (!canonical) {
+      continue
+    }
+    const asString = bytes.toString('utf8')
+    const isRoundTripUtf8 = Buffer.from(asString, 'utf8').equals(bytes)
+    assert.equal(isRoundTripUtf8, false, `${name} 不应能由合法 UTF-8 字符串编码得到`)
+  }
+  // 单码点全量覆盖：3/4 字符的目录名只可能来自 2/3 字节 UTF-8（即单个码点）。
+  for (let codePoint = 1; codePoint <= 0xffff; codePoint += 1) {
+    const encoded = encodeSessionId(String.fromCodePoint(codePoint))
+    assert.equal(WINDOWS_RESERVED_NAMES.includes(encoded), false, `U+${codePoint.toString(16)}`);
+  }
+})
+
+test('paths: sessionId 编码长度上限只作用于输入边界，读取路径不受影响', () => {
+  const atLimit = 'a'.repeat(Math.floor((MAX_ENCODED_SESSION_ID_LENGTH * 3) / 4));
+  assert.ok(encodeSessionId(atLimit).length <= MAX_ENCODED_SESSION_ID_LENGTH);
+  assert.doesNotThrow(() => assertSessionIdStorable(atLimit));
+
+  const tooLong = 'a'.repeat(Math.floor((MAX_ENCODED_SESSION_ID_LENGTH * 3) / 4) + 1);
+  assert.ok(encodeSessionId(tooLong).length > MAX_ENCODED_SESSION_ID_LENGTH);
+  assert.throws(() => assertSessionIdStorable(tooLong), /sessionId 过长/);
+  // 读取路径（decode）不因长度拒绝：旧目录必须仍能列出。
+  assert.equal(decodeSessionId(encodeSessionId(tooLong)), tooLong);
+})

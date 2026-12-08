@@ -945,7 +945,7 @@ export function isOpt(value) {
  *
  * @typedef {object} SecurityShellPreflight
  * @property {boolean} ok true = 可运行
- * @property {'not-whitelisted' | 'sandbox-unavailable'} [code] 不可运行原因（ok=false 时）
+ * @property {'not-whitelisted' | 'sandbox-unavailable' | 'unsupported-platform'} [code] 不可运行原因（ok=false 时）
  * @property {boolean} [sandboxUnavailable] 沙箱不可用标记（not-whitelisted 时也可能为 true）
  * @property {string[]} argv 解析后的命令 argv
  * @property {string} [message] 不可运行时的人类可读说明
@@ -971,7 +971,7 @@ export function isOpt(value) {
  *   真实装配（createSecurity）一定提供；B13 对旧替身/单测桩做能力检测并退化。
  * @property {(request: { url: string }) => SecurityWebPreflight} [checkWebUrl]
  *   只读预检：不发起请求，判断 fetchUrl 是否会被静态 SSRF 检查/白名单拒绝（创建期校验用）
- * @property {() => 'bwrap' | 'unavailable'} getSandboxStatus
+ * @property {() => 'bwrap' | 'unavailable' | 'unsupported-platform'} getSandboxStatus
  * @property {() => Promise<void>} flush
  * @property {() => Promise<void>} close
  */

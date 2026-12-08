@@ -25,9 +25,14 @@ function invalidConfig(message, cause) {
  * shell 专有字段校验（kind/interval/timeout/condition/once/burst 由 index.js 校验）。
  *
  * @param {Record<string, unknown>} config
+ * @param {{ platform?: string }} [options] 仅供测试注入平台
  * @returns {void}
  */
-export function validateShellFields(config) {
+export function validateShellFields(config, options = {}) {
+  const platform = options.platform ?? process.platform;
+  if (platform === 'win32') {
+    throw invalidConfig('Windows 不支持 shell 探针（没有 bwrap 沙箱，无法隔离执行），请改用 web 探针');
+  }
   if (typeof config.command !== 'string' || config.command.length === 0) {
     throw invalidConfig('shell 探针: command 必须是非空字符串');
   }

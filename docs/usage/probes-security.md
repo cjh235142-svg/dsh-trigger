@@ -31,6 +31,7 @@
 - `cwd` 必须是绝对路径，且**不能在 `/tmp` 下**（沙箱里的 `/tmp` 是空的 tmpfs）；不存在/不是目录会在运行期拒绝。
 - 超时杀整个进程组；输出按上限截断但不中断读取。
 - 沙箱不可用（宿主未装 bwrap / 权限不足）→ **shell 探针被禁用**（创建启用任务时会被预检拒绝）。
+- **Windows 不支持 shell 探针**：Windows 没有 bwrap 只读沙箱，插件不会在无隔离条件下执行命令。创建 shell 探针会直接返回 `invalid-config`（"Windows 不支持 shell 探针…请改用 web 探针"），已存在的 shell 任务在运行期也不会执行；其余触发类型与 `web` 探针不受影响。
 
 ### 结果字段（`probe.*`）
 
@@ -107,6 +108,7 @@
 | `not-whitelisted` | shell 命令不在命令白名单；web URL 不在 URL 白名单 | 用 `trigger_security op=get` 读当前数组，再 `op=update` **整体替换**加入条目（需用户授权），或在 Web「安全」页编辑 |
 | `blocked-url` | web 目标是内网主机名 / 非公网 IP 字面量 | **加白名单也没用**（SSRF 静态拦截），改用公网可访问 URL |
 | `sandbox-unavailable` | 宿主 bwrap 沙箱不可用 | 恢复 bwrap（安装/权限）后再建；web 探针不受影响 |
+| `unsupported-platform` | 当前平台没有 bwrap 沙箱（Windows） | 平台限制，改白名单也放行不了；请改用 web 探针 |
 
 - 显式 `available:false` 的**草稿不预检**，启用时再检；只改名/停用/改过滤不触发预检。
 - **启动恢复不预检**：安全策略事后收窄不会让已有任务消失（运行期仍失败关闭，并记录 `skipped(probe-error)`）。

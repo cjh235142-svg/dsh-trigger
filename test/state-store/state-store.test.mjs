@@ -19,6 +19,7 @@ import {
   silentLogger,
   writeDayFile,
 } from './helpers.mjs';
+import { posixOnly } from '../helpers/platform.mjs';
 
 const DAY = '2026-11-21';
 
@@ -316,6 +317,7 @@ test('state-store §3.8-10: deleteTask 内存立即删除、追加 tombstone、�
 
 // §3.8-11 追加失败：promise reject、内存已生效、后续追加可继续。
 test('state-store §3.8-11: 追加失败 reject 但内存生效且后续写继续', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   const root = await makeTempRoot(t);
   const clock = new TestClock(localTime(2026, 11, 21, 10));
   const store = newStore(root, clock);

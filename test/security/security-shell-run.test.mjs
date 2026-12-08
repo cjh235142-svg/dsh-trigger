@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { createSecurity } from '../../src/security/index.js';
+import { createSecurity } from './helpers.mjs';
 import {
   createSpawnMock,
   makeClock,

@@ -12,6 +12,7 @@
 
 import { ERROR_CODE } from '../contracts/index.js'
 import { StoreError } from '../core/errors.js'
+import { assertSessionIdStorable } from '../core/paths.js'
 
 /** 全局作用域的可读名。 */
 export const GLOBAL_SCOPE = 'global'
@@ -30,6 +31,21 @@ function invalidInput(message) {
  */
 function isNonEmptyString(value) {
   return typeof value === 'string' && value !== ''
+}
+
+/**
+ * 会话 id 要能编码成目录名（长度上限由 B00 paths 决定）。
+ *
+ * @param {string} sessionId
+ * @returns {string}
+ */
+function storableSessionId(sessionId) {
+  try {
+    assertSessionIdStorable(sessionId)
+  } catch (error) {
+    throw invalidInput(/** @type {Error} */ (error).message)
+  }
+  return sessionId
 }
 
 /**
@@ -61,7 +77,7 @@ export function resolveScope(args, callerSessionId) {
     if (!isNonEmptyString(callerSessionId)) {
       throw invalidInput('scope 省略时必须有调用会话（exec.agent.session.id）')
     }
-    return callerSessionId
+    return storableSessionId(callerSessionId)
   }
   if (typeof scope !== 'string') {
     throw invalidInput('scope 必须是字符串：省略=当前会话，global=全局，其它=会话 id')
@@ -72,7 +88,7 @@ export function resolveScope(args, callerSessionId) {
   if (scope === GLOBAL_SCOPE) {
     return null
   }
-  return scope
+  return storableSessionId(scope)
 }
 
 /**

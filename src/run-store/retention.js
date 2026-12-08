@@ -10,6 +10,7 @@ import path from 'node:path';
 
 import { epochDay, parseDayFileName } from '../core/paths.js';
 import { logSafe } from './log.js';
+import { unlinkWithRetry } from '../core/platform.js';
 
 export const RETENTION_DAYS = 30;
 
@@ -72,7 +73,7 @@ export async function pruneRunsDir(dir, today, logger) {
       continue; // 窗口内或未来日期：保留
     }
     try {
-      await fs.unlink(path.join(dir, entry.name));
+      await unlinkWithRetry(path.join(dir, entry.name));
     } catch (error) {
       logSafe(logger, 'warn', 'run-store: 删除过期执行记录失败', entry.name, error);
     }

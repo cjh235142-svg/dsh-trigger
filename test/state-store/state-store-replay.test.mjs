@@ -19,6 +19,7 @@ import {
   silentLogger,
   writeDayFile,
 } from './helpers.mjs';
+import { posixOnly } from '../helpers/platform.mjs';
 
 /**
  * @param {string} root
@@ -289,6 +290,7 @@ test('state-store: 不同 scope 的状态互不串扰', async (t) => {
 
 // §3.7 删除失败只 log：目录不可写时 prune 失败不阻塞 open，文件保留。
 test('state-store §3.7: 保留清理删除失败只 log、不阻塞 open', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   const root = await makeTempRoot(t);
   const clock = new TestClock(localTime(2026, 11, 21, 10));
   const oldFile = await writeDayFile(root, 's', '2026-11-14', [

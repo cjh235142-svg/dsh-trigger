@@ -523,8 +523,10 @@ export function localAt(offsetMs) {
   const date = new Date(total)
   const pad = (value) => String(value).padStart(2, '0')
   return (
-    `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`
-    + `T${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`
+    // 用本地字段拼本地时间字符串：消费方按本地时区解析，两者必须同一个时区口径，
+    // 否则在非 UTC 机器上（如 TZ=Asia/Shanghai）"未来"会被解析成过去。
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    + `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
   )
 }
 

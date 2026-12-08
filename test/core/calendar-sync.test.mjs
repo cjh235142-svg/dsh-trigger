@@ -250,3 +250,59 @@ test('calendar-sync: 后台刷新与周期调度不阻塞 open，close 清理定
   await store.close();
   assert.equal(clock.pending().length, 0, 'close 后清理刷新定时器');
 });
+
+test('calendar-sync: 缓存写入失败时内存仍更新，只记 warn（N10）', async (t) => {
+  const root = await makeRoot(t);
+  const clock = makeClock();
+  const fetch = makeFetch(FETCHED);
+  const warnings = [];
+  const logger = {
+    debug() {},
+    info() {},
+    warn(...args) {
+      warnings.push(args.map((arg) => String(arg)).join(' '));
+    },
+  };
+  const realFs = await import('node:fs/promises');
+  const fsImpl = new Proxy(realFs, {
+    get(target, property, receiver) {
+      if (property === 'open') {
+        return async (file, flags, mode) => {
+          if (String(file).includes('.tmp-')) {
+            const error = new Error('EPERM: injected');
+            Object.assign(error, { code: 'EPERM' });
+            throw error;
+          }
+          return realFs.open(file, flags, mode);
+        };
+      }
+      const value = Reflect.get(target, property, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  const store = createCalendarStore({
+    root,
+    clock,
+    logger,
+    fetchImpl: fetch,
+    bundledYears: BUNDLED,
+    refreshIntervalMs: DAY,
+    fsImpl,
+  });
+  t.after(() => store.close());
+
+  await store.open();
+  await store.refresh({ force: true });
+
+  // 抓取成功 → 内存已更新，缓存文件没写成也不影响使用。
+  assert.equal(holidayInfo('2030-02-03', store.getYears()).holiday, '春节');
+  assert.equal(
+    warnings.some((line) => line.includes('写缓存失败')),
+    true,
+    `warn 应包含写缓存失败：${warnings.join(' | ')}`,
+  );
+  await assert.rejects(
+    readFile(path.join(root, 'calendar', 'china-holidays-2030.json'), 'utf8'),
+    { code: 'ENOENT' },
+  );
+});

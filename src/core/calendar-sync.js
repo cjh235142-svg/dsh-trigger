@@ -168,6 +168,7 @@ function mergeYears(base, extra) {
  *   refreshIntervalMs?: number,
  *   ttlMs?: number,
  *   timeoutMs?: number,
+ *   fsImpl?: typeof import('node:fs/promises'),
  * }} options
  */
 export function createCalendarStore(options) {
@@ -189,6 +190,7 @@ export function createCalendarStore(options) {
   const refreshIntervalMs = options.refreshIntervalMs ?? 24 * 60 * 60 * 1000;
   const ttlMs = options.ttlMs ?? DEFAULT_TTL_MS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const fsImpl = options.fsImpl ?? fs;
 
   const cacheDir = path.join(root, 'calendar');
   const overrideFile = path.join(root, 'calendar.json');
@@ -218,7 +220,7 @@ export function createCalendarStore(options) {
   async function readCacheFile(file) {
     let text;
     try {
-      text = await fs.readFile(file, 'utf8');
+      text = await fsImpl.readFile(file, 'utf8');
     } catch (error) {
       if (error && /** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') {
         return null;
@@ -247,7 +249,7 @@ export function createCalendarStore(options) {
     const fromCache = {};
     let names;
     try {
-      names = await fs.readdir(cacheDir);
+      names = await fsImpl.readdir(cacheDir);
     } catch (error) {
       if (!error || /** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') {
         logger.warn('calendar-sync: 读取缓存目录失败', error);
@@ -274,7 +276,7 @@ export function createCalendarStore(options) {
     /** @type {Record<string, { holidays: Record<string, string>, workdays: Set<string> }>} */
     const fromOverride = {};
     try {
-      const text = await fs.readFile(overrideFile, 'utf8');
+      const text = await fsImpl.readFile(overrideFile, 'utf8');
       const data = JSON.parse(text);
       if (data && data.formatVersion === FORMAT_VERSION && data.years) {
         for (const [year, bucket] of Object.entries(data.years)) {
@@ -341,17 +343,7 @@ export function createCalendarStore(options) {
       }
 
       const fetchedAt = clock.now();
-      await fs.mkdir(cacheDir, { recursive: true, mode: 0o700 });
-      const file = path.join(cacheDir, `china-holidays-${year}.json`);
-      await writeFileAtomic(
-        file,
-        `${JSON.stringify(
-          { formatVersion: FORMAT_VERSION, source: REPO, license: LICENSE, url: usedUrl, fetchedAt, days },
-          null,
-          2,
-        )}\n`,
-      );
-
+      // 先更新内存：抓取已经成功，缓存写失败不该让这次刷新白跑（N10）。
       const grouped = groupByActualYear(days);
       /** @type {Record<string, ReturnType<typeof freezeBucket>>} */
       const next = { ...years };
@@ -360,6 +352,22 @@ export function createCalendarStore(options) {
       }
       years = Object.freeze(next);
       fetchedAtByYear.set(String(year), fetchedAt);
+
+      const file = path.join(cacheDir, `china-holidays-${year}.json`);
+      try {
+        await fsImpl.mkdir(cacheDir, { recursive: true, mode: 0o700 });
+        await writeFileAtomic(
+          file,
+          `${JSON.stringify(
+            { formatVersion: FORMAT_VERSION, source: REPO, license: LICENSE, url: usedUrl, fetchedAt, days },
+            null,
+            2,
+          )}\n`,
+          { fs: fsImpl },
+        );
+      } catch (error) {
+        logger.warn('calendar-sync: 写缓存失败（内存已更新，下次刷新重试）', year, error);
+      }
       logger.info('calendar-sync: 节假日数据已更新', year, days.length);
       return true;
     } finally {

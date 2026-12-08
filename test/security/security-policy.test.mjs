@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { createSecurity } from '../../src/security/index.js';
+import { createSecurity } from './helpers.mjs';
 import { StoreError } from '../../src/core/errors.js';
 import { securityFile } from '../../src/core/paths.js';
 import {
@@ -22,6 +22,7 @@ import {
   readPolicyText,
   writePolicyFile,
 } from './helpers.mjs';
+import { posixOnly } from '../helpers/platform.mjs';
 
 const FIXED_NOW = 1_763_730_000_000;
 
@@ -322,6 +323,7 @@ test('B03 策略: updatePolicy 原子写盘，整体替换数组，写成功后�
 });
 
 test('B03 策略: 写盘失败 → StoreError(storage-error)，内存/磁盘停在旧版本，后续写恢复', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   if (typeof process.getuid === 'function' && process.getuid() === 0) {
     t.skip('root 下目录只读不生效');
     return;

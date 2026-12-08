@@ -21,6 +21,7 @@ import {
   readConfig,
   readConfigText,
 } from './helpers.mjs';
+import { posixOnly } from '../helpers/platform.mjs';
 
 function isStoreError(error, code) {
   assert.ok(error instanceof StoreError, `应为 StoreError，实际 ${error?.constructor?.name}`);
@@ -166,6 +167,7 @@ test('B04 session: 特殊 sessionId 的删除只动自己的目录', async (t) =
 });
 
 test('B04 session: deleteSession 删除失败 → storage-error（保留 cause），恢复后可删', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   if (typeof process.getuid === 'function' && process.getuid() === 0) {
     t.skip('root 下目录只读不生效');
     return;

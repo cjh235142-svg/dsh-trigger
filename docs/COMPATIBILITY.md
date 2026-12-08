@@ -2,15 +2,15 @@
 
 本文记录 **dsh-trigger 插件版本 ↔ DeepSeek Harness（DSH）版本**的兼容关系，以及升级/复验方法。
 
-- 最后核对：**2026-12-07**（本机 web profile，`link:` 安装）
-- 插件版本：`0.1.0`（npm 包名：`dsh-trigger-task`；入口 id：`dsh-trigger-task`）
+- 最后核对：**2026-12-08**（本机 web profile，`link:` 安装）
+- 插件版本：`0.1.2`（npm 包名：`dsh-trigger-task`；入口 id：`dsh-trigger-task`）
 - 本文只覆盖 Host 插件；浏览器端 bundle 的入口装饰在 DSH Web 版本变化时可能受影响，见下方"残余风险"。
 
 ## 兼容矩阵
 
 | DSH 版本 | 状态 | 说明 |
 |---|---|---|
-| `0.2.2-rc.1` | ✅ **已验证**（当前基线） | 插件开发与实机运行基线；全量测试 1943/1943；本机 dsh-web 正在此版本上运行插件 |
+| `0.2.2-rc.1` | ✅ **已验证**（当前基线） | 插件开发与实机运行基线；全量测试 1967/1967；本机 dsh-web 正在此版本上运行插件 |
 | `0.2.2-rc.5` | ✅ 预期兼容（未单独实机跑） | 同 0.2.2 线：`node >=24.9.0`；宿主依赖（cordis ~4.1.0 / schemastery ~3.19.0）与 rc.1 同大版本。升级后重跑 `npm run link-host-deps` + 重载插件即可 |
 | `0.2.3-alpha.4` | ⚠️ **插件 API 层兼容**，整机升级有前置条件 | 见下方"0.2.3-alpha 检查结果"；需 Node ≥24.22.3，未做 alpha 下浏览器 UI E2E |
 | 其他 `0.2.x`（0.2.0/0.2.1） | ❓ 未验证 | 未测试；按 0.2.2 线的宿主 API 推测大概率可用，使用前请自行跑测试/冒烟 |
@@ -23,7 +23,7 @@
 **方法**：在 scratch 中安装 alpha 的 6 个宿主包（`schemastery@3.20.0-alpha.3`、`cordis@4.2.0-alpha.3`、`dsh-tools/dsh-llm/dsh-home-paths/dsh-typert-protocol@0.2.3-alpha.4`），临时把本仓库 `node_modules/@deepseek-ai/*` 指向 alpha 后：
 
 - `import('./src/entry/index.js')` 成功（`name/inject/Config/apply` 正常）；
-- 全量测试 **1943/1943 通过**；
+- 全量测试 **1967/1967 通过**（alpha 复验时点）
 - 用 alpha 的 `defineTool` 实际校验 9 个工具定义：**9/9 被接受**；
 - 测试后软链已恢复，运行中的 dsh-web 未受影响。
 
@@ -49,6 +49,24 @@
 2. 升级后必须重跑 `npm run link-host-deps`（link 插件按真实路径解析宿主包）。
 3. 插件 `package.json` 声明 `@deepseek-ai/schemastery: ^3.19.0`，alpha 宿主是 `3.20.0-alpha.3`（pre-release 不满足该 range）。link 安装 + link-host-deps 时用的是宿主那份，实测正常；若改为普通 npm 安装，建议同步提升该声明。
 4. **残余风险**：未在 alpha 的真实 `dsh web` 中做浏览器 UI E2E（入口装饰/chip/面板），alpha 仍可能继续变更。
+
+## 操作系统兼容（Windows）
+
+`0.1.2` 起存储层做了 Windows 适配（见 [Windows 适配设计与限制](backend/Windows适配设计.md)）：
+
+| 平台 | 存储 / 任务 / 定时与事件触发 / 变量 / 池 / 运行记录 / Web UI | `shell` 探针 | `web` 探针 |
+|---|---|---|---|
+| Linux（bwrap 可用） | ✅ | ✅（只读沙箱 + 白名单） | ✅ |
+| Linux（bwrap 缺失） | ✅ | ❌ 失败关闭（提示恢复 bwrap） | ✅ |
+| **Windows 10/11** | ✅（NTFS，需 Node ≥24.9） | ❌ **不支持**：没有 bwrap 沙箱，创建时直接 `invalid-config` 并提示改用 web 探针；运行期也不会执行 | ✅ |
+| macOS | ⚠️ 未验证（无 bwrap，预计 shell 探针同样不可用） | ❌ 预计失败关闭 | ✅ 预期可用 |
+
+Windows 上的行为差异：
+
+- **权限位**：`0700/0600` 在 Windows 无意义，文件继承用户配置目录 ACL（`%USERPROFILE%\.dsh\storages\dsh-trigger`），插件不额外做 ACL；
+- **持久性**：Windows 不支持目录 `fsync`，rename 后崩溃可能丢目录项（Linux 上会 fsync 目录）；单文件内容完整性保留，不会读到半截文件；
+- **瞬时占用**：杀毒/索引器占用文件时，rename/unlink/rm 会有限重试（3 次，25/50ms 退避），仍失败才报 `storage-error`；
+- **测试**：`npm test` 在 Windows 上应全绿，其中 15 个用例显式跳过（POSIX mode 断言、chmod 故障注入）；本地可用 `DSH_TEST_PLATFORM=win32 TZ=Asia/Shanghai npm test` 模拟。
 
 ## 升级 / 复验步骤
 

@@ -207,6 +207,9 @@ export function epochDay(date) {
   return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
 }
 
+/** sessionId 编码后的目录名长度上限（Windows 单段 255 字符，留出余量）。 */
+export const MAX_ENCODED_SESSION_ID_LENGTH = 200;
+
 /**
  * sessionId → 目录名（base64url，无填充）。
  *
@@ -218,6 +221,25 @@ export function encodeSessionId(sessionId) {
     throw new TypeError('paths: sessionId 必须是非空字符串');
   }
   return Buffer.from(sessionId, 'utf8').toString('base64url');
+}
+
+/**
+ * 输入边界校验：sessionId 编码成目录名后不能过长（Windows 单段 255 字符，
+ * 也覆盖 POSIX 的 255 字节 NAME_MAX）。读取路径不调用本函数，保证旧目录仍可访问。
+ *
+ * @param {unknown} sessionId
+ * @returns {void}
+ */
+export function assertSessionIdStorable(sessionId) {
+  if (typeof sessionId !== 'string' || sessionId.length === 0) {
+    throw new TypeError('paths: sessionId 必须是非空字符串');
+  }
+  const encoded = encodeSessionId(sessionId);
+  if (encoded.length > MAX_ENCODED_SESSION_ID_LENGTH) {
+    throw new TypeError(
+      `paths: sessionId 过长（编码后 ${encoded.length} 字符，上限 ${MAX_ENCODED_SESSION_ID_LENGTH}）`,
+    );
+  }
 }
 
 /**

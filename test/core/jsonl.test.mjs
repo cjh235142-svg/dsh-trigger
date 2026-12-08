@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { assertMode } from '../helpers/platform.mjs';
 import assert from 'node:assert/strict';
 import { appendFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -28,7 +29,7 @@ test('appends and reads records in order', async (t) => {
   await appendJsonLine(file, { n: 2, text: '中文' });
 
   assert.deepEqual(await collect(file), [{ n: 1 }, { n: 2, text: '中文' }]);
-  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  assertMode((await stat(file)).mode, 0o600, 'JSONL 文件应为 0600');
 });
 
 test('missing file reads as empty', async (t) => {

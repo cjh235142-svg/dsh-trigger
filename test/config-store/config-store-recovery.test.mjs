@@ -15,6 +15,7 @@ import {
   readConfig,
   readConfigText,
 } from './helpers.mjs';
+import { posixOnly } from '../helpers/platform.mjs';
 
 function isStoreError(error, code) {
   assert.ok(error instanceof StoreError, `应为 StoreError，实际 ${error?.constructor?.name}`);
@@ -109,6 +110,7 @@ test('B04 损坏隔离: 隔离文件名重名时追加序号，旧隔离文件�
 });
 
 test('B04 损坏隔离: rename 失败 → storage-error（保留 cause），原文件不动', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   if (typeof process.getuid === 'function' && process.getuid() === 0) {
     t.skip('root 下目录只读不生效');
     return;
@@ -180,6 +182,7 @@ test('B04 formatVersion: 非 1 抛 format-version 且不改文件，修复后可
 });
 
 test('B04 写失败: reject storage-error、内存/磁盘停在旧版本、后续写恢复', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   if (typeof process.getuid === 'function' && process.getuid() === 0) {
     t.skip('root 下目录只读不生效');
     return;
@@ -273,6 +276,7 @@ test('B04 close: drain 队列、关闭后写 reject、读仍可用、重复 clos
 });
 
 test('B04 close: 队列里有失败写时 close 仍能 drain 完成', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   if (typeof process.getuid === 'function' && process.getuid() === 0) {
     t.skip('root 下目录只读不生效');
     return;
@@ -362,6 +366,7 @@ test('B04 错误路径: scope 目录/ sessions 目录不可用时 → storage-er
 });
 
 test('B04 错误路径: tasks.json 不可读 → storage-error，修复后可重新 open', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   if (typeof process.getuid === 'function' && process.getuid() === 0) {
     t.skip('root 下文件权限不生效');
     return;
@@ -417,6 +422,7 @@ test('B04 加载: updatedAt 缺失/非法按 0 处理，不隔离', async (t) =>
 });
 
 test('B04 写失败: 旧 listTasks() 快照引用保持不变', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   if (typeof process.getuid === 'function' && process.getuid() === 0) {
     t.skip('root 下目录只读不生效');
     return;

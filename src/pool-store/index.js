@@ -17,6 +17,7 @@ import { promises as fs } from 'node:fs';
 
 import { ERROR_CODE } from '../contracts/index.js';
 import { writeFileAtomic } from '../core/atomic.js';
+import { renameWithRetry } from '../core/platform.js';
 import { StoreError } from '../core/errors.js';
 import { newId } from '../core/id.js';
 import { eventPoolsFile, promptPoolsFile } from '../core/paths.js';
@@ -401,7 +402,7 @@ export function createPoolStore(options = {}) {
         target = `${file}.corrupt-${suffix}-${index}`;
         index += 1;
       }
-      await fs.rename(file, target);
+      await renameWithRetry(file, target);
     } catch (error) {
       logger.error(`pool-store: 隔离损坏池文件失败 ${file}`, error);
       throw storageError(`隔离损坏池文件失败: ${file}`, { cause: error });

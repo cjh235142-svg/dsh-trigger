@@ -12,6 +12,13 @@ import path from 'node:path';
 
 import { securityFile } from '../../src/core/paths.js';
 
+import { createSecurity as createSecurityReal } from '../../src/security/index.js';
+
+/** test createSecurity wrapper: 测试默认模拟 POSIX（bwrap 存在）；Windows 语义显式传 platform: 'win32'。 */
+export function createSecurity(options = {}) {
+  return createSecurityReal({ platform: 'linux', ...options });
+}
+
 export const DEFAULT_FAKE_IP_CIDRS = Object.freeze(['198.18.0.0/15']);
 export const SELF_CHECK_ARGS = Object.freeze([
   '--ro-bind',

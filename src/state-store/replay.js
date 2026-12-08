@@ -15,6 +15,7 @@ import path from 'node:path';
 import { StoreError } from '../core/errors.js';
 import { readJsonLines } from '../core/jsonl.js';
 import { epochDay, localDateString, parseDayFileName } from '../core/paths.js';
+import { unlinkWithRetry } from '../core/platform.js';
 import { deepFreeze, validateRecord } from './records.js';
 
 /** 保留窗口（含今天）。 */
@@ -158,7 +159,7 @@ export async function pruneDayFiles(dir, today, logger) {
       continue;
     }
     try {
-      await fs.unlink(path.join(dir, name));
+      await unlinkWithRetry(path.join(dir, name));
       removed += 1;
     } catch (error) {
       logger.warn('state-store: 删除过期状态文件失败', { file: name, error });

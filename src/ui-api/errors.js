@@ -9,6 +9,7 @@
 
 import { ERROR_CODE } from '../contracts/index.js'
 import { StoreError } from '../core/errors.js'
+import { assertSessionIdStorable } from '../core/paths.js'
 
 /** Remote 稳定错误码（P2 §1.3）。 */
 export const REMOTE_ERROR = Object.freeze({
@@ -185,7 +186,9 @@ export function resolveScope(request) {
   if (scope === undefined || scope === null || scope === '') {
     return {
       kind: 'session',
-      sessionId: requireNonEmptyString(request.sessionId, 'sessionId（scope 省略时必填）'),
+      sessionId: storableSessionId(
+        requireNonEmptyString(request.sessionId, 'sessionId（scope 省略时必填）'),
+      ),
     }
   }
   if (scope === 'global') {
@@ -194,10 +197,27 @@ export function resolveScope(request) {
   if (scope === 'session') {
     return {
       kind: 'session',
-      sessionId: requireNonEmptyString(request.sessionId, 'scope=session 时 sessionId 必填'),
+      sessionId: storableSessionId(
+        requireNonEmptyString(request.sessionId, 'scope=session 时 sessionId 必填'),
+      ),
     }
   }
   throw invalidInput('scope 只允许 "session" | "global"（省略 = session）')
+}
+
+/**
+ * 会话 id 要能编码成目录名（长度上限由 B00 paths 决定）。
+ *
+ * @param {string} sessionId
+ * @returns {string}
+ */
+function storableSessionId(sessionId) {
+  try {
+    assertSessionIdStorable(sessionId)
+  } catch (error) {
+    throw invalidInput(/** @type {Error} */ (error).message)
+  }
+  return sessionId
 }
 
 /**

@@ -215,6 +215,7 @@ function preflightTrigger(triggerManager, config) {
  *   message: string,
  *   suggestion: string,
  *   sandboxUnavailable?: boolean,
+ *   code: 'not-whitelisted' | 'blocked-url' | 'sandbox-unavailable' | 'unsupported-platform' | string,
  * }} issue
  * @param {'create' | 'update'} mode
  * @returns {string}
@@ -228,6 +229,9 @@ function runnableErrorMessage(config, issue, mode) {
     : '当前安全策略不允许它运行'
   const prefix = `无法${action}`
 
+  if (issue.code === 'unsupported-platform') {
+    return `${prefix}：${reason}。这是平台限制（Windows 没有 bwrap 沙箱），改白名单也放行不了；请改用 web 探针。`
+  }
   if (issue.code === 'sandbox-unavailable') {
     return `${prefix}：${reason}。请先让宿主恢复 bwrap 沙箱后再试；web 探针不受影响。`
   }

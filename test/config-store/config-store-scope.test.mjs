@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { assertMode } from '../helpers/platform.mjs';
 import assert from 'node:assert/strict';
 import { stat } from 'node:fs/promises';
 
@@ -37,7 +38,7 @@ test('B04 scope: 首次 open 自动建目录、空快照、size=0、只读属性
 
   const globalDir = scopeDir(root, null);
   assert.equal((await stat(globalDir)).isDirectory(), true);
-  assert.equal((await stat(globalDir)).mode & 0o777, 0o700, 'scope 目录应为 0700');
+  assertMode((await stat(globalDir)).mode, 0o700, 'scope 目录应为 0700');
   assert.equal(await exists(configFile(root, null)), false, 'open 只建目录，不写空文件');
 
   assert.throws(() => {
@@ -76,7 +77,7 @@ test('B04 scope: insert 立即可读、文件格式正确、重启能读回', as
     updatedAt: clock.value,
     tasks: [config],
   });
-  assert.equal((await stat(configFile(root, null))).mode & 0o777, 0o600, '配置文件应为 0600');
+  assertMode((await stat(configFile(root, null))).mode, 0o600, '配置文件应为 0600');
 
   await store.close();
 

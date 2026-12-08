@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { assertMode } from '../helpers/platform.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 
@@ -154,10 +155,10 @@ test('B07 文件格式: pretty JSON + 末尾换行、formatVersion/updatedAt、�
     { name: 'greeting', entries: [{ id: data.pools[0].entries[0].id, value: 'hi', weight: 2 }] },
   ]);
 
-  assert.equal(await modeOf(poolsDir(root)), 0o700, 'pools 目录 0700');
-  assert.equal(await modeOf(promptPoolsFile(root)), 0o600, '池文件 0600');
-  const dirMode = (await stat(poolsDir(root))).mode & 0o777;
-  assert.equal(dirMode, 0o700);
+  assertMode(await modeOf(poolsDir(root)), 0o700, 'pools 目录 0700');
+  assertMode(await modeOf(promptPoolsFile(root)), 0o600, '池文件 0600');
+  const dirMode = (await stat(poolsDir(root))).mode & 0o777; // 仅 POSIX 有意义
+  assertMode(dirMode, 0o700);
 });
 
 test('B07 重启读回: 关闭后新实例 open 读到相同的池/条目/权重', async (t) => {

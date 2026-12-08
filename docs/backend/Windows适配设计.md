@@ -1,7 +1,7 @@
 # Windows 适配设计（存储 / 路径 / 测试）
 
-状态：设计草案，待评审后实施。
-依据：`npm test` 在 Windows 上的输出（1946 个用例：1867 pass / 79 fail，版本 0.1.1）。
+状态：**已实施**（插件 `0.1.2`，Linux 全量测试 1967/1967；Windows 语义模拟 1952 pass / 0 fail / 15 skip）。
+依据：`npm test` 在 Windows 上的输出（版本 0.1.1：1946 个用例，1867 pass / 79 fail）。
 
 ---
 
@@ -174,10 +174,10 @@ export function assertMode(actual, expected, message) { if (!isWindows) assert.e
 ```
 
 逐类处理：
-- **R2 mode 断言**（3 处）：改用 `assertMode`，Windows 上跳过；
-- **R3 chmod 故障注入**（8 处）：`posixOnly(t, 'chmod 在 Windows 不产生不可读写')`；同时在 `test/core/atomic.test.mjs` 增加 **Windows/注入型**用例，用 `options.fs` 注入 `fsync → EPERM`、`rename → EPERM 一次后成功`、`rename 恒失败`，覆盖容忍与重试逻辑（这些用例在两平台都跑）；
+- **R2 mode 断言**（实际 7 处、4 个文件）：改用 `assertMode`，Windows 上跳过；
+- **R3 chmod 故障注入**（实际 15 个用例）：`posixOnly(t, 'chmod 在 Windows 不产生不可读写')`；同时在 `test/core/atomic.test.mjs` 增加 **Windows/注入型**用例，用 `options.fs` 注入 `fsync → EPERM`、`rename → EPERM 一次后成功`、`rename 恒失败`，覆盖容忍与重试逻辑（这些用例在两平台都跑）；
 - **R4 时区**：`localAt()` 改为用**本地 getter**（`getFullYear/getHours`…）拼本地时间，不再混用 UTC 字段；测试进程统一 `TZ=UTC`（Node 在 Windows 同样生效），CI 两个平台都设 `TZ=UTC`；
-- **R5 bwrap 集成**：真实 B03+沙箱的用例 `posixOnly`；新增 Windows 用例：`createSecurity()` → `getSandboxStatus() === 'unavailable'`，`trigger_create` 创建 shell 探针返回 `invalid-config` 且错误文案含"Windows/沙箱不可用"；web 探针创建仍成功。
+- **R5 bwrap 集成**：`test/security/helpers.mjs` 提供 `createSecurity` 包装，测试默认注入 `platform: 'linux'`（bwrap 语义），Windows 分支用显式 `platform: 'win32'` 覆盖；新增 Windows 用例断言 `getSandboxStatus() === 'unsupported-platform'`、不 spawn、`checkShellCommand` 返回平台原因、`runShell` 拒绝执行。
 
 ### 5.7 calendar 刷新的部分失败语义
 
@@ -192,7 +192,7 @@ export function assertMode(actual, expected, message) { if (!isWindows) assert.e
 - `security` 自检：`process.platform === 'win32'` 时直接返回 `'unavailable'`，日志说明"Windows 不支持 bwrap shell 沙箱"，不再 `spawn('bwrap')` 产生 `ENOENT`；
 - shell 探针创建：沿用现有创建期预检 → `invalid-config`，错误信息带平台原因与配置入口；
 - web 探针、时间/事件/变量触发、全部 store、UI 均与 Linux 一致；
-- `docs/COMPATIBILITY.md` 增加 Windows 行：功能 = 存储/触发器/UI 全支持，shell 探针 = 不支持（fail-closed），已验证版本 0.1.1（Windows 11 + Node 24）。
+- `docs/COMPATIBILITY.md` 增加 Windows 行：功能 = 存储/触发器/UI 全支持，shell 探针 = 不支持（fail-closed），插件版本 0.1.2。
 
 ### 5.9 CI（可选但建议）
 
@@ -220,9 +220,9 @@ B1→B2 是解除 Windows 阻断的最小闭环；B5 之后 Windows 才能拿测
 ## 7. 验收
 
 **自动化**
-- Windows：`npm test` 1946 全绿（skip 数量与原因在输出中可见）；`npm run check` 通过；`npm run build:client` 通过；
+- Windows：`npm test` 全绿（0.1.2 为 1967 个用例，15 个显式 skip，原因在输出中可见）；`npm run check` 通过；
 - Linux：同上，不出现新的 skip；
-- 两平台产物可互相读取：Windows 写出的 `tasks.json`/`pools/*.json`/`security.json` 在 Linux 上 open 成功，反之亦然（CI 里加一条交叉样本用例）。
+- 两平台产物可互相读取：Windows 写出的 `tasks.json`/`pools/*.json`/`security.json` 在 Linux 上 open 成功，反之亦然（格式未变，CI 交叉样本用例待补）。
 
 **手工（Windows 11 + Node 24）**
 1. 干净 profile：`dsh plugin --profile win-test add dsh-trigger-task`，启动后插件页可见；
@@ -244,6 +244,55 @@ B1→B2 是解除 Windows 阻断的最小闭环；B5 之后 Windows 才能拿测
 | 长路径 > 260 | Node 普遍自动加 `\\?\`，但需实测 | 验收第 5 条加入长 sessionId；超 200 编码字符直接拒绝 |
 | 大小写不敏感碰撞 | 两个 sessionId 编码后仅大小写不同 | 概率极低，列为未定义；不为此改编码格式 |
 | 是否要 Windows shell 沙箱 | 当前设计为"不支持 + 失败关闭" | 待产品决策；若要做，另开设计（Job Object / AppContainer），不影响本设计 |
+
+---
+
+## 9. 实现记录（0.1.2）
+
+**落地的代码**
+
+| 模块 | 内容 |
+|---|---|
+| `src/core/platform.js`（新增） | `isTransientFsError` / `isUnsupportedDirectorySync` / `syncDirectory`（容忍并记忆化）/ `renameWithRetry` / `removeWithRetry` / `unlinkWithRetry`；常量 `DEFAULT_RETRY_ATTEMPTS=3`、`DEFAULT_RETRY_DELAY_MS=25` |
+| `src/core/atomic.js` | 改用 platform 原语；新增 `options.fs` 测试注入；失败清理 temp 走 `removeWithRetry` |
+| `src/core/calendar-sync.js` | 先更新内存再写缓存；缓存写失败只 `warn`；新增 `options.fsImpl` 注入 |
+| `src/config-store/index.js` | 隔离 rename → `renameWithRetry`；删除会话目录 → `removeWithRetry` |
+| `src/pool-store/index.js`、`src/security/policy.js` | 隔离 rename → `renameWithRetry` |
+| `src/state-store/replay.js`、`src/run-store/retention.js` | 过期清理 unlink → `unlinkWithRetry`（缺失视为成功） |
+| `src/core/paths.js` | 新增 `MAX_ENCODED_SESSION_ID_LENGTH=200` 与 `assertSessionIdStorable`（只用于输入边界，`encodeSessionId` 不变） |
+| `src/tools/scope.js`、`src/ui-api/errors.js` | 解析 `scope` / `sessionId` 时调用 `assertSessionIdStorable`，超长返回 `invalid-input` |
+| `src/security/index.js` | 新增 `platform` 选项（默认 `process.platform`）；Windows 直接返回 `unsupported-platform`、不 spawn bwrap；`checkShellCommand`/`runShell` 给出平台原因 |
+| `src/trigger-probe/shell.js`、`src/trigger-probe/index.js` | Windows 在 `validateConfig` 阶段拒绝 shell 探针（文案指向 web 探针）；`validateConfig` 透传 `{ platform }` 供测试注入 |
+
+**与设计的偏差**
+
+1. 目录 fsync 容忍名单在 EPERM/EINVAL/ENOTSUP/EBADF/EACCES/EISDIR 之外加了 `EOPNOTSUPP`、`ENOSYS`；判定用错误码集合而不是平台字符串。
+2. 会话目录命名**没有**加前缀/迁移：按 §5.5 的验证（保留设备名不可达）只加了不变量测试；长名上限放在输入层，`encodeSessionId` 保持宽松，旧目录仍可读。
+3. mode 断言实际 7 处（4 个文件），chmod 故障注入实际 15 个用例——设计阶段按失败日志粗估为 3/8。
+4. 测试里新增 `DSH_TEST_PLATFORM=win32` 开关（`test/helpers/platform.mjs`），用于在 Linux 上模拟 Windows 的 skip/mode 语义；`TZ=UTC` 留给 CI workflow，本地通过把 `localAt()` 改成"本地字段拼本地时间"消除时区依赖。
+5. `security` 的 `platform` 选项是设计外新增的测试注入点；测试统一用 `test/security/helpers.mjs` 的 `createSecurity` 包装注入 `platform: 'linux'`，所以 bwrap 相关用例在 Windows 上也能跑（spawn 用 mock）。
+6. Windows 上 shell 探针在**配置校验**阶段就被拒绝，比设计里的"创建期预检"更早；`sandboxStatus` 增加 `unsupported-platform`，与"bwrap 缺失"区分。
+7. `calendar` 的缓存写失败从"静默丢刷新"改成"内存已更新 + warn"。
+
+**验证结果（2026-12-08）**
+
+- Linux：`npm test` **1967/1967**，`npm run check` 通过；
+- 模拟 Windows 语义：`DSH_TEST_PLATFORM=win32 TZ=Asia/Shanghai npm test` → **1952 pass / 0 fail / 15 skipped**（15 = 用 chmod 制造故障的用例，Windows 上无效果；mode 断言是函数内条件跳过，不计入 skip）；
+- 真实 Windows 复跑待用户在 Windows 机器上执行 `npm test` 确认。
+
+---
+
+## 10. Windows 限制（用户可见）
+
+| 限制 | 说明 | 影响 |
+|---|---|---|
+| **shell 探针不可用** | Windows 没有 bwrap 只读沙箱；插件拒绝在无隔离条件下执行命令 | 创建 shell 探针直接 `invalid-config`，文案提示改用 web 探针；已存在的 shell 任务运行期也不会执行（失败关闭） |
+| 文件权限位 | `0700/0600` 在 Windows 无意义，文件继承用户目录 ACL | 不做额外 ACL；机密性依赖 `%USERPROFILE%` 的既有权限配置 |
+| 崩溃一致性 | 无目录 fsync，rename 的目录项在崩溃时可能未落盘 | 不会读到半截文件；极端断电场景下可能回退到上一版完整文件 |
+| 瞬时文件锁 | 杀毒/索引器占用文件时 rename/unlink/rm 重试 3 次（25/50ms 退避） | 仍失败才报 `storage-error`，错误保留原始 cause |
+| 超长 sessionId | 编码成目录名后 >200 字符 | 工具/Remote 输入返回 `invalid-input`（新增限制；正常 host sessionId 远小于此） |
+| 大小写不敏感 | 两个 sessionId 若编码后仅大小写不同会撞同一目录 | 概率极低，列为未定义行为，不做特殊处理 |
+| 网络盘 / 同步盘 | SMB、OneDrive 同步目录未验证 | 可能出现 rename/锁异常；不在支持范围内 |
 
 ---
 

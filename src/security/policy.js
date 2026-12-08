@@ -13,6 +13,7 @@ import { promises as fs } from 'node:fs';
 
 import { writeFileAtomic } from '../core/atomic.js';
 import { StoreError } from '../core/errors.js';
+import { renameWithRetry } from '../core/platform.js';
 import { securityFile } from '../core/paths.js';
 import { SecurityError } from './errors.js';
 import { parseCidr } from './ip.js';
@@ -325,7 +326,7 @@ export function createPolicyStore(options) {
         target = `${file}.corrupt-${suffix}-${index}`;
         index += 1;
       }
-      await fs.rename(file, target);
+      await renameWithRetry(file, target);
     } catch (error) {
       logger.error(`security: 隔离损坏策略失败 ${file}`, error);
       throw storageError(`隔离损坏策略失败: ${file}`, { cause: error });

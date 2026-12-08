@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { chmod, readdir } from 'node:fs/promises';
 
-import { createDefaultRequest, createSecurity } from '../../src/security/index.js';
+import { createDefaultRequest } from '../../src/security/index.js';
+import { createSecurity } from './helpers.mjs';
 import { StoreError } from '../../src/core/errors.js';
 import {
   SELF_CHECK_ARGS,
@@ -24,6 +25,7 @@ import {
   respondWith,
   writePolicyFile,
 } from './helpers.mjs';
+import { posixOnly } from '../helpers/platform.mjs';
 
 const PUBLIC_A = '93.184.216.34';
 const PUBLIC_V6 = '2606:4700:4700::1111';
@@ -129,6 +131,7 @@ test('B03 web: 重定向到非 http(s) / 带 userinfo 的目标 → http-error',
 });
 
 test('B03 策略: security.json 不可读 → storage-error、不隔离、恢复后可重试', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   if (typeof process.getuid === 'function' && process.getuid() === 0) {
     t.skip('root 下文件权限不生效');
     return;

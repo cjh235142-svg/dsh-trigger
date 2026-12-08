@@ -144,6 +144,10 @@ export function createSecurity(options = {}) {
   const normalizedClock = normalizeClock(clock);
   const logger = normalizeLogger(options.logger);
 
+  const platform = options.platform ?? process.platform;
+  if (typeof platform !== 'string' || platform.length === 0) {
+    throw invalidInput('createSecurity: platform 必须是非空字符串');
+  }
   const spawnImpl = options.spawnImpl ?? nodeSpawn;
   const dnsImpl = options.dnsImpl ?? dns.lookup.bind(dns);
   const requestImpl = options.requestImpl ?? defaultRequest;
@@ -161,7 +165,7 @@ export function createSecurity(options = {}) {
 
   let opened = false;
   let closed = false;
-  /** @type {'bwrap' | 'unavailable'} */
+  /** @type {'bwrap' | 'unavailable' | 'unsupported-platform'} */
   let sandboxStatus = 'unavailable';
   /** @type {Promise<void> | undefined} */
   let openPromise;
@@ -171,9 +175,14 @@ export function createSecurity(options = {}) {
   /**
    * bwrap 能力自检；失败只降级为 unavailable，不抛出（失败关闭）。
    *
-   * @returns {Promise<'bwrap' | 'unavailable'>}
+   * @returns {Promise<'bwrap' | 'unavailable' | 'unsupported-platform'>}
    */
   async function selfCheck() {
+    // Windows 没有 bwrap/命名空间沙箱：直接失败关闭，不再 spawn 一个不存在的程序。
+    if (platform === 'win32') {
+      logger.info?.('security: 当前平台不支持 bwrap 沙箱（Windows），shell 探针被禁用');
+      return 'unsupported-platform';
+    }
     const env = minimalEnv();
     try {
       await new Promise((resolve, reject) => {
@@ -281,7 +290,7 @@ export function createSecurity(options = {}) {
    *
    * @param {{ command: string }} request
    * @returns {{ ok: true, argv: string[] }
-   *   | { ok: false, code: 'not-whitelisted' | 'sandbox-unavailable', message: string, argv: string[] }}
+   *   | { ok: false, code: 'not-whitelisted' | 'sandbox-unavailable' | 'unsupported-platform', message: string, argv: string[] }}
    */
   function checkShellCommand(request) {
     if (!isPlainObject(request)) {
@@ -301,10 +310,13 @@ export function createSecurity(options = {}) {
       };
     }
     if (sandboxUnavailable) {
+      const unsupported = sandboxStatus === 'unsupported-platform';
       return {
         ok: false,
-        code: 'sandbox-unavailable',
-        message: 'bwrap 沙箱不可用，shell 探针被禁用',
+        code: unsupported ? 'unsupported-platform' : 'sandbox-unavailable',
+        message: unsupported
+          ? '当前平台不支持 shell 探针（Windows 没有 bwrap 沙箱），请改用 web 探针'
+          : 'bwrap 沙箱不可用，shell 探针被禁用',
         argv: [...argv],
         sandboxUnavailable: true,
       };
@@ -415,7 +427,12 @@ export function createSecurity(options = {}) {
       );
     }
     if (sandboxStatus !== 'bwrap') {
-      throw new SecurityError('sandbox-unavailable', 'bwrap 沙箱不可用，shell 探针被禁用');
+      throw new SecurityError(
+        'sandbox-unavailable',
+        sandboxStatus === 'unsupported-platform'
+          ? '当前平台不支持 shell 探针（Windows 没有 bwrap 沙箱）'
+          : 'bwrap 沙箱不可用，shell 探针被禁用',
+      );
     }
 
     const cwd = await resolveCwd(parsed.cwd);

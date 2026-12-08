@@ -57,3 +57,10 @@ test('B18 §10-1: ensureScope 把 global 翻译成 null 并转交 lifecycle', as
   await ensureScope(lifecycle, 'sess-2')
   assert.deepEqual(lifecycle.ensureScopeCalls, [null, 'sess-2'])
 })
+
+
+test('B18 §10-1: 超长 sessionId 在输入边界被拒（Windows 目录名上限）', () => {
+  const tooLong = 'x'.repeat(200)
+  assertStoreError(() => resolveScope({ scope: tooLong }, null), 'invalid-input')
+  assertStoreError(() => resolveScope({}, tooLong), 'invalid-input')
+})

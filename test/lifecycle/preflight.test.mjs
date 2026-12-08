@@ -10,9 +10,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { createSecurity } from '../../src/security/index.js'
 import { createProbeTriggers } from '../../src/trigger-probe/index.js'
 import {
+  createSecurity,
   createSpawnMock,
   makeClock as makeSecurityClock,
   makeLogger as makeSecurityLogger,
@@ -151,6 +151,25 @@ test('B16 preflight: shell 沙箱不可用 → 文案提示 bwrap（不误导去
     'invalid-config',
   )
   assert.match(error.message, /bwrap/)
+  assert.doesNotMatch(error.message, /trigger_security/)
+})
+
+test('B16 preflight: Windows 平台不支持 shell 探针 → 文案说明平台限制（不误导去配白名单）', async () => {
+  const { h } = makeStack({
+    check: () => ({
+      code: 'unsupported-platform',
+      message: '当前平台不支持 shell 探针（Windows 没有 bwrap 沙箱）',
+      suggestion: SHELL_COMMAND,
+      sandboxUnavailable: true,
+    }),
+  })
+
+  const error = await assertStoreError(
+    () => h.lifecycle.handleCommand({ kind: 'task.create', sessionId: null, spec: shellSpec() }),
+    'invalid-config',
+  )
+  assert.match(error.message, /Windows/)
+  assert.match(error.message, /web 探针/)
   assert.doesNotMatch(error.message, /trigger_security/)
 })
 

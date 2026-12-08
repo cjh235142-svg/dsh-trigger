@@ -15,6 +15,7 @@ import path from 'node:path';
 
 import { ERROR_CODE } from '../contracts/index.js';
 import { writeFileAtomic } from '../core/atomic.js';
+import { removeWithRetry, renameWithRetry } from '../core/platform.js';
 import { StoreError } from '../core/errors.js';
 import { configFile, decodeSessionId, encodeSessionId, scopeDir } from '../core/paths.js';
 
@@ -285,7 +286,7 @@ export function createConfigStore(options = {}) {
         target = `${file}.corrupt-${suffix}-${index}`;
         index += 1;
       }
-      await fs.rename(file, target);
+      await renameWithRetry(file, target);
     } catch (error) {
       logger.error(`config-store: 隔离损坏配置失败 ${file}`, error);
       throw storageError(`隔离损坏配置失败: ${file}`, { cause: error });
@@ -629,7 +630,7 @@ export function createConfigStore(options = {}) {
     }
     try {
       // global 永不进入 sessions/；force 让不存在时静默成功。
-      await fs.rm(dir, { recursive: true, force: true });
+      await removeWithRetry(dir);
     } catch (error) {
       logger.error(`config-store: 删除会话目录失败: ${dir}`, error);
       throw storageError(`删除会话目录失败: ${dir}`, { cause: error });

@@ -11,6 +11,7 @@ import {
   readPools,
   readPoolsText,
 } from './helpers.mjs';
+import { posixOnly } from '../helpers/platform.mjs';
 
 function isStoreError(error, code) {
   assert.ok(error instanceof StoreError, `应为 StoreError，实际 ${error?.constructor?.name}`);
@@ -213,6 +214,7 @@ test('B07 并发写: prompt/event 两个队列互不等待、都落盘、共享 
 });
 
 test('B07 写失败: reject storage-error（保留 cause）、内存/磁盘/revision 停在旧版本、恢复后可写', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   if (skipAsRoot(t)) {
     return;
   }
@@ -266,6 +268,7 @@ test('B07 写失败: reject storage-error（保留 cause）、内存/磁盘/revi
 });
 
 test('B07 flush: 等待在途写完成；失败写已 queue 时 flush 仍 resolve', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   if (skipAsRoot(t)) {
     return;
   }
@@ -336,6 +339,7 @@ test('B07 close: drain 后无丢失、关闭后写 reject、读可用、重复 c
 });
 
 test('B07 close: 队列里有失败写时 close 仍能 drain 完成', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   if (skipAsRoot(t)) {
     return;
   }

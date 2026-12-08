@@ -12,6 +12,7 @@ import {
   makeRoot,
   makeStore,
 } from './helpers.mjs';
+import { posixOnly } from '../helpers/platform.mjs';
 
 function isStoreError(error, code) {
   assert.ok(error instanceof StoreError, `应为 StoreError，实际 ${error?.constructor?.name}`);
@@ -304,6 +305,7 @@ test('B07 损坏隔离: 一个文件损坏不影响另一个文件正常加载',
 });
 
 test('B07 损坏隔离: rename 失败 → storage-error（保留 cause），原文件不动', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   if (typeof process.getuid === 'function' && process.getuid() === 0) {
     t.skip('root 下目录只读不生效');
     return;
@@ -330,6 +332,7 @@ test('B07 损坏隔离: rename 失败 → storage-error（保留 cause），原�
 });
 
 test('B07 加载: 文件不可读 → storage-error、不隔离；修复后重新 open 成功', async (t) => {
+  if (posixOnly(t, 'chmod 在 Windows 上不产生不可读/不可写目录')) return;
   if (typeof process.getuid === 'function' && process.getuid() === 0) {
     t.skip('root 下文件权限不生效');
     return;

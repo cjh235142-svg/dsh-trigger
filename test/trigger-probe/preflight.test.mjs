@@ -144,3 +144,19 @@ test('B13 preflight: B03 缺预检方法 → warn 一次并退化为不预检', 
   assert.match(warnings[0], /checkWebUrl/);
   assert.equal(triggerOf(triggers, 'shell').checkRunnable({ kind: 'shell', command: 'uptime' }), null);
 });
+
+
+test('B13 shell: Windows 平台在配置校验阶段就拒绝（失败关闭，文案指向 web 探针）', async () => {
+  const { validateShellFields } = await import('../../src/trigger-probe/shell.js');
+  assert.throws(
+    () => validateShellFields({ command: 'uptime' }, { platform: 'win32' }),
+    (error) => {
+      assert.equal(error.code, 'invalid-config');
+      assert.match(error.message, /Windows/);
+      assert.match(error.message, /web 探针/);
+      return true;
+    },
+  );
+  // POSIX 上同一份配置合法。
+  assert.doesNotThrow(() => validateShellFields({ command: 'uptime' }, { platform: 'linux' }));
+});
