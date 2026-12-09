@@ -278,7 +278,7 @@ B1→B2 是解除 Windows 阻断的最小闭环；B5 之后 Windows 才能拿测
 
 - Linux：`npm test` **1967/1967**，`npm run check` 通过；
 - 模拟 Windows 语义：`DSH_TEST_PLATFORM=win32 TZ=Asia/Shanghai npm test` → **1951 pass / 0 fail / 16 skipped**（15 个 chmod 故障注入用例 + 1 个依赖 POSIX 错误码的目录 fsync 用例；mode 断言是函数内条件跳过，不计入 skip）；
-- 真实 Windows 复跑待用户在 Windows 机器上执行 `npm test` 确认。
+- **用户 Windows 实机复跑（2026-12-09，0.1.3）**：1967 用例，**0 fail / 16 skip**，与模拟结果一致。
 
 ---
 

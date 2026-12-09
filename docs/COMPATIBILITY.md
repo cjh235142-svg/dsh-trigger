@@ -66,7 +66,7 @@ Windows 上的行为差异：
 - **权限位**：`0700/0600` 在 Windows 无意义，文件继承用户配置目录 ACL（`%USERPROFILE%\.dsh\storages\dsh-trigger`），插件不额外做 ACL；
 - **持久性**：Windows 不支持目录 `fsync`，rename 后崩溃可能丢目录项（Linux 上会 fsync 目录）；单文件内容完整性保留，不会读到半截文件；
 - **瞬时占用**：杀毒/索引器占用文件时，rename/unlink/rm 会有限重试（3 次，25/50ms 退避），仍失败才报 `storage-error`；
-- **测试**：`npm test` 在 Windows 上应全绿（1967 用例，0 fail），其中 16 个用例显式跳过（15 个 chmod 故障注入 + 1 个依赖 POSIX 错误码的目录 fsync 用例；POSIX mode 断言是条件跳过不计入）；本地可用 `DSH_TEST_PLATFORM=win32 TZ=Asia/Shanghai npm test` 模拟（期望 1951 pass / 0 fail / 16 skip）。
+- **测试**：`npm test` 在 Windows 上**已实机验证**（2026-12-09，插件 0.1.3）：1967 用例，**0 fail / 16 skip**（15 个 chmod 故障注入 + 1 个依赖 POSIX 错误码的目录 fsync 用例；POSIX mode 断言是条件跳过不计入）。Linux 上可用 `DSH_TEST_PLATFORM=win32 TZ=Asia/Shanghai npm test` 模拟（期望 1951 pass / 0 fail / 16 skip）。
 
 ## 升级 / 复验步骤
 
