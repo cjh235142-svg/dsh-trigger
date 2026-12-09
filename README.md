@@ -42,7 +42,7 @@ DeepSeek Harness（DSH）的**任务式触发器** Host 插件：在后台按时
 
 ## 探针与安全模型
 
-- **shell 探针**：命令不经过 shell，由插件解析成 argv；只允许白名单内命令（token 前缀匹配）；在 bwrap 只读沙箱中执行（tmpfs /tmp、独立 pid、超时杀进程组）。沙箱不可用时 shell 探针被禁用。**Windows 没有 bwrap 沙箱，shell 探针在创建时即被拒绝（失败关闭），请改用 web 探针**；其余功能（存储、定时/事件/变量触发、Web UI）在 Windows 上可用。
+- **shell 探针**：命令不经过 shell，由插件解析成 argv；只允许白名单内命令（token 前缀匹配）；在 bwrap 只读沙箱中执行（tmpfs /tmp、独立 pid、超时杀进程组）。沙箱不可用时 shell 探针被禁用。**Windows 没有 bwrap 沙箱，shell 探针在创建/启用时被预检拒绝（失败关闭），请改用 web 探针**；其余功能（存储、定时/事件/变量触发、Web UI）在 Windows 上可用。
 - **web 探针**：只发 GET、只允许 http(s)；要求公网目标，内网主机名/非公网 IP 字面量直接拒绝；URL 白名单按 scheme/host/port/path 匹配；运行期逐跳校验 DNS/SSRF，重定向手动跟随。
 - **白名单默认全空 = 全部拒绝**（fail-closed），需要通过 Web「安全」页或 `trigger_security` 工具配置。
 - **创建期可运行性预检**：创建（启用状态的）shell/web 探针时，命令不在白名单、沙箱不可用、目标 URL 永远被 SSRF 拦截等"注定跑不起来"的情况会直接拒绝，并说明要改哪个白名单、怎么改。`available:false` 的停用草稿不预检，启用时再校验。

@@ -582,6 +582,21 @@ export function createConfigStore(options = {}) {
   /** @returns {Promise<string[]>} */
   async function listSessionIds() {
     const dir = sessionsRoot();
+    // 先确认 root 是目录：Windows 上"路径里有文件"会返回 ENOENT（而不是 POSIX 的
+    // ENOTDIR），直接按"没有 sessions/"处理会掩盖配置错误。
+    let rootInfo;
+    try {
+      rootInfo = await fs.stat(root);
+    } catch (error) {
+      if (error && /** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') {
+        return [];
+      }
+      throw storageError(`读取 storages 根目录失败: ${root}`, { cause: error });
+    }
+    if (!rootInfo.isDirectory()) {
+      const cause = Object.assign(new Error(`ENOTDIR: 不是目录: ${root}`), { code: 'ENOTDIR' });
+      throw storageError(`storages 根路径不是目录: ${root}`, { cause });
+    }
     let entries;
     try {
       entries = await fs.readdir(dir, { withFileTypes: true });

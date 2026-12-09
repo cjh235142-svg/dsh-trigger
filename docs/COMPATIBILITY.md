@@ -3,7 +3,7 @@
 本文记录 **dsh-trigger 插件版本 ↔ DeepSeek Harness（DSH）版本**的兼容关系，以及升级/复验方法。
 
 - 最后核对：**2026-12-08**（本机 web profile，`link:` 安装）
-- 插件版本：`0.1.2`（npm 包名：`dsh-trigger-task`；入口 id：`dsh-trigger-task`）
+- 插件版本：`0.1.3`（npm 包名：`dsh-trigger-task`；入口 id：`dsh-trigger-task`）
 - 本文只覆盖 Host 插件；浏览器端 bundle 的入口装饰在 DSH Web 版本变化时可能受影响，见下方"残余风险"。
 
 ## 兼容矩阵
@@ -58,7 +58,7 @@
 |---|---|---|---|
 | Linux（bwrap 可用） | ✅ | ✅（只读沙箱 + 白名单） | ✅ |
 | Linux（bwrap 缺失） | ✅ | ❌ 失败关闭（提示恢复 bwrap） | ✅ |
-| **Windows 10/11** | ✅（NTFS，需 Node ≥24.9） | ❌ **不支持**：没有 bwrap 沙箱，创建时直接 `invalid-config` 并提示改用 web 探针；运行期也不会执行 | ✅ |
+| **Windows 10/11** | ✅（NTFS，需 Node ≥24.9） | ❌ **不支持**：没有 bwrap 沙箱，创建/启用时预检返回 `invalid-config` 并提示改用 web 探针（停用草稿可保存）；运行期也不会执行 | ✅ |
 | macOS | ⚠️ 未验证（无 bwrap，预计 shell 探针同样不可用） | ❌ 预计失败关闭 | ✅ 预期可用 |
 
 Windows 上的行为差异：
@@ -66,7 +66,7 @@ Windows 上的行为差异：
 - **权限位**：`0700/0600` 在 Windows 无意义，文件继承用户配置目录 ACL（`%USERPROFILE%\.dsh\storages\dsh-trigger`），插件不额外做 ACL；
 - **持久性**：Windows 不支持目录 `fsync`，rename 后崩溃可能丢目录项（Linux 上会 fsync 目录）；单文件内容完整性保留，不会读到半截文件；
 - **瞬时占用**：杀毒/索引器占用文件时，rename/unlink/rm 会有限重试（3 次，25/50ms 退避），仍失败才报 `storage-error`；
-- **测试**：`npm test` 在 Windows 上应全绿，其中 15 个用例显式跳过（POSIX mode 断言、chmod 故障注入）；本地可用 `DSH_TEST_PLATFORM=win32 TZ=Asia/Shanghai npm test` 模拟。
+- **测试**：`npm test` 在 Windows 上应全绿（1967 用例，0 fail），其中 16 个用例显式跳过（15 个 chmod 故障注入 + 1 个依赖 POSIX 错误码的目录 fsync 用例；POSIX mode 断言是条件跳过不计入）；本地可用 `DSH_TEST_PLATFORM=win32 TZ=Asia/Shanghai npm test` 模拟（期望 1951 pass / 0 fail / 16 skip）。
 
 ## 升级 / 复验步骤
 

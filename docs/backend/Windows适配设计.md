@@ -1,6 +1,6 @@
 # Windows 适配设计（存储 / 路径 / 测试）
 
-状态：**已实施**（插件 `0.1.2`，Linux 全量测试 1967/1967；Windows 语义模拟 1952 pass / 0 fail / 15 skip）。
+状态：**已实施**（插件 `0.1.3`，Linux 全量测试 1967/1967；Windows 语义模拟 1951 pass / 0 fail / 16 skip）。
 依据：`npm test` 在 Windows 上的输出（版本 0.1.1：1946 个用例，1867 pass / 79 fail）。
 
 ---
@@ -220,7 +220,7 @@ B1→B2 是解除 Windows 阻断的最小闭环；B5 之后 Windows 才能拿测
 ## 7. 验收
 
 **自动化**
-- Windows：`npm test` 全绿（0.1.2 为 1967 个用例，15 个显式 skip，原因在输出中可见）；`npm run check` 通过；
+- Windows：`npm test` 全绿（0.1.3 为 1967 个用例，16 个显式 skip，原因在输出中可见）；`npm run check` 通过；
 - Linux：同上，不出现新的 skip；
 - 两平台产物可互相读取：Windows 写出的 `tasks.json`/`pools/*.json`/`security.json` 在 Linux 上 open 成功，反之亦然（格式未变，CI 交叉样本用例待补）。
 
@@ -262,7 +262,7 @@ B1→B2 是解除 Windows 阻断的最小闭环；B5 之后 Windows 才能拿测
 | `src/core/paths.js` | 新增 `MAX_ENCODED_SESSION_ID_LENGTH=200` 与 `assertSessionIdStorable`（只用于输入边界，`encodeSessionId` 不变） |
 | `src/tools/scope.js`、`src/ui-api/errors.js` | 解析 `scope` / `sessionId` 时调用 `assertSessionIdStorable`，超长返回 `invalid-input` |
 | `src/security/index.js` | 新增 `platform` 选项（默认 `process.platform`）；Windows 直接返回 `unsupported-platform`、不 spawn bwrap；`checkShellCommand`/`runShell` 给出平台原因 |
-| `src/trigger-probe/shell.js`、`src/trigger-probe/index.js` | Windows 在 `validateConfig` 阶段拒绝 shell 探针（文案指向 web 探针）；`validateConfig` 透传 `{ platform }` 供测试注入 |
+| `src/trigger-probe/shell.js`、`src/trigger-probe/index.js` | 配置校验层（B13）保持平台中立；Windows 的拒绝放在创建期预检（B16 `checkRunnable`），由 `security` 的 `unsupported-platform` 判定，文案指向 web 探针 |
 
 **与设计的偏差**
 
@@ -271,13 +271,13 @@ B1→B2 是解除 Windows 阻断的最小闭环；B5 之后 Windows 才能拿测
 3. mode 断言实际 7 处（4 个文件），chmod 故障注入实际 15 个用例——设计阶段按失败日志粗估为 3/8。
 4. 测试里新增 `DSH_TEST_PLATFORM=win32` 开关（`test/helpers/platform.mjs`），用于在 Linux 上模拟 Windows 的 skip/mode 语义；`TZ=UTC` 留给 CI workflow，本地通过把 `localAt()` 改成"本地字段拼本地时间"消除时区依赖。
 5. `security` 的 `platform` 选项是设计外新增的测试注入点；测试统一用 `test/security/helpers.mjs` 的 `createSecurity` 包装注入 `platform: 'linux'`，所以 bwrap 相关用例在 Windows 上也能跑（spawn 用 mock）。
-6. Windows 上 shell 探针在**配置校验**阶段就被拒绝，比设计里的"创建期预检"更早；`sandboxStatus` 增加 `unsupported-platform`，与"bwrap 缺失"区分。
+6. Windows 上 shell 探针由**创建期预检**拒绝（与 Linux 上沙箱不可用同一路径）：B13 配置校验保持平台中立，停用的 shell 草稿仍可保存；`sandboxStatus` 增加 `unsupported-platform`，与"bwrap 缺失"区分。首版把拒绝放进了 `validateConfig`，导致 Windows 上 58 个探针单测失败，已回退到预检层。
 7. `calendar` 的缓存写失败从"静默丢刷新"改成"内存已更新 + warn"。
 
 **验证结果（2026-12-08）**
 
 - Linux：`npm test` **1967/1967**，`npm run check` 通过；
-- 模拟 Windows 语义：`DSH_TEST_PLATFORM=win32 TZ=Asia/Shanghai npm test` → **1952 pass / 0 fail / 15 skipped**（15 = 用 chmod 制造故障的用例，Windows 上无效果；mode 断言是函数内条件跳过，不计入 skip）；
+- 模拟 Windows 语义：`DSH_TEST_PLATFORM=win32 TZ=Asia/Shanghai npm test` → **1951 pass / 0 fail / 16 skipped**（15 个 chmod 故障注入用例 + 1 个依赖 POSIX 错误码的目录 fsync 用例；mode 断言是函数内条件跳过，不计入 skip）；
 - 真实 Windows 复跑待用户在 Windows 机器上执行 `npm test` 确认。
 
 ---
@@ -286,7 +286,7 @@ B1→B2 是解除 Windows 阻断的最小闭环；B5 之后 Windows 才能拿测
 
 | 限制 | 说明 | 影响 |
 |---|---|---|
-| **shell 探针不可用** | Windows 没有 bwrap 只读沙箱；插件拒绝在无隔离条件下执行命令 | 创建 shell 探针直接 `invalid-config`，文案提示改用 web 探针；已存在的 shell 任务运行期也不会执行（失败关闭） |
+| **shell 探针不可用** | Windows 没有 bwrap 只读沙箱；插件拒绝在无隔离条件下执行命令 | 创建/启用 shell 探针时预检返回 `invalid-config`，文案提示改用 web 探针（停用的草稿可保存）；已存在的 shell 任务运行期也不会执行（失败关闭） |
 | 文件权限位 | `0700/0600` 在 Windows 无意义，文件继承用户目录 ACL | 不做额外 ACL；机密性依赖 `%USERPROFILE%` 的既有权限配置 |
 | 崩溃一致性 | 无目录 fsync，rename 的目录项在崩溃时可能未落盘 | 不会读到半截文件；极端断电场景下可能回退到上一版完整文件 |
 | 瞬时文件锁 | 杀毒/索引器占用文件时 rename/unlink/rm 重试 3 次（25/50ms 退避） | 仍失败才报 `storage-error`，错误保留原始 cause |

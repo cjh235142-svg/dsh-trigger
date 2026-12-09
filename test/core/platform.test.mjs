@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { isWindows, posixOnly } from '../helpers/platform.mjs';
 import {
   DEFAULT_RETRY_ATTEMPTS,
   DEFAULT_RETRY_DELAY_MS,
@@ -51,9 +52,16 @@ test('isUnsupportedDirectorySync: Windows 与网络盘的"不支持"错误码', 
   assert.equal(isUnsupportedDirectorySync(null), false);
 });
 
-test('syncDirectory: 真实目录在 POSIX 上可同步，目录不存在要抛', async (t) => {
+test('syncDirectory: 真实目录可同步（目录不存在时的错误码按平台差异处理）', async (t) => {
   const dir = await tempDir(t);
   await syncDirectory(dir);
+
+  if (isWindows) {
+    // Windows 对不存在路径可能返回 EPERM/EISDIR 等，会被当作"目录 fsync 不支持"降级；
+    // 真实写盘路径里目录总是刚 mkdir 出来的，所以这个分支只在合成输入下可见。
+    t.skip('Windows 无法区分"目录不存在"与"目录 fsync 不支持"的错误码');
+    return;
+  }
   await assert.rejects(syncDirectory(path.join(dir, 'missing')), { code: 'ENOENT' });
 });
 

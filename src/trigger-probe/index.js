@@ -592,12 +592,11 @@ function createProbeTrigger(options) {
 
     /**
      * @param {unknown} config
-     * @param {{ platform?: string }} [options] 仅供测试注入平台；默认当前进程平台
      * @returns {void}
      */
-    validateConfig(config, options = {}) {
+    validateConfig(config) {
       const policy = parseBaseConfig(kind, config);
-      validateFields(/** @type {Record<string, any>} */ (config), options);
+      validateFields(/** @type {Record<string, any>} */ (config));
 
       if (policy.condition !== undefined) {
         try {

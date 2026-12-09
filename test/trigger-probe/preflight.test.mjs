@@ -146,17 +146,20 @@ test('B13 preflight: B03 缺预检方法 → warn 一次并退化为不预检', 
 });
 
 
-test('B13 shell: Windows 平台在配置校验阶段就拒绝（失败关闭，文案指向 web 探针）', async () => {
-  const { validateShellFields } = await import('../../src/trigger-probe/shell.js');
-  assert.throws(
-    () => validateShellFields({ command: 'uptime' }, { platform: 'win32' }),
-    (error) => {
-      assert.equal(error.code, 'invalid-config');
-      assert.match(error.message, /Windows/);
-      assert.match(error.message, /web 探针/);
-      return true;
+test('B13 shell: B03 报 unsupported-platform 时预检原样带出（Windows 失败关闭）', async () => {
+  const { checkShellRunnable } = await import('../../src/trigger-probe/shell.js');
+  const issue = checkShellRunnable(
+    {
+      checkShellCommand: () => ({
+        ok: false,
+        code: 'unsupported-platform',
+        message: '当前平台不支持 shell 探针（Windows 没有 bwrap 沙箱），请改用 web 探针',
+        sandboxUnavailable: true,
+      }),
     },
+    { command: 'uptime' },
   );
-  // POSIX 上同一份配置合法。
-  assert.doesNotThrow(() => validateShellFields({ command: 'uptime' }, { platform: 'linux' }));
+  assert.equal(issue.code, 'unsupported-platform');
+  assert.equal(issue.sandboxUnavailable, true);
+  assert.match(issue.message, /Windows/);
 });

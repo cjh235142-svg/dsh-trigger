@@ -31,7 +31,7 @@
 - `cwd` 必须是绝对路径，且**不能在 `/tmp` 下**（沙箱里的 `/tmp` 是空的 tmpfs）；不存在/不是目录会在运行期拒绝。
 - 超时杀整个进程组；输出按上限截断但不中断读取。
 - 沙箱不可用（宿主未装 bwrap / 权限不足）→ **shell 探针被禁用**（创建启用任务时会被预检拒绝）。
-- **Windows 不支持 shell 探针**：Windows 没有 bwrap 只读沙箱，插件不会在无隔离条件下执行命令。创建 shell 探针会直接返回 `invalid-config`（"Windows 不支持 shell 探针…请改用 web 探针"），已存在的 shell 任务在运行期也不会执行；其余触发类型与 `web` 探针不受影响。
+- **Windows 不支持 shell 探针**：Windows 没有 bwrap 只读沙箱，插件不会在无隔离条件下执行命令。创建/启用 shell 探针会被预检拒绝并返回 `invalid-config`（"Windows 不支持 shell 探针…请改用 web 探针"；停用的草稿仍可保存），已存在的 shell 任务在运行期也不会执行；其余触发类型与 `web` 探针不受影响。
 
 ### 结果字段（`probe.*`）
 

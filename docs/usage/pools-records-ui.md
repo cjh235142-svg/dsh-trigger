@@ -41,7 +41,7 @@
 ```json
 {
   "v": 1,
-  "pluginVersion": "0.1.2",
+  "pluginVersion": "0.1.3",
   "time": 1763730000000,
   "taskId": "…",
   "result": "executed",
