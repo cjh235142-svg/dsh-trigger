@@ -125,12 +125,22 @@ test('B18 §10-14: 关键参数形状（trigger/patch/value 联合/events 数组
   )
   assert.equal(varTool.op.enum.includes('get'), true)
 
-  assert.equal(get.taskId.type, 'string')
+  assert.deepEqual(get.taskId.oneOf.map((branch) => branch.type), ['string', 'array'])
+  assert.equal(get.taskId.oneOf[1].items.type, 'string')
   assert.equal(get.availableOnly.type, 'boolean')
   assert.equal(get.limit.type, 'integer')
 
+  const remove = h.get('trigger_delete').parameters
+  assert.deepEqual(remove.taskId.oneOf.map((branch) => branch.type), ['string', 'array'])
+  assert.equal(remove.taskId.required, true)
+
   assert.deepEqual([...pool.kind.enum].sort(), ['event', 'prompt'])
   assert.equal(pool.count.type, 'integer')
+
+  const security = h.get('trigger_security').parameters
+  assert.deepEqual([...security.op.enum].sort(), ['add', 'get', 'remove', 'update'])
+  assert.deepEqual([...security.field.enum].sort(), ['fakeIpCidrs', 'shellWhitelist', 'webWhitelist'])
+  assert.equal(security.entry.type, 'string')
 
   // scope 的统一 description（《工具层设计》§3）。
   for (const definition of [

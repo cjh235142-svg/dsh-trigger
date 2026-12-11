@@ -20,6 +20,7 @@ import {
   optionalBoolean,
   optionalFiniteNumber,
   optionalNonEmptyString,
+  optionalTaskIds,
   optionalString,
   paginate,
   requireString,
@@ -49,6 +50,12 @@ const POOL_READ_OPS = new Set(['list', 'get', 'preview'])
 
 /** 池 kind。 */
 const POOL_KINDS = new Set(['prompt', 'event'])
+
+/** trigger_security 允许的 op。 */
+const SECURITY_OPS = new Set(['get', 'update', 'add', 'remove'])
+
+/** trigger_security 可单条增删的三个数组字段。 */
+const SECURITY_FIELDS = Object.freeze(['shellWhitelist', 'webWhitelist', 'fakeIpCidrs'])
 
 /** trigger_record_list 允许的 result。 */
 const RUN_RESULTS = new Set(['executed', 'skipped', 'delayed', 'error'])
@@ -508,15 +515,45 @@ export function createDefinitions(options) {
     {
       definition: defineTool({
         name: 'trigger_delete',
-        description: '删除一条任务，使其不再触发。支持当前会话、全局或指定会话的任务（跨作用域需要用户授权）。一次性任务（at/after）触发后通常会自动删除，不需要手动清理。',
+        description:
+          '删除任务，使其不再触发。支持当前会话、全局或指定会话（跨作用域需要用户授权）。一次性任务（at/after/once 探针）触发后通常会自动删除，不需要手动清理。'
+          + 'taskId 可传数组批量删除（同一 scope、最多 50；返回 deleted/missing/failed，缺失任务不报错）。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
-          taskId: { type: 'string', required: true, description: '任务 id' },
+          taskId: {
+            oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }],
+            required: true,
+            description: '任务 id；传数组=批量（同一 scope，最多 50）',
+          },
         },
         output: JSON_OUTPUT,
         async execute(args, exec) {
           const sessionId = resolveScope(args, callerSessionIdOf(exec))
-          const taskId = requireString(args, 'taskId', 'taskId 必须是非空字符串')
+          if (args.taskId === undefined) {
+            throw invalidInput('taskId 必填：字符串或非空字符串数组')
+          }
+          const taskId = optionalTaskIds(args.taskId)
+          if (Array.isArray(taskId)) {
+            const deleted = []
+            const missing = []
+            const failed = []
+            for (const id of taskId) {
+              try {
+                await postCommand(inbox, { kind: 'task.delete', sessionId, taskId: id })
+                deleted.push(id)
+              } catch (error) {
+                if (error !== null && typeof error === 'object' && error.code === 'not-found') {
+                  missing.push(id)
+                } else {
+                  failed.push({
+                    taskId: id,
+                    message: error instanceof Error ? error.message : String(error),
+                  })
+                }
+              }
+            }
+            return success({ deleted, missing, failed })
+          }
           await postCommand(inbox, { kind: 'task.delete', sessionId, taskId })
           return success({ taskId, deleted: true })
         },
@@ -527,10 +564,15 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_get',
         description:
-          '查看任务，确认是否存在、配置是否正确：省略 taskId 返回任务列表（可按是否启用、触发类型过滤并分页；每条带 actionConfig 摘要与 nextAt/nextAtLocal）；提供 taskId 返回单条详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、执行计数 state、下次触发时间 nextAt/nextAtLocal）。nextAt 是下一次排期（定时任务今天该时刻已过则顺延到明天）；nextAt 为 null 表示当前没有排期：事件/变量型任务、一次性任务已触发、或任务停用。actionConfig 是渲染后的表达式源码，不是结构化 actions。',
+          '查看任务，确认是否存在、配置是否正确：省略 taskId 返回任务列表（可按是否启用、触发类型过滤并分页；每条带 actionConfig 摘要与 nextAt/nextAtLocal）；提供 taskId 返回单条详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、执行计数 state、下次触发时间 nextAt/nextAtLocal）。'
+          + 'taskId 传数组=批量详情（同一 scope、最多 50；返回 items/missing，顺序同输入）。'
+          + 'nextAt 是下一次排期（定时任务今天该时刻已过则顺延到明天）；nextAt 为 null 表示当前没有排期：事件/变量型任务、一次性任务已触发、或任务停用。actionConfig 是渲染后的表达式源码，不是结构化 actions。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
-          taskId: { type: 'string', description: '任务 id；省略=列表，提供=详情' },
+          taskId: {
+            oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }],
+            description: '任务 id；省略=列表，单值=详情，数组=批量详情（同一 scope，最多 50）',
+          },
           availableOnly: { type: 'boolean', description: '列表：只看启用中的任务' },
           triggerType: { type: 'string', description: '列表：按触发类型过滤（如 cron/at）' },
           limit: { type: 'integer', description: '列表分页大小，默认 50，范围 1~200' },
@@ -539,8 +581,35 @@ export function createDefinitions(options) {
         output: JSON_OUTPUT,
         async execute(args, exec) {
           const sessionId = resolveScope(args, callerSessionIdOf(exec))
+          const taskIdArg = optionalTaskIds(args.taskId)
 
-          if (args.taskId !== undefined) {
+          if (Array.isArray(taskIdArg)) {
+            await ensureScope(lifecycle, sessionId)
+            const items = []
+            const missing = []
+            for (const taskId of taskIdArg) {
+              const task = taskStorage.getTask(sessionId, taskId)
+              if (task === undefined) {
+                missing.push(taskId)
+                continue
+              }
+              let nextAt = null
+              try {
+                nextAt = lifecycle.nextAt(taskId)
+              } catch {
+                nextAt = null
+              }
+              const { ok: _ok, ...detail } = detailOf(task)
+              items.push({
+                ...detail,
+                nextAt,
+                nextAtLocal: nextAt === null ? null : epochToLocal(nextAt, undefined),
+              })
+            }
+            return success({ items, missing })
+          }
+
+          if (taskIdArg !== undefined) {
             const taskId = requireString(args, 'taskId', 'taskId 必须是非空字符串')
             await ensureScope(lifecycle, sessionId)
             const task = taskStorage.getTask(sessionId, taskId)
@@ -864,13 +933,23 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_security',
         description:
-          '查看或修改安全白名单：shell 探针的命令白名单、web 探针的 URL 白名单、以及 fake-ip 代理段（IP 白名单）。shell/web 探针能否创建和运行由它决定：命令/URL 不在白名单时创建会被拒绝，错误信息会给出要加的条目。op=get 读当前三个数组；op=update 整体替换指定数组（未提供的字段保持不变；要先 get 再连同原有项一起提交，不能在末尾追加）。读写都需要用户授权。',
+          '查看或修改安全白名单：shell 探针的命令白名单、web 探针的 URL 白名单、以及 fake-ip 代理段（IP 白名单）。shell/web 探针能否创建和运行由它决定：命令/URL 不在白名单时创建会被拒绝，错误信息会给出要加的条目。'
+          + 'op=get 读当前三个数组；op=add/remove 单条增删（field + entry，幂等）；op=update 整体替换指定数组（未提供的字段保持不变）。读写都需要用户授权。',
         parameters: {
           op: {
             type: 'string',
-            enum: ['get', 'update'],
+            enum: ['get', 'update', 'add', 'remove'],
             required: true,
-            description: '子操作：get / update',
+            description: '子操作：get / update / add / remove',
+          },
+          field: {
+            type: 'string',
+            enum: ['shellWhitelist', 'webWhitelist', 'fakeIpCidrs'],
+            description: 'add/remove 的目标数组',
+          },
+          entry: {
+            type: 'string',
+            description: 'add/remove 的单条内容（如 "uptime"、"https://example.com"、"198.18.0.0/15"）',
           },
           patch: {
             type: 'object',
@@ -883,11 +962,29 @@ export function createDefinitions(options) {
         async execute(args, exec) {
           callerSessionIdOf(exec)
           const op = args.op
-          if (op !== 'get' && op !== 'update') {
+          if (!SECURITY_OPS.has(op)) {
             throw invalidInput(`未知 security op: ${String(op)}`)
           }
           if (op === 'get') {
             return success(policyOf(security.getPolicy()))
+          }
+          if (op === 'add' || op === 'remove') {
+            const field = args.field
+            if (!SECURITY_FIELDS.includes(field)) {
+              throw invalidInput('field 必须是 shellWhitelist / webWhitelist / fakeIpCidrs')
+            }
+            const entry = requireString(args, 'entry', 'entry 必须是非空字符串')
+            const policy = security.getPolicy()
+            const current = [...policy[field]]
+            const exists = current.includes(entry)
+            if ((op === 'add' && exists) || (op === 'remove' && !exists)) {
+              return success({ ...policyOf(policy), changed: false, field, entry })
+            }
+            const next = op === 'add'
+              ? [...current, entry]
+              : current.filter((item) => item !== entry)
+            await security.updatePolicy({ [field]: next })
+            return success({ ...policyOf(security.getPolicy()), changed: true, field, entry })
           }
           const patch = args.patch === undefined ? {} : args.patch
           if (!isPlainObject(patch)) {

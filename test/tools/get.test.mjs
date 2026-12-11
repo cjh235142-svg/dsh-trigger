@@ -282,3 +282,57 @@ test('B18 §10-6: 非法过滤/分页参数 → invalid-input', async () => {
     await assertStoreError(() => tool.execute(args, makeExec()), 'invalid-input')
   }
 })
+
+test('B18 §10-6: taskId 数组 → 批量详情（保序、去重、缺失放 missing、不嵌套 ok）', async () => {
+  const h = makeHarness()
+  seedTasks(h)
+
+  const result = await h.get('trigger_get').execute(
+    { taskId: ['t-b', 't-missing', 't-a', 't-b'] },
+    makeExec(),
+  )
+
+  assert.deepEqual(h.lifecycle.ensureScopeCalls, [SESS])
+  assert.deepEqual(result.missing, ['t-missing'])
+  assert.deepEqual(result.items.map((item) => item.taskId), ['t-b', 't-a'])
+  assert.equal(result.items[0].ok, undefined)
+  assert.equal(result.items[0].nextAt, null)
+  assert.equal(result.items[0].nextAtLocal, null)
+  assert.equal(result.items[0].sessionId, SESS)
+})
+
+test('B18 §10-6: 批量详情中缺失任务不报错；单值缺失仍 not-found', async () => {
+  const h = makeHarness()
+  seedTasks(h)
+
+  const batch = await h.get('trigger_get').execute({ taskId: ['nope-1', 'nope-2'] }, makeExec())
+  assert.deepEqual(batch, { ok: true, items: [], missing: ['nope-1', 'nope-2'] })
+
+  await assertStoreError(
+    () => h.get('trigger_get').execute({ taskId: 'nope-1' }, makeExec()),
+    'not-found',
+  )
+})
+
+test('B18 §10-6: 批量参数校验（空数组/非字符串元素/超过 50）→ invalid-input 且不读作用域', async () => {
+  const h = makeHarness()
+  const tool = h.get('trigger_get')
+  const tooMany = Array.from({ length: 51 }, (_item, index) => `t-${index}`)
+
+  for (const taskId of [[], ['t-a', 7], tooMany, ['']]) {
+    await assertStoreError(() => tool.execute({ taskId }, makeExec()), 'invalid-input')
+  }
+  assert.deepEqual(h.lifecycle.ensureScopeCalls, [])
+})
+
+test('B18 §10-6: 批量作用域一次解析，其他会话的任务归入 missing', async () => {
+  const h = makeHarness()
+  h.taskStorage.seedTask({ taskId: 'mine', sessionId: SESS })
+  h.taskStorage.seedTask({ taskId: 'other', sessionId: 'sess-2' })
+
+  const result = await h.get('trigger_get').execute({ taskId: ['mine', 'other'] }, makeExec())
+
+  assert.deepEqual(result.items.map((item) => item.taskId), ['mine'])
+  assert.deepEqual(result.missing, ['other'])
+  assert.deepEqual(h.lifecycle.ensureScopeCalls, [SESS])
+})

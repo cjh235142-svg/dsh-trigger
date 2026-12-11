@@ -12,6 +12,9 @@ import { StoreError } from '../core/errors.js'
 export const DEFAULT_LIMIT = 50
 export const MAX_LIMIT = 200
 
+/** 批量 taskId 单次上限（避免一次调用输出/耗时过大）。 */
+export const MAX_BATCH_TASK_IDS = 50
+
 /**
  * @param {string} message
  * @returns {StoreError}
@@ -123,6 +126,52 @@ export function optionalNonEmptyString(args, name, label) {
     return undefined
   }
   return requireString(args, name, label)
+}
+
+/**
+ * 批量 taskId：字符串或非空字符串数组。
+ *
+ * 数组规则（《工具层设计》§10 批量约定）：
+ * - 空数组 / 超过 `MAX_BATCH_TASK_IDS` / 非字符串元素 → invalid-input；
+ * - 去重且保持首次出现顺序；
+ * - 作用域由调用方一次解析，数组元素一律是裸 taskId（不解析 `global/` 等前缀）。
+ *
+ * @param {unknown} value 原始 taskId 参数
+ * @param {string} [label]
+ * @returns {string | string[] | undefined}
+ */
+export function optionalTaskIds(value, label = 'taskId 必须是字符串或非空字符串数组') {
+  if (value === undefined) {
+    return undefined
+  }
+  if (typeof value === 'string') {
+    if (value === '') {
+      throw invalidInput(label)
+    }
+    return value
+  }
+  if (!Array.isArray(value)) {
+    throw invalidInput(label)
+  }
+  if (value.length === 0) {
+    throw invalidInput('taskId 数组不能为空')
+  }
+  if (value.length > MAX_BATCH_TASK_IDS) {
+    throw invalidInput(`taskId 数组最多 ${MAX_BATCH_TASK_IDS} 个`)
+  }
+  /** @type {string[]} */
+  const ids = []
+  const seen = new Set()
+  for (const item of value) {
+    if (typeof item !== 'string' || item === '') {
+      throw invalidInput('taskId 数组元素必须是非空字符串')
+    }
+    if (!seen.has(item)) {
+      seen.add(item)
+      ids.push(item)
+    }
+  }
+  return ids
 }
 
 /**

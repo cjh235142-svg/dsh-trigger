@@ -63,15 +63,20 @@
 
 ### `trigger_delete`
 
-删除任务。参数：`taskId`（必填）、`scope?`。返回 `{ ok:true, taskId, deleted:true }`。一次性任务触发后通常自动删除，无需手动清理。
+删除任务。参数：`taskId`（必填，字符串或字符串数组）、`scope?`。
+
+- 单值：返回 `{ ok:true, taskId, deleted:true }`；任务不存在 → `not-found`。
+- 数组：**批量**（同一 scope，最多 50，重复 id 去重），逐个删除且不因缺失中断；返回 `{ ok:true, deleted:[...], missing:[...], failed:[{taskId,message}] }`。
+- 一次性任务触发后通常自动删除，无需手动清理。
 
 ### `trigger_get`
 
-查询任务。参数：`taskId?`、`scope?`、`availableOnly?`、`triggerType?`、`limit?`（默认 50，范围 1~200）、`offset?`。
+查询任务。参数：`taskId?`（字符串或字符串数组）、`scope?`、`availableOnly?`、`triggerType?`、`limit?`（默认 50，范围 1~200）、`offset?`。
 
 - 省略 `taskId`：列表（按 taskId 排序；可按是否启用、触发类型过滤；每条带 `actionConfig` 摘要与 `nextAt`/`nextAtLocal`）。
-- 提供 `taskId`：详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、`state` 执行计数、`nextAt`/`nextAtLocal` 下次触发时间）。`nextAt:null` 表示当前没有排期（事件/变量型、一次性已触发、或任务停用）。
-- 返回 `{ ok:true, items, total, hasMore }` 或 `{ ok:true, task }`；详情不存在 → `not-found`。
+- 单值 `taskId`：详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、`state` 执行计数、`nextAt`/`nextAtLocal` 下次触发时间）。`nextAt:null` 表示当前没有排期（事件/变量型、一次性已触发、或任务停用）。
+- 数组 `taskId`：**批量详情**（同一 scope，最多 50，去重保序）；返回 `{ ok:true, items:[…], missing:[…] }`，缺失 id 不报错。
+- 返回 `{ ok:true, items, total, hasMore }` / `{ ok:true, task }` / 批量结构；单值详情不存在 → `not-found`。
 
 ### `trigger_record_list`
 
@@ -108,11 +113,12 @@
 
 ### `trigger_security`
 
-安全白名单。参数：`op`（必填：`get`/`update`）、`patch?`。
+安全白名单。参数：`op`（必填：`get`/`update`/`add`/`remove`）、`field?`（`shellWhitelist`/`webWhitelist`/`fakeIpCidrs`）、`entry?`、`patch?`。
 
 - `get`：读 `shellWhitelist`/`webWhitelist`/`fakeIpCidrs`。
-- `update`：**整体替换**提供的数组（未提供的字段保持不变；要先 `get` 再连同原有项一起提交，不能追加）；合法性与形状由安全模块校验。
-- 读写都需要用户授权。创建/修改探针遇到白名单错误时，按错误信息用 `get` 读出当前数组、`update` 整体替换加入条目。
+- `add` / `remove`：**单条增删**（`field` + `entry`），幂等——加已存在/删不存在返回 `changed:false`，不写策略；成功返回更新后的三个数组 + `changed:true`。
+- `update`：**整体替换**提供的数组（未提供的字段保持不变），适合批量修改/重排；合法性与形状由安全模块校验。
+- 读写都需要用户授权。创建/修改探针遇到白名单错误时，优先 `add` 单条加入；需要整体调整时 `get` → `update`。
 
 ## 错误码
 

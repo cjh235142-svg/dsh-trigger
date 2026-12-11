@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { assertStoreError, makeExec, makeHarness } from './helpers.mjs'
+import { assertStoreError, makeExec, makeHarness, makeSecurity } from './helpers.mjs'
 
 test('B18 §10-10: op=get 返回三个白名单数组', async () => {
   const h = makeHarness()
@@ -65,6 +65,69 @@ test('B18 §10-10: 未知 op / 非对象 patch → invalid-input', async () => {
   const tool = h.get('trigger_security')
 
   for (const args of [{}, { op: 'set' }, { op: 1 }, { op: 'update', patch: [] }, { op: 'update', patch: 'x' }]) {
+    await assertStoreError(() => tool.execute(args, makeExec()), 'invalid-input')
+  }
+  assert.deepEqual(h.security.updates, [])
+})
+
+test('B18 §10-10: op=add 单条追加；已存在则幂等（changed=false）', async () => {
+  const h = makeHarness()
+  const tool = h.get('trigger_security')
+
+  const added = await tool.execute(
+    { op: 'add', field: 'shellWhitelist', entry: 'date' },
+    makeExec(),
+  )
+  assert.deepEqual(h.security.updates, [{ shellWhitelist: ['uptime', 'date'] }])
+  assert.deepEqual(added, {
+    ok: true,
+    shellWhitelist: ['uptime', 'date'],
+    webWhitelist: ['https://example.com'],
+    fakeIpCidrs: ['198.18.0.0/15'],
+    changed: true,
+    field: 'shellWhitelist',
+    entry: 'date',
+  })
+
+  const again = await tool.execute(
+    { op: 'add', field: 'shellWhitelist', entry: 'date' },
+    makeExec(),
+  )
+  assert.equal(again.changed, false)
+  assert.deepEqual(h.security.updates, [{ shellWhitelist: ['uptime', 'date'] }])
+})
+
+test('B18 §10-10: op=remove 单条删除；不存在则幂等（changed=false）', async () => {
+  const h = makeHarness({ security: makeSecurity({ webWhitelist: ['https://a.test', 'https://b.test'] }) })
+  const tool = h.get('trigger_security')
+
+  const removed = await tool.execute(
+    { op: 'remove', field: 'webWhitelist', entry: 'https://a.test' },
+    makeExec(),
+  )
+  assert.deepEqual(h.security.updates, [{ webWhitelist: ['https://b.test'] }])
+  assert.deepEqual(removed.webWhitelist, ['https://b.test'])
+  assert.equal(removed.changed, true)
+
+  const again = await tool.execute(
+    { op: 'remove', field: 'webWhitelist', entry: 'https://a.test' },
+    makeExec(),
+  )
+  assert.equal(again.changed, false)
+  assert.deepEqual(h.security.updates, [{ webWhitelist: ['https://b.test'] }])
+})
+
+test('B18 §10-10: add/remove 的 field/entry 校验 → invalid-input 且不写策略', async () => {
+  const h = makeHarness()
+  const tool = h.get('trigger_security')
+
+  for (const args of [
+    { op: 'add', entry: 'date' },
+    { op: 'add', field: 'unknown', entry: 'date' },
+    { op: 'add', field: 'shellWhitelist' },
+    { op: 'remove', field: 'shellWhitelist', entry: '' },
+    { op: 'remove', field: 7, entry: 'date' },
+  ]) {
     await assertStoreError(() => tool.execute(args, makeExec()), 'invalid-input')
   }
   assert.deepEqual(h.security.updates, [])
