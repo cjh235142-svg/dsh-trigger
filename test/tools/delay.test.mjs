@@ -27,7 +27,7 @@ test('B18 §10-3: 默认文案 + after 触发 + 当前会话 + fireAtHint', asyn
       sessionId: SESS,
       spec: {
         trigger: { type: 'after', delayMs: 60_000 },
-        actions: [{ kind: 'sendPrompt', template: '⏰ 延迟结束（dsh-trigger delay 任务触发）' }],
+        actions: [{ kind: 'sendPrompt', prompt: '⏰ 延迟结束（dsh-trigger delay 任务触发）' }],
       },
     },
   ])
@@ -48,7 +48,7 @@ test('B18 §10-3: 自定义 prompt/name/filter 进入 TaskSpec', async () => {
 
   assert.deepEqual(commandsOf(h.inbox)[0].spec, {
     trigger: { type: 'after', delayMs: 1000 },
-    actions: [{ kind: 'sendPrompt', template: '稍后继续' }],
+    actions: [{ kind: 'sendPrompt', prompt: '稍后继续' }],
     name: '等待',
     filter: 'time.hour > 9',
   })

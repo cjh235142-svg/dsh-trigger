@@ -80,7 +80,7 @@ export function emptyActionDraft(kind = 'sendEvent') {
   return {
     kind: ACTION_EDITOR_KINDS.includes(kind) ? kind : 'sendEvent',
     event: '',
-    template: '',
+    prompt: '',
     pool: '',
     count: '',
     name: '',
@@ -100,7 +100,7 @@ export function draftFromAction(action) {
   return {
     kind: ACTION_EDITOR_KINDS.includes(source.kind) ? source.kind : 'expression',
     event: rawText(source.event),
-    template: rawText(source.template),
+    prompt: rawText(source.prompt ?? source.template),
     pool: rawText(source.pool),
     count: source.count === undefined || source.count === null ? '' : String(source.count),
     name: rawText(source.name),
@@ -125,10 +125,10 @@ export function actionFromDraft(draft) {
       return { ok: true, action: { kind, event } }
     }
     case 'sendPrompt': {
-      if (rawText(draft.template).trim() === '') {
-        return { ok: false, errorKey: 'actionEditor.templateRequired' }
+      if (rawText(draft.prompt).trim() === '') {
+        return { ok: false, errorKey: 'actionEditor.promptRequired' }
       }
-      return { ok: true, action: { kind, template: rawText(draft.template) } }
+      return { ok: true, action: { kind, prompt: rawText(draft.prompt) } }
     }
     case 'sentEventPool': {
       const pool = text(draft.pool)
@@ -178,7 +178,7 @@ export function summarizeAction(action, t) {
     case 'sendEvent':
       return { label, value: truncate(source.event) }
     case 'sendPrompt':
-      return { label, value: truncate(source.template) }
+      return { label, value: truncate(source.prompt ?? source.template) }
     case 'sentEventPool':
       return { label, value: `${truncate(source.pool)}${source.count === undefined || source.count === null ? '' : ` × ${source.count}`}` }
     case 'setVar':

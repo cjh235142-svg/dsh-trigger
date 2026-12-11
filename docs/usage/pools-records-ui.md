@@ -21,7 +21,7 @@
 // 每 2 小时随机发一句池文案（池名 "nudges"）
 { "trigger": { "type": "periodic", "intervalMs": 7200000,
                "random": { "kind": "uniform", "minMs": 5400000, "maxMs": 9000000 } },
-  "actions": [{ "kind": "sendPrompt", "template": "{{promptPool(\"nudges\")}}" }] }
+  "actions": [{ "kind": "sendPrompt", "prompt": "{{promptPool(\"nudges\")}}" }] }
 
 // 随机发 2 个事件
 { "trigger": { "type": "periodic", "intervalMs": 600000 },

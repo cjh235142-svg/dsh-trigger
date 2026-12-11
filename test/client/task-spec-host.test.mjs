@@ -203,7 +203,7 @@ test('buildPatch → applyPatch → specFromTask round-trips through the Host tr
 test('action sugar translates to one Host expression and reads back as source', () => {
   const form = makeForm('after', { delayMs: '5000' }, {
     actions: [
-      { kind: 'sendPrompt', template: 'hi "there"' },
+      { kind: 'sendPrompt', prompt: 'hi "there"' },
       { kind: 'sendEvent', event: 'evt.done' },
       { kind: 'sentEventPool', pool: 'pool-a', count: '2' },
       { kind: 'setVar', name: 'flag', expression: '1 + 1' },

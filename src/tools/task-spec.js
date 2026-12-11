@@ -76,7 +76,7 @@ export function createDelaySpec(args) {
     actions: [
       {
         kind: 'sendPrompt',
-        template: args.prompt ?? DEFAULT_DELAY_PROMPT,
+        prompt: args.prompt ?? DEFAULT_DELAY_PROMPT,
       },
     ],
   }

@@ -28,7 +28,7 @@
   - `variable`：`name`（变量名；变更后的新值在 filter/动作里用变量名读取）。
 - `condition` 是探针条件表达式（省略时等价 `probe.ok == true`），可用 `probe.*`/`lastProbe.*`（`ok/stdout/stderr/exitCode/status/body/finalUrl` 等）与 `time.*`。
 - `filter` 是插件自带的轻量表达式（不是 JS）：`&& || !`、比较、算术、括号；内置函数 `len/lower/upper/trim/contains/startsWith/endsWith/number/string/isNone/abs/min/max`；不支持 `obj.method()`、数组下标 `[i]`、模板字符串。编译错误会返回位置、源码指针与函数提示。
-- `actions` 每项用 `kind` 区分：`sendPrompt`（必填 `template`，正文放 template 不是 prompt）、`sendEvent`（必填 `event`；会话任务只能发本会话事件，发 `global/` 需全局任务并授权）、`sentEventPool`（必填 `pool`，可选 `count`）、`setVar`（必填 `name` + `expression`）、`expression`（必填 `source`）。非法的 `kind`/缺字段会返回带“可用 kind + 正确形状 + 收到的键”的 `invalid-input`。
+- `actions` 每项用 `kind` 区分：`sendPrompt`（必填 `prompt`；旧名 `template` 兼容）、`sendEvent`（必填 `event`；会话任务只能发本会话事件，发 `global/` 需全局任务并授权）、`sentEventPool`（必填 `pool`，可选 `count`）、`setVar`（必填 `name` + `expression`）、`expression`（必填 `source`）。非法的 `kind`/缺字段会返回带“可用 kind + 正确形状 + 收到的键”的 `invalid-input`。
 - `maxPerDay`/`maxTotal` 只统计真正执行动作的 `executed`，`skipped`/`delayed` 不占额度。
 - 变量不存在时表达式读到 None，None 参与运算/比较仍得 None（不自动当 0）；计数类赋值先 `trigger_var set` 初始化。
 - 创建/更新返回的 `actionConfig` 是渲染后的表达式源码（`days = days + 1; sendEvent("x"); sendPrompt("y")`），不是 JSON 数组。
@@ -40,7 +40,7 @@
 
 ```jsonc
 { "trigger": { "type": "cron", "expression": "0 9 * * 1-5" },
-  "actions": [{ "kind": "sendPrompt", "template": "早会：{{time.date}}" }] }
+  "actions": [{ "kind": "sendPrompt", "prompt": "早会：{{time.date}}" }] }
 ```
 
 ### `trigger_delay`
@@ -56,7 +56,7 @@
 
 修改任务（全量替换语义：内部读取当前任务 → 用 `patch` 覆盖 → 重建完整 spec 提交）。参数：`taskId`（必填）、`patch`（必填，至少一个字段）、`scope?`。
 
-- `patch` 可改：`available`/`name`/`events`/`filter`/`actions`/`delayMs`/`maxPerDay`/`maxTotal`/`deliveryHint`/`trigger`（`trigger` 需给该类型的完整配置；`actions` 字段规则同 `trigger_create`，`sendPrompt` 正文仍是 `template`）。
+- `patch` 可改：`available`/`name`/`events`/`filter`/`actions`/`delayMs`/`maxPerDay`/`maxTotal`/`deliveryHint`/`trigger`（`trigger` 需给该类型的完整配置；`actions` 字段规则同 `trigger_create`，`sendPrompt` 正文用 `prompt`（旧名 `template` 兼容））。
 - 探针任务在 **shell 命令 / web URL 变化**或**从停用改启用**时重新预检；只改名/停用/改过滤不预检。
 - 修改后 `version+1`，在途触发会被丢弃。
 - 返回 `{ ok:true, task }`。

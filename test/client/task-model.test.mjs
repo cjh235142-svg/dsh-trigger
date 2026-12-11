@@ -367,8 +367,8 @@ test('buildSpec omits empty numeric inputs and empty burst', () => {
 test('buildSpec serializes actions, dropping empty entries', () => {
   const spec = buildSpec(makeForm('after', { delayMs: '1000' }, {
     actions: [
-      { kind: 'sendPrompt', template: '' },
-      { kind: 'sendPrompt', template: 'say hi' },
+      { kind: 'sendPrompt', prompt: '' },
+      { kind: 'sendPrompt', prompt: 'say hi' },
       { kind: 'sendEvent', event: ' evt ' },
       { kind: 'sentEventPool', pool: ' p ', count: '3' },
       { kind: 'sentEventPool', pool: 'q', count: '' },
@@ -378,7 +378,7 @@ test('buildSpec serializes actions, dropping empty entries', () => {
     ],
   }))
   assert.deepEqual(spec.actions, [
-    { kind: 'sendPrompt', template: 'say hi' },
+    { kind: 'sendPrompt', prompt: 'say hi' },
     { kind: 'sendEvent', event: 'evt' },
     { kind: 'sentEventPool', pool: 'p', count: 3 },
     { kind: 'sentEventPool', pool: 'q' },
@@ -649,7 +649,7 @@ test('validateForm rejects sendPrompt on a global task', () => {
     validateForm(makeValidForm('after', { delayMs: '1000' }, {
       scope: 'global',
       sessionId: null,
-      actions: [{ kind: 'sendPrompt', template: 'hi' }],
+      actions: [{ kind: 'sendPrompt', prompt: 'hi' }],
     })).errors,
     { actions: 'validation.globalSendPrompt' },
   )
@@ -658,7 +658,7 @@ test('validateForm rejects sendPrompt on a global task', () => {
 test('validateForm reports invalid actions', () => {
   assert.deepEqual(
     validateForm(makeValidForm('after', { delayMs: '1000' }, {
-      actions: [{ kind: 'sendPrompt', template: '  ' }],
+      actions: [{ kind: 'sendPrompt', prompt: '  ' }],
     })).errors,
     { actions: 'validation.actions' },
   )
@@ -688,7 +688,7 @@ test('validateForm requires at least one serializable action', () => {
   // An empty draft serializes to nothing, so it does not satisfy the rule.
   assert.deepEqual(
     validateForm(makeForm('after', { delayMs: '1000' }, {
-      actions: [{ kind: 'sendPrompt', template: '   ' }],
+      actions: [{ kind: 'sendPrompt', prompt: '   ' }],
     })).errors,
     { actions: 'validation.actions' },
   )
@@ -872,16 +872,16 @@ test('the trigger/action kind tables match the contract', () => {
 })
 
 test('defaultAction produces editable drafts for all five action kinds', () => {
-  assert.deepEqual(defaultAction('sendPrompt'), { kind: 'sendPrompt', template: '' })
+  assert.deepEqual(defaultAction('sendPrompt'), { kind: 'sendPrompt', prompt: '' })
   assert.deepEqual(defaultAction('sendEvent'), { kind: 'sendEvent', event: '' })
   assert.deepEqual(defaultAction('sentEventPool'), { kind: 'sentEventPool', pool: '', count: '' })
   assert.deepEqual(defaultAction('setVar'), { kind: 'setVar', name: '', expression: '' })
   assert.deepEqual(defaultAction('expression'), { kind: 'expression', source: '' })
-  assert.deepEqual(defaultAction('nope'), { kind: 'sendPrompt', template: '' })
+  assert.deepEqual(defaultAction('nope'), { kind: 'sendPrompt', prompt: '' })
 })
 
 test('action list helpers add/remove/move/update without mutating', () => {
-  const original = [{ kind: 'sendPrompt', template: 'a' }]
+  const original = [{ kind: 'sendPrompt', prompt: 'a' }]
   const added = addAction(original, 'sendEvent')
   assert.equal(original.length, 1)
   assert.equal(added.length, 2)
@@ -909,7 +909,7 @@ test('serializeActions trims and validates every action shape', () => {
   assert.deepEqual(serializeActions(null), [])
   assert.deepEqual(serializeActions('nope'), [])
   assert.deepEqual(serializeActions([
-    { kind: 'sendPrompt', template: ' hi ' },
+    { kind: 'sendPrompt', prompt: ' hi ' },
     { kind: 'sendEvent', event: ' evt ' },
     { kind: 'sentEventPool', pool: ' pool ', count: '2' },
     { kind: 'sentEventPool', pool: ' pool2 ', count: '' },
@@ -918,7 +918,7 @@ test('serializeActions trims and validates every action shape', () => {
     { kind: 'setVar', name: '', expression: '1' },
     null,
   ]), [
-    { kind: 'sendPrompt', template: ' hi ' },
+    { kind: 'sendPrompt', prompt: ' hi ' },
     { kind: 'sendEvent', event: 'evt' },
     { kind: 'sentEventPool', pool: 'pool', count: 2 },
     { kind: 'sentEventPool', pool: 'pool2' },
@@ -1011,7 +1011,7 @@ test('isFormDirty ignores moreOpen and clears after reverting an edit', () => {
   assert.equal(isFormDirty(retyped, initial), true)
   assert.equal(isFormDirty({ ...retyped, trigger: { ...initial.trigger } }, initial), false)
 
-  const withAction = { ...initial, actions: [{ kind: 'sendPrompt', template: 'hi' }] }
+  const withAction = { ...initial, actions: [{ kind: 'sendPrompt', prompt: 'hi' }] }
   assert.equal(isFormDirty(withAction, initial), true)
   assert.equal(isFormDirty({ ...withAction, actions: [] }, initial), false)
 

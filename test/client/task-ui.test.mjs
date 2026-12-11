@@ -171,7 +171,7 @@ const UI_KEYS = [
   'field.burstIntervalMs',
   'field.burstWindowMs',
   'field.actionKind',
-  'field.actionTemplate',
+  'field.actionPrompt',
   'field.actionEvent',
   'field.actionPool',
   'field.actionCount',
@@ -262,7 +262,7 @@ test('server messages map to form fields when recognizable', () => {
     ['trigger.command 必须是非空字符串', 'trigger.command'],
     ['trigger.url 必须是非空字符串', 'trigger.url'],
     ['spec.filter 必须是字符串或 null', 'filter'],
-    ['actions[0].template 必须是非空字符串', 'actions'],
+    ['actions[0].prompt 必须是非空字符串', 'actions'],
     ['burst.intervalMs 非法', 'trigger.burstIntervalMs'],
     ['spec.name 必须是非空字符串', 'name'],
     ['spec.delayMs 必须是正整数', 'delayMs'],
@@ -289,7 +289,7 @@ test('action drafts round-trip through serializeActions', () => {
     assert.equal(serialized.length, 0, `${kind} empty draft must serialize to nothing`)
 
     const filled = {
-      sendPrompt: { ...draft, template: 'hi' },
+      sendPrompt: { ...draft, prompt: 'hi' },
       sendEvent: { ...draft, event: 'evt' },
       sentEventPool: { ...draft, pool: 'p' },
       setVar: { ...draft, name: 'flag', expression: '1' },
@@ -303,7 +303,7 @@ test('adding, reordering and removing actions keeps the list immutable', () => {
   const start = []
   const one = addAction(start, 'sendPrompt')
   assert.equal(start.length, 0)
-  assert.deepEqual(one[0], { kind: 'sendPrompt', template: '' })
+  assert.deepEqual(one[0], { kind: 'sendPrompt', prompt: '' })
   const two = addAction(one, 'expression')
   const three = updateAction(two, 1, { source: 'true' })
   assert.notEqual(two, three)

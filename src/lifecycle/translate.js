@@ -354,7 +354,7 @@ function renderAssignTarget(name, index) {
 
 /** 动作对象各 kind 的必填字段提示（错误文案共用）。 */
 const ACTION_KIND_HINTS = Object.freeze({
-  sendPrompt: '{kind:"sendPrompt", template:"正文"}（正文放 template，不是 prompt）',
+  sendPrompt: '{kind:"sendPrompt", prompt:"正文"}（正文字段是 prompt；旧名 template 仍兼容）',
   sendEvent: '{kind:"sendEvent", event:"事件名"}',
   sentEventPool: '{kind:"sentEventPool", pool:"池名", count?:2}',
   setVar: '{kind:"setVar", name:"变量名", expression:"表达式"}',
@@ -390,12 +390,14 @@ function renderAction(action, { sessionId, index }) {
       if (sessionId === null) {
         throw invalidInput('全局任务不支持 sendPrompt（没有可交付的会话）')
       }
-      if (typeof action.template !== 'string' || action.template.length === 0) {
+      // 正文字段：prompt 是现行名字；template 作为旧名继续兼容（客户端/旧调用方）。
+      const promptValue = action.prompt ?? action.template
+      if (typeof promptValue !== 'string' || promptValue.length === 0) {
         throw invalidInput(
-          `actions[${index}].template 必须是非空字符串；sendPrompt 的提醒正文放在 template 字段（不是 prompt）。正确形状：${ACTION_KIND_HINTS.sendPrompt}；${receivedKeys(action)}`,
+          `actions[${index}].prompt 必须是非空字符串；sendPrompt 的提醒正文放在 prompt 字段（旧名 template 也兼容）。正确形状：${ACTION_KIND_HINTS.sendPrompt}；${receivedKeys(action)}`,
         )
       }
-      return `sendPrompt(${JSON.stringify(action.template)})`
+      return `sendPrompt(${JSON.stringify(promptValue)})`
     }
     case 'sendEvent': {
       if (typeof action.event !== 'string' || action.event.length === 0) {

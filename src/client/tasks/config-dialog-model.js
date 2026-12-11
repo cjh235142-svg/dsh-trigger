@@ -371,7 +371,7 @@ function actionExpression(action) {
   const quote = (value) => JSON.stringify(typeof value === 'string' ? value : '')
   switch (action.kind) {
     case 'sendPrompt':
-      return `sendPrompt(${quote(action.template)})`
+      return `sendPrompt(${quote(action.prompt ?? action.template)})`
     case 'sendEvent':
       return `sendEvent(${quote(action.event)})`
     case 'sentEventPool': {

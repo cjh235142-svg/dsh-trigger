@@ -384,19 +384,19 @@ export function createDefinitions(options) {
             items: { type: 'object', additionalProperties: true },
             description:
               '动作数组，按顺序执行；每个动作用 kind 区分：'
-              + '{"kind":"sendPrompt","template":"提醒正文"}（正文放 template，不是 prompt；template 支持 {{表达式}} 插值，'
+              + '{"kind":"sendPrompt","prompt":"提醒正文"}（正文字段是 prompt，旧名 template 仍兼容；prompt 支持 {{表达式}} 插值，'
               + '如 {{promptPool("池名")}} 抽内容池、{{time.date}} 取日期；不写 {{}} 就按字面量发送）／'
               + '{"kind":"sendEvent","event":"事件名"}（会话任务只能发 <当前会话>/... 或无前缀裸名，裸名会自动补当前会话；'
               + '发 global/... 必须以 scope=global 建任务并授权）／'
               + '{"kind":"sentEventPool","pool":"池名","count":2}（count 可选）／'
               + '{"kind":"setVar","name":"变量名","expression":"counter + 1"}／'
               + '{"kind":"expression","source":"任意动作表达式源码"}。'
-              + '例：actions:[{"kind":"sendPrompt","template":"该提交工时了"}]。'
+              + '例：actions:[{"kind":"sendPrompt","prompt":"该提交工时了"}]。'
               + 'setVar 的 expression 与 expression 的 source 用同一套表达式语言（语法见 filter 参数说明）；'
               + '变量不存在时读作 None，None 参与运算/比较仍得 None（不自动当 0），计数类赋值可先用 trigger_var set 初始化。'
               + '创建/更新返回的 actionConfig 是渲染后的表达式源码（如 days = days + 1; sendEvent("x"); sendPrompt("y")），不是 JSON 数组；'
               + '完整示例：actions:[{"kind":"setVar","name":"days","expression":"days + 1"},'
-              + '{"kind":"sendEvent","event":"day_tick"},{"kind":"sendPrompt","template":"新的一天"}]',
+              + '{"kind":"sendEvent","event":"day_tick"},{"kind":"sendPrompt","prompt":"新的一天"}]',
           },
           delayMs: {
             type: 'integer',
@@ -460,7 +460,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_update',
         description:
-          '修改一条已有任务：触发方式、过滤条件、动作、启停等。全量替换语义：内部先读出当前任务，用 patch 覆盖指定字段后整体校验保存；只需提供要改的字段（例如只给 patch.name 时触发器、过滤与动作保持原样，仅 version+1），提供 trigger 时需给出该触发方式的完整配置（字段名同 trigger_create）。改 actions 时同样用 kind + 各 kind 字段（sendPrompt 的正文是 template）；探针任务在 shell 命令/web URL 变化或从停用改为启用时会重新检查白名单/沙箱，不满足会被拒绝；只改名/停用/改过滤不受白名单影响。',
+          '修改一条已有任务：触发方式、过滤条件、动作、启停等。全量替换语义：内部先读出当前任务，用 patch 覆盖指定字段后整体校验保存；只需提供要改的字段（例如只给 patch.name 时触发器、过滤与动作保持原样，仅 version+1），提供 trigger 时需给出该触发方式的完整配置（字段名同 trigger_create）。改 actions 时同样用 kind + 各 kind 字段（sendPrompt 的正文是 prompt，旧名 template 兼容）；探针任务在 shell 命令/web URL 变化或从停用改为启用时会重新检查白名单/沙箱，不满足会被拒绝；只改名/停用/改过滤不受白名单影响。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', required: true, description: '任务 id' },

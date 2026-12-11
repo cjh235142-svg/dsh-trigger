@@ -89,7 +89,7 @@
 // actions：先写变量再发消息
 "actions": [
   { "kind": "expression", "source": "count = (count == null ? 0 : count) + 1" },
-  { "kind": "sendPrompt", "template": "第 {{count}} 次提醒" }
+  { "kind": "sendPrompt", "prompt": "第 {{count}} 次提醒" }
 ]
 ```
 
@@ -122,7 +122,7 @@
 // B：变量触发（只在本任务作用域；B 与 A 必须在同一个会话里）
 { "trigger": { "type": "variable", "name": "buildStatus" },
   "filter": "buildStatus == \"done\"",
-  "actions": [{ "kind": "sendPrompt", "template": "构建完成" }] }
+  "actions": [{ "kind": "sendPrompt", "prompt": "构建完成" }] }
 ```
 
 **4) 保存探针上一轮结果**

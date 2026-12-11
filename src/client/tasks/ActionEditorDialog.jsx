@@ -131,7 +131,7 @@ export function ActionEditorDialog({
 
   /** @param {Record<string, any>} value */
   function hasDraftInput(value) {
-    return ['event', 'template', 'pool', 'name', 'expression', 'source']
+    return ['event', 'prompt', 'pool', 'name', 'expression', 'source']
       .some((key) => typeof value[key] === 'string' && value[key].trim() !== '')
       || (typeof value.count === 'string' && value.count.trim() !== '')
   }
@@ -208,15 +208,15 @@ export function ActionEditorDialog({
 
           {draft.kind === 'sendPrompt' ? (
             <Field
-              label={t('field.actionTemplate')}
-              htmlFor="dsh-trigger-action-template"
+              label={t('field.actionPrompt')}
+              htmlFor="dsh-trigger-action-prompt"
               hint={scope === 'global' ? t('actionEditor.globalSendPrompt') : undefined}
             >
               <Textarea
-                id="dsh-trigger-action-template"
+                id="dsh-trigger-action-prompt"
                 rows={3}
-                value={draft.template}
-                onChange={(event) => updateDraft({ template: event.target.value })}
+                value={draft.prompt}
+                onChange={(event) => updateDraft({ prompt: event.target.value })}
               />
             </Field>
           ) : null}

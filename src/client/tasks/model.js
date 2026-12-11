@@ -295,7 +295,7 @@ export function defaultAction(kind) {
       return { kind: 'expression', source: '' }
     case 'sendPrompt':
     default:
-      return { kind: 'sendPrompt', template: '' }
+      return { kind: 'sendPrompt', prompt: '' }
   }
 }
 
@@ -372,8 +372,8 @@ export function serializeActions(actions) {
     if (!isPlainObject(action)) continue
     switch (action.kind) {
       case 'sendPrompt': {
-        if (text(action.template) === '') break
-        result.push({ kind: 'sendPrompt', template: action.template })
+        if (text(action.prompt ?? action.template) === '') break
+        result.push({ kind: 'sendPrompt', prompt: action.prompt ?? action.template })
         break
       }
       case 'sendEvent': {
@@ -1119,7 +1119,7 @@ export function validateAction(action) {
   if (!isPlainObject(action)) return false
   switch (action.kind) {
     case 'sendPrompt':
-      return typeof action.template === 'string' && action.template.trim() !== ''
+      return typeof (action.prompt ?? action.template) === 'string' && (action.prompt ?? action.template).trim() !== ''
     case 'sendEvent':
       return typeof action.event === 'string' && action.event.trim() !== ''
     case 'sentEventPool': {

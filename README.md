@@ -112,14 +112,14 @@ npm run link-host-deps   # 把宿主包软链到本仓库 node_modules/@deepseek
 // 每天 9:00（仅工作日）提醒
 {
   "trigger": { "type": "cron", "expression": "0 9 * * MON-FRI" },
-  "actions": [{ "kind": "sendPrompt", "template": "早会：{{time.date}} {{time.weekdayName}}" }]
+  "actions": [{ "kind": "sendPrompt", "prompt": "早会：{{time.date}} {{time.weekdayName}}" }]
 }                                                              // trigger_create
 
 // 每 60 秒检查服务，恢复时通知一次并停止
 {
   "trigger": { "type": "shell", "command": "systemctl is-active my.service",
                "intervalMs": 60000, "condition": "probe.ok == true", "once": true },
-  "actions": [{ "kind": "sendPrompt", "template": "my.service 已恢复" }]
+  "actions": [{ "kind": "sendPrompt", "prompt": "my.service 已恢复" }]
 }
 
 // 等事件/变量变化
@@ -130,7 +130,7 @@ npm run link-host-deps   # 把宿主包软链到本仓库 node_modules/@deepseek
 {
   "trigger": { "type": "periodic", "intervalMs": 7200000,
                "random": { "kind": "uniform", "minMs": 5400000, "maxMs": 9000000 } },
-  "actions": [{ "kind": "sendPrompt", "template": "{{promptPool(\"nudges\")}}" }]
+  "actions": [{ "kind": "sendPrompt", "prompt": "{{promptPool(\"nudges\")}}" }]
 }
 ```
 

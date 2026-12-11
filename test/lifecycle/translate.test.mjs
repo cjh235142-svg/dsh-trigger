@@ -44,7 +44,7 @@ test('B16 §14-1: 最小 spec 翻译成 canonical TaskConfig（默认值齐全�
 
 test('B16: 动作糖接受 type 作为 kind 别名（kind 优先）', () => {
   const viaType = translate(
-    makeSpec({ actions: [{ type: 'sendPrompt', template: 'al' }] }),
+    makeSpec({ actions: [{ type: 'sendPrompt', prompt: 'al' }] }),
   )
   assert.equal(viaType.actionConfig, 'sendPrompt("al")')
 
@@ -54,11 +54,25 @@ test('B16: 动作糖接受 type 作为 kind 别名（kind 优先）', () => {
   assert.equal(both.actionConfig, 'sendEvent("e1")')
 })
 
+test('B16: sendPrompt 正文用 prompt；旧名 template 继续兼容', () => {
+  const viaPrompt = translate(makeSpec({ actions: [{ kind: 'sendPrompt', prompt: 'hi' }] }))
+  assert.equal(viaPrompt.actionConfig, 'sendPrompt("hi")')
+
+  const viaLegacy = translate(makeSpec({ actions: [{ kind: 'sendPrompt', template: 'old' }] }))
+  assert.equal(viaLegacy.actionConfig, 'sendPrompt("old")')
+
+  // prompt 优先于 template
+  const both = translate(
+    makeSpec({ actions: [{ kind: 'sendPrompt', prompt: 'new', template: 'old' }] }),
+  )
+  assert.equal(both.actionConfig, 'sendPrompt("new")')
+})
+
 test('B16 §14-2: 动作糖渲染成一个 action 源码（JSON 转义 + "; " 连接）', () => {
   const config = translate(
     makeSpec({
       actions: [
-        { kind: 'sendPrompt', template: '说 "hi"\n第二行' },
+        { kind: 'sendPrompt', prompt: '说 "hi"\n第二行' },
         { kind: 'sendEvent', event: 'sess-1/e1' },
         { kind: 'sentEventPool', pool: 'prompts', count: 2 },
         { kind: 'sentEventPool', pool: 'prompts' },
@@ -346,7 +360,7 @@ test('B16 §14-8: 全局任务含 sendPrompt 糖 → 创建期 invalid-input', a
   const error = await assertStoreError(
     async () =>
       translate(
-        makeSpec({ actions: [{ kind: 'sendPrompt', template: 'hi' }] }),
+        makeSpec({ actions: [{ kind: 'sendPrompt', prompt: 'hi' }] }),
         { sessionId: null },
       ),
     'invalid-input',

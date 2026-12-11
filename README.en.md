@@ -112,14 +112,14 @@ Examples:
 // Remind me at 9:00 on weekdays
 {
   "trigger": { "type": "cron", "expression": "0 9 * * MON-FRI" },
-  "actions": [{ "kind": "sendPrompt", "template": "Stand-up: {{time.date}} {{time.weekdayName}}" }]
+  "actions": [{ "kind": "sendPrompt", "prompt": "Stand-up: {{time.date}} {{time.weekdayName}}" }]
 }                                                                     // trigger_create
 
 // Check a service every 60s; notify once when it recovers and stop
 {
   "trigger": { "type": "shell", "command": "systemctl is-active my.service",
                "intervalMs": 60000, "condition": "probe.ok == true", "once": true },
-  "actions": [{ "kind": "sendPrompt", "template": "my.service is back up" }]
+  "actions": [{ "kind": "sendPrompt", "prompt": "my.service is back up" }]
 }
 
 // Wait for an event / variable change
@@ -130,7 +130,7 @@ Examples:
 {
   "trigger": { "type": "periodic", "intervalMs": 7200000,
                "random": { "kind": "uniform", "minMs": 5400000, "maxMs": 9000000 } },
-  "actions": [{ "kind": "sendPrompt", "template": "{{promptPool(\"nudges\")}}" }]
+  "actions": [{ "kind": "sendPrompt", "prompt": "{{promptPool(\"nudges\")}}" }]
 }
 ```
 

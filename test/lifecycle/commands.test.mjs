@@ -132,7 +132,7 @@ test('B16 §14-6: 各类校验失败零残留（B04/B09/B10 均无变化）', as
       name: '全局 sendPrompt',
       harness: () => makeHarness(),
       sessionId: null,
-      spec: atSpec({ actions: [{ kind: 'sendPrompt', template: 'hi' }] }),
+      spec: atSpec({ actions: [{ kind: 'sendPrompt', prompt: 'hi' }] }),
       code: 'invalid-input',
     },
   ]

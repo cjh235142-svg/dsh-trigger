@@ -106,12 +106,12 @@ export function ActionFields({ actions, errors, t, onChange }) {
               </div>
 
               {action.kind === 'sendPrompt' ? (
-                <Field label={t('field.actionTemplate')} htmlFor={`${prefix}-template`}>
+                <Field label={t('field.actionPrompt')} htmlFor={`${prefix}-prompt`}>
                   <Textarea
-                    id={`${prefix}-template`}
+                    id={`${prefix}-prompt`}
                     rows={3}
-                    value={action.template ?? ''}
-                    onChange={(event) => onChange(updateAction(list, index, { template: event.target.value }))}
+                    value={action.prompt ?? action.template ?? ''}
+                    onChange={(event) => onChange(updateAction(list, index, { prompt: event.target.value }))}
                   />
                 </Field>
               ) : null}

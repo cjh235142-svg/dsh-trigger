@@ -98,7 +98,7 @@ isNone(probe.stderr) == false
 
 | 动作糖 | 等价表达式 |
 |---|---|
-| `{ "kind":"sendPrompt", "template":"…" }` | `sendPrompt("…")` |
+| `{ "kind":"sendPrompt", "prompt":"…" }` | `sendPrompt("…")` |
 | `{ "kind":"sendEvent", "event":"x" }` | `sendEvent("x")` |
 | `{ "kind":"sentEventPool", "pool":"p", "count":2 }` | `sentEventPool("p", 2)` |
 | `{ "kind":"setVar", "name":"flag", "expression":"1" }` | `flag = 1` |
@@ -110,13 +110,13 @@ isNone(probe.stderr) == false
 
 ```jsonc
 "actions": [{ "kind": "sendPrompt",
-  "template": "任务 {{taskName}} 触发：{{time.date}} {{time.weekdayName}}，今日已执行 {{executedToday}} 次" }]
+  "prompt": "任务 {{taskName}} 触发：{{time.date}} {{time.weekdayName}}，今日已执行 {{executedToday}} 次" }]
 ```
 
 **单遍渲染**：模板只渲染一次。池内文案含变量时，正确写法是
 
 ```jsonc
-{ "kind": "sendPrompt", "template": "{{promptPool(\"greeting\")}}" }  // 池原文被当作纯文本插入，变量不会二次展开
+{ "kind": "sendPrompt", "prompt": "{{promptPool(\"greeting\")}}" }  // 池原文被当作纯文本插入，变量不会二次展开
 // 推荐：
 { "kind": "expression", "source": "sendPrompt(promptPool(\"greeting\"))" }
 ```

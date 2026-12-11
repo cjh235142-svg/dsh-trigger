@@ -71,7 +71,7 @@ test('B18 §10-2: 有动作时不产生 warnings，nextAt 回显本地时间', a
   h.lifecycle.setNextAt(1_797_000_000_000)
 
   const result = await h.get('trigger_create').execute(
-    { trigger: { type: 'cron', expression: '0 9 * * *' }, actions: [{ kind: 'sendPrompt', template: 'hi' }] },
+    { trigger: { type: 'cron', expression: '0 9 * * *' }, actions: [{ kind: 'sendPrompt', prompt: 'hi' }] },
     makeExec(),
   )
 
@@ -178,7 +178,7 @@ test('B18 §10-2: 可选字段只在提供时带上', async () => {
     events: ['a.b', 'global/c.d'],
     filter: 'mood == "calm"',
     actions: [
-      { kind: 'sendPrompt', template: '早上好' },
+      { kind: 'sendPrompt', prompt: '早上好' },
       { kind: 'setVar', name: 'x', expression: '1 + 1' },
     ],
     delayMs: 5000,

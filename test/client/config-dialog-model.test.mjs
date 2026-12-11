@@ -241,7 +241,7 @@ test('the action box shows Host-style statements (no JSON input)', async () => {
   )
   assert.equal(actionsText([{ kind: 'sentEventPool', pool: 'p', count: 2 }]), 'sentEventPool("p", 2)')
   assert.equal(actionsText([{ kind: 'sentEventPool', pool: 'p' }]), 'sentEventPool("p")')
-  assert.equal(actionsText([{ kind: 'sendPrompt', template: 'hi "there"' }]), 'sendPrompt("hi \\"there\\"")')
+  assert.equal(actionsText([{ kind: 'sendPrompt', prompt: 'hi "there"' }]), 'sendPrompt("hi \\"there\\"")')
   // 跨作用域目标按 Host 语法渲染。
   assert.equal(actionsText([{ kind: 'setVar', name: 'global/x', expression: '1' }]), '${global/x} = 1')
   // 单条 expression 动作原样展示；空列表为空串。
@@ -265,7 +265,7 @@ test('parseActionsText accepts expression statements only (JSON is rejected)', (
   assert.equal(parseActionsText('sendEvent("a"); flag = 1').ok, true)
 
   // JSON (even a valid action array) is rejected: the box is statements-only.
-  const sugar = [{ kind: 'sendPrompt', template: 'hi' }]
+  const sugar = [{ kind: 'sendPrompt', prompt: 'hi' }]
   assert.deepEqual(parseActionsText(JSON.stringify(sugar)), { ok: false, errorKey: 'validation.actionsStatementsOnly' })
   assert.deepEqual(parseActionsText('[]'), { ok: false, errorKey: 'validation.actionsStatementsOnly' })
   assert.deepEqual(parseActionsText('[{"kind": "sendPrompt"'), { ok: false, errorKey: 'validation.actionsStatementsOnly' })
