@@ -9,7 +9,13 @@ import { ExpressionError } from './errors.js';
 import { tokenize } from './tokenize.js';
 import { parse } from './parser.js';
 import { evaluateProgram } from './evaluate.js';
-import { BUILTIN_FUNCTIONS, createFunctionTable } from './functions.js';
+import {
+  BUILTIN_FUNCTIONS,
+  BUILTIN_SIGNATURES,
+  createCallValidator,
+  createFunctionTable,
+  createSignatureTable,
+} from './functions.js';
 import { renderTemplate, validateTemplate } from './template.js';
 
 /**
@@ -19,7 +25,17 @@ import { renderTemplate, validateTemplate } from './template.js';
  * @param {{mode?: 'filter'|'action'}} [options]
  */
 export function compile(source, options) {
-  return parse(source, options);
+  const mode = options?.mode === undefined ? 'filter' : options.mode;
+  const extraSignatures = options?.signatures;
+  const signatures = extraSignatures === undefined
+    ? BUILTIN_SIGNATURES
+    : createSignatureTable(extraSignatures);
+  // 默认保持旧的宽松语义（未知函数在运行期报错）；B16/B19 装配的引擎显式 strict。
+  const strict = options?.strictCalls === true;
+  return parse(source, {
+    ...options,
+    validateCall: createCallValidator(signatures, { mode, strict, source }),
+  });
 }
 
 /**
@@ -48,7 +64,11 @@ export function render(template, context) {
 /**
  * 创建一个带自定义函数表的表达式引擎。
  *
- * @param {{functions?: Record<string, (...args: any[]) => *>}} [options]
+ * @param {{
+ *   functions?: Record<string, (...args: any[]) => *>,
+ *   signatures?: Record<string, object>,
+ *   strictCalls?: boolean,
+ * }} [options]
  * @returns {{
  *   compile: (source: string, options?: {mode?: 'filter'|'action'}) => object,
  *   evaluate: (program: object, context?: object) => *,
@@ -57,10 +77,16 @@ export function render(template, context) {
  */
 export function createExpressionEngine(options = {}) {
   const functions = createFunctionTable(options?.functions);
+  const signatures = createSignatureTable(options?.signatures);
+  const strictCalls = options?.strictCalls === true;
 
   return {
     compile(source, compileOptions) {
-      return parse(source, compileOptions);
+      const mode = compileOptions?.mode === undefined ? 'filter' : compileOptions.mode;
+      return parse(source, {
+        ...compileOptions,
+        validateCall: createCallValidator(signatures, { mode, strict: strictCalls, source }),
+      });
     },
 
     evaluate(program, context) {

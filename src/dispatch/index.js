@@ -287,7 +287,7 @@ export function createDispatcher(options = {}) {
    * @param {number} triggerUtcTime
    * @returns {Promise<void>}
    */
-  async function recordProbeFailure(task, error, triggerUtcTime) {
+  async function recordProbeFailure(task, error, triggerUtcTime, reason = 'probe-error') {
     try {
       const info = errorInfo(error)
       const message = typeof info.message === 'string' ? info.message.slice(0, 500) : ''
@@ -300,7 +300,7 @@ export function createDispatcher(options = {}) {
           triggerUtcTime,
           isDelayWake: false,
         },
-        reason: 'probe-error',
+        reason,
         error: { code: info.code, message },
         events: [],
         changes: [],

@@ -136,6 +136,9 @@ test('F14/§9/§12: execute/runTask 的错误日志只传字符串（不携带 E
   d3.actionExecutor.runFilter = () => {
     throw makeBoom('prefilter exploded')
   }
+  d3.actionExecutor.evaluateFilter = () => {
+    throw makeBoom('prefilter exploded')
+  }
   assert.equal(await d3.dispatcher.handleTrigger(message()), RESULT.OK)
   assertStringOnlyLogs(d3.log)
   assert.match(d3.log.text('error'), /prefilter exploded/)

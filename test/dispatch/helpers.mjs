@@ -419,6 +419,26 @@ export function makeRealExecutor({
  * - compiled.filter 支持 boolean / 函数 (contextOptions) => boolean；
  * - compiled.action 支持函数 (contextOptions) => ActionRunResult 或直接给结果对象。
  */
+/**
+ * fake filter 原始求值：函数返回原值，布尔/对象取 value，其它视为 true。
+ *
+ * @param {unknown} compiled
+ * @param {object} contextOptions
+ * @returns {unknown}
+ */
+function evaluateRaw(compiled, contextOptions) {
+  if (typeof compiled === 'function') {
+    return compiled(contextOptions)
+  }
+  if (typeof compiled === 'boolean') {
+    return compiled
+  }
+  if (compiled !== null && typeof compiled === 'object' && 'value' in compiled) {
+    return compiled.value
+  }
+  return true
+}
+
 export function makeActionExecutor() {
   const snapshotCalls = []
   const filterCalls = []
@@ -442,16 +462,12 @@ export function makeActionExecutor() {
 
     runFilter(compiled, contextOptions = {}) {
       filterCalls.push({ compiled, options: contextOptions })
-      if (typeof compiled === 'function') {
-        return compiled(contextOptions) === true
-      }
-      if (typeof compiled === 'boolean') {
-        return compiled
-      }
-      if (compiled !== null && typeof compiled === 'object' && 'value' in compiled) {
-        return compiled.value === true
-      }
-      return true
+      return evaluateRaw(compiled, contextOptions) === true
+    },
+
+    evaluateFilter(compiled, contextOptions = {}) {
+      filterCalls.push({ compiled, options: contextOptions })
+      return evaluateRaw(compiled, contextOptions)
     },
 
     runAction(compiled, contextOptions = {}) {

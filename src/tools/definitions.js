@@ -375,13 +375,19 @@ export function createDefinitions(options) {
             type: 'string',
             description:
               '过滤表达式（可选；缺省不过滤）：结果为 true 才执行动作。'
-              + '语言是插件自带的轻量表达式，不是 JavaScript：支持 && || !、比较、算术、括号、字符串/数字/布尔/null；'
-              + '变量字段：probe.*/lastProbe.*（探针）、state.executedToday/executedTotal、以及任务变量；'
-              + '内置函数：len lower upper trim contains startsWith endsWith number string isNone abs min max'
-              + '（number(x) 只接受数字或纯十进制字符串，多段文本返回 None；判空用 isNone(x)）；'
-              + '不支持 obj.method()、数组下标 [i]、模板字符串。'
-              + '变量型任务里，变更后的新值可直接用变量名引用（如 filter: "number(counter) == 3"）；'
-              + '例：probe.exitCode == 0 && contains(probe.stdout, "load average")；number(probe.stdout) > 4',
+              + '求值语言是插件自带的简易“过程式”表达式（不是 JavaScript、无面向对象特性）：'
+              + '不支持 obj.method()、链式求值、数组下标 [i]、模板字符串；'
+              + '支持 && || !、比较、算术、括号、字符串/数字/布尔/null、三元 cond ? a : b（仅 true 走 then，短路）。'
+              + '变量字段：probe.*/lastProbe.*（探针）、state.executedToday/executedTotal、以及任务变量（变量型任务新值用变量名引用）。'
+              + '内置函数：len lower upper trim contains startsWith endsWith number string isNone abs min max；'
+              + 'P1：substring part count before after between toNumber match matches replace；'
+              + '（match 返回字符串，判“存在匹配”用 matches(x, "正则")；replace 是字面量替换；'
+              + 'toNumber 取文本里第一个数字）'
+              + '谓词/兜底：isNumber isString isBoolean default；'
+              + 'None 参与运算/比较仍得 None（判空用 isNone，兜底用 default）。'
+              + '例：probe.exitCode == 0 && contains(probe.stdout, "load average")；'
+              + 'toNumber(probe.stdout) > 4；part(after(probe.stdout, "load average:"), ",", 0)；'
+              + 'isNone(probe.stdout) ? "no output" : trim(probe.stdout)',
           },
           actions: {
             type: 'array',

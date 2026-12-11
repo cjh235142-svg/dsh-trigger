@@ -8,7 +8,8 @@ dsh-trigger 用同一套**表达式引擎**做三件事：任务的 `filter`（�
 
 ## 值模型
 
-- 只允许标量：`null`、`boolean`、`number`（有限数）、`string`；没有对象/数组字面量。
+- 只允许标量：`null`、`boolean`、`number`（有限数）、`string`；没有对象/数组字面量，也没有数组下标。
+- 这是**自制的简易过程式语言**，不是 JavaScript：**不支持方法调用 `x.split(...)`、链式求值、面向对象/原型特性**；所有操作都通过函数调用完成（`part/text/substring/...`）。
 - 变量不存在、值为 `undefined`、空 `${}` → **None**（即 `null`）。
 - 字符串可用单/双引号，支持常见转义（如 `\"`、`\\`、`\n`、`\uXXXX`）。
 - 变量名首字符为字母/下划线，其余可为字母、数字、`_`、`.`；区分大小写。
@@ -30,6 +31,7 @@ dsh-trigger 用同一套**表达式引擎**做三件事：任务的 `filter`（�
 | 8 | `+` `-` | 加/减 |
 | 9 | `*` `/` `%` | 乘/除/取模 |
 | 前缀 | `!` `-` `~` | 逻辑非/取负/按位取反 |
+| 最低 | `cond ? a : b` | 三元：仅 `true` 走 `a`，其余（`false`/None/数字/字符串）走 `b`；短路、右结合 |
 
 - 括号 `()` 可改变优先级；函数调用 `name(...)`。
 - 赋值 `=` **只在 action 模式**出现；filter 模式出现 `=` 直接语法错误。
@@ -56,7 +58,8 @@ dsh-trigger 用同一套**表达式引擎**做三件事：任务的 `filter`（�
 
 - `x != null` / `x == null` **永远不会通过**——比较结果本身是 None。**判空请用 `isNone(x)` / `!isNone(x)`**（见下），或 `len(x) > 0`、`contains(...)`、两个变量比较。
 - 变量不存在即 None，所以 `probe.stdout != lastProbe.stdout` 在首轮（`lastProbe.*` 为空）不会误触发。
-- 只有 `&&`/`\|\|` 短路；不要依赖其他运算的"提前失败"。
+- `?:` 只求值被选中的分支（短路）：`false ? nope() : "safe"` 不会调用 `nope()`。
+- 只有 `&&`/`\|\|`/`?:` 短路；不要依赖其他运算的"提前失败"。
 
 ### 判空：`isNone(x)`
 
@@ -68,15 +71,49 @@ isNone(buildStatus)          // 不存在或值为 None → true
 isNone(probe.stderr) == false
 ```
 
-- `isNone` 是唯一允许接收 None 参数的内置函数；其它函数遇到 None 参数仍直接返回 None。
+- 允许接收 None 参数的内置函数：`isNone` 和 `default`；其它函数遇到 None 参数仍直接返回 None。
 - 注意：`isNone("")` / `isNone(0)` / `isNone(false)` 都是 `false`——空字符串和 0 不是 None。
+- `default(x, fallback)`：`x` 为 None 时返回 `fallback`，否则返回 `x`（常用于给缺失变量兜底）。
+
+## 内置函数一览
+
+字符串/数值（括号内为参数；None 参数一般直接返回 None）：
+
+| 函数 | 说明 |
+|---|---|
+| `len(x)` / `lower(x)` / `upper(x)` / `trim(x)` | 长度、大小写、去首尾空白 |
+| `contains(x, part)` / `startsWith(x, p)` / `endsWith(x, p)` | 子串判断 |
+| `number(x)` | 严格十进制转换（整串必须是数字） |
+| `string(x)` | 标量转字符串 |
+| `abs(x)` / `min(...)` / `max(...)` | 数值 |
+| `substring(x, start[, end])` | 截取；负索引从末尾算 |
+| `part(x, sep, index)` | 按分隔符切分取第 N 段；负索引从末尾算 |
+| `count(x, sep)` | 分隔符切出的段数 |
+| `before(x, sep)` / `after(x, sep)` | 第一个分隔符前/后；找不到返回 None |
+| `between(x, start, end)` | 取两段之间；找不到返回 None |
+| `toNumber(x)` | 提取**第一个**十进制数（`load average: 5.12` → 5.12；多个数字只取第一个） |
+| `match(x, pattern[, group])` | 返回第一个正则匹配/捕获组（字符串）；pattern 长度上限 200，非法正则返回 None |
+| `matches(x, pattern)` | 是否存在正则匹配（boolean；判“包含某模式”用它，`match` 返回字符串不能当条件） |
+| `replace(x, from, to)` | **字面量**替换（非正则） |
+| `isNone(x)` / `isNumber(x)` / `isString(x)` / `isBoolean(x)` | 判空/类型谓词 |
+| `default(x, fallback)` | None 兜底 |
+
+例：
+
+```text
+toNumber(probe.stdout) > 4
+part(after(probe.stdout, "load average:"), ",", 0)
+match(probe.stdout, "#(\d+)", 1)
+isNone(probe.stdout) ? "no output" : trim(probe.stdout)
+```
 
 ## 过滤表达式（`filter`）
 
 - 必须是**单个表达式**；顶层结果严格为 `true` 才算通过（`false`/None/其它类型都不通过）。
 - 只读：不能赋值、不能调用特殊函数（`sendEvent`/`sendPrompt`/`sentEventPool`）；`promptPool()` 是纯函数，可用。
 - 可读：任务字段（`taskId`/`sessionId`/`taskName`/`triggerEvent`）、任务状态（`executedToday`/`executedTotal`/`lastActionTime`）、触发期 `vars`（探针的 `probe.*`/`lastProbe.*`）、会话/全局变量、`time.*`。
-- 创建任务时就编译；语法/未知函数在创建期即报错。
+- 创建任务时就编译并做**静态校验**：语法错误、未知函数、方法/链式调用、参数个数、字面量参数类型不匹配都会在创建期报错；依赖运行时值的类型问题仍交给运行期（None/error 语义）。
+- 运行期 filter 不通过时，记录里会带 `detail.reason='filter'` 与 `detail.filterValue`（`false` 表示明确 false，`null` 表示结果 None/缺失）。
 
 ```jsonc
 "filter": "time.isWorkday == true && time.hour >= 9"

@@ -11,6 +11,15 @@ import { StoreError } from '../core/errors.js';
 /** `sentEventPool` 单次最多抽的事件数（运行期 clamp 上限）。 */
 export const MAX_EVENT_POOL_COUNT = 100;
 
+/**
+ * 动作特殊函数的签名（仅 action 模式；供 B01 parser 生成 call 节点时校验）。
+ */
+export const SPECIAL_FUNCTION_SIGNATURES = Object.freeze({
+  sendPrompt: { args: ['string'], modes: ['action'] },
+  sendEvent: { args: ['string'], modes: ['action'] },
+  sentEventPool: { args: ['string', 'number'], optional: 1, modes: ['action'] },
+});
+
 /** 作用域前缀（`global` / `sys` / sessionId）；sessionId 不含 `/` 与 `:`。 */
 const SCOPE_LABEL_RE = /^[A-Za-z0-9_][0-9A-Za-z_.-]*$/;
 /** 事件名剩余部分；与 B09 变量/事件名规则一致（允许点分层次）。 */

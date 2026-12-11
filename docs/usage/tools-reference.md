@@ -27,7 +27,7 @@
   - `event`：`events`（监听名只写这里；裸名=当前任务作用域，跨作用域写 `global/<name>` 或 `<sessionId>/<name>`；名字只能用字母/数字/下划线/点，不能含 `-`）。
   - `variable`：`name`（变量名；变更后的新值在 filter/动作里用变量名读取）。
 - `condition` 是探针条件表达式（省略时等价 `probe.ok == true`），可用 `probe.*`/`lastProbe.*`（`ok/stdout/stderr/exitCode/status/body/finalUrl` 等）与 `time.*`。
-- `filter` 是插件自带的轻量表达式（不是 JS）：`&& || !`、比较、算术、括号；内置函数 `len/lower/upper/trim/contains/startsWith/endsWith/number/string/isNone/abs/min/max`；不支持 `obj.method()`、数组下标 `[i]`、模板字符串。编译错误会返回位置、源码指针与函数提示。
+- `filter` 是插件自带的简易**过程式**表达式（不是 JS/无面向对象）：`&& || !`、比较、算术、括号、三元 `cond ? a : b`；内置函数含 `len/lower/upper/trim/contains/startsWith/endsWith/number/string/isNone/abs/min/max/substring/part/count/before/after/between/toNumber/match/replace/isNumber/isString/isBoolean/default`；**不支持 `obj.method()` 方法调用/链式求值、数组下标 `[i]`、模板字符串**。创建期会静态检查语法、未知函数、参数个数与字面量参数类型；编译错误带位置、源码指针与函数提示。
 - `actions` 每项用 `kind` 区分：`sendPrompt`（必填 `prompt`；旧名 `template` 兼容）、`sendEvent`（必填 `event`；会话任务只能发本会话事件，发 `global/` 需全局任务并授权）、`sentEventPool`（必填 `pool`，可选 `count`）、`setVar`（必填 `name` + `expression`）、`expression`（必填 `source`）。非法的 `kind`/缺字段会返回带“可用 kind + 正确形状 + 收到的键”的 `invalid-input`。
 - `maxPerDay`/`maxTotal` 只统计真正执行动作的 `executed`，`skipped`/`delayed` 不占额度。
 - 变量不存在时表达式读到 None，None 参与运算/比较仍得 None（不自动当 0）；计数类赋值先 `trigger_var set` 初始化。

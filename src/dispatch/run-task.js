@@ -146,7 +146,11 @@ export async function runTask(deps, task, context) {
         vars: context.vars,
       })
       if (!decision.passed) {
-        const detail = { ...baseDetail(context), reason: decision.reason }
+        const detail = {
+          ...baseDetail(context),
+          reason: decision.reason,
+          ...(decision.reason === 'filter' ? { filterValue: decision.filterValue ?? null } : {}),
+        }
         await effects.record(task, 'skipped', detail)
         return { status: 'skipped', events: [] }
       }

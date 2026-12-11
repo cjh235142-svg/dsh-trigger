@@ -305,6 +305,32 @@ test('B13 §10-22/D-11: 失败连续段只上报一次，成功后重新计数',
   assert.ok(Number.isFinite(notifications[0].at))
 })
 
+test('B13: condition 求值错误按连续段去重上报，reason=condition-error', async () => {
+  const security = makeSecurity().setShellHandler(async () =>
+    shellResult({ ok: true, stdout: 'UP', exitCode: 0 }),
+  )
+  const notifications = []
+  const harness = makeHarness({
+    kind: 'shell',
+    taskConfig: shellConfig({ condition: 'probe.ok == true && 1' }),
+    security,
+    onProbeFailure: (task, error, at, reason) => {
+      notifications.push({ message: error.message, reason })
+    },
+  })
+
+  harness.trigger.listen(harness.ctx, harness.task)
+  for (let index = 0; index < 3; index += 1) {
+    harness.timer.fire(harness.task.taskId)
+    await flush()
+    harness.clock.advance(5_000)
+  }
+
+  assert.equal(harness.send.messages.length, 0)
+  assert.deepEqual(notifications.map((entry) => entry.reason), ['condition-error'])
+  assert.match(notifications[0].message, /&&|boolean|type/i)
+})
+
 test('B13 §10-22: web 超时 reject → log warn + rearm，不发送', async () => {
   const timeout = new Error('请求超时');
   timeout.name = 'SecurityError';

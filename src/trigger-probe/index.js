@@ -275,6 +275,7 @@ function createProbeTrigger(options) {
    *   burstUntil: number,
    *   nextAt: number | null,
    *   failureNotified: boolean,
+   *   conditionErrorNotified: boolean,
    * }>}
    */
   const states = new Map();
@@ -309,6 +310,7 @@ function createProbeTrigger(options) {
         burstUntil: 0,
         nextAt: null,
         failureNotified: false,
+        conditionErrorNotified: false,
         lastProbe: null,
       };
       states.set(taskId, state);
@@ -343,6 +345,36 @@ function createProbeTrigger(options) {
         ctx.logger,
         'warn',
         `B13: 上报探针失败异常（kind=${kind} taskId=${task.taskId}）`,
+        notifyError,
+      );
+    }
+  }
+
+  /**
+   * 条件求值/编译错误：每个连续错误段只上报一次（成功求值一次后重置）。
+   *
+   * @param {import('../contracts/index.js').TriggerContext} ctx
+   * @param {import('../contracts/index.js').Task} task
+   * @param {unknown} error
+   * @param {number} triggerUtcTime
+   * @returns {void}
+   */
+  function notifyConditionFailure(ctx, task, error, triggerUtcTime) {
+    const state = states.get(task.taskId);
+    if (state === undefined || state.conditionErrorNotified) {
+      return;
+    }
+    state.conditionErrorNotified = true;
+    if (typeof onProbeFailure !== 'function') {
+      return;
+    }
+    try {
+      onProbeFailure(task, error, triggerUtcTime, 'condition-error');
+    } catch (notifyError) {
+      logSafely(
+        ctx.logger,
+        'warn',
+        `B13: 上报探针条件错误异常（kind=${kind} taskId=${task.taskId}）`,
         notifyError,
       );
     }
@@ -456,13 +488,20 @@ function createProbeTrigger(options) {
           entry.compileError,
         );
       }
+      notifyConditionFailure(ctx, task, entry.compileError, now);
       return false;
     }
 
     try {
       const snapshot = resolveSnapshot(now, ctx.timeZone);
       const context = createConditionContext({ vars, task, timeSnapshot: snapshot });
-      return expression.evaluate(entry.program, context) === true;
+      const met = expression.evaluate(entry.program, context) === true;
+      // 成功求值（无论命中与否）结束当前错误连续段。
+      const state = states.get(task.taskId);
+      if (state !== undefined) {
+        state.conditionErrorNotified = false;
+      }
+      return met;
     } catch (error) {
       logSafely(
         ctx.logger,
@@ -470,6 +509,7 @@ function createProbeTrigger(options) {
         `B13: 探针条件求值失败（taskId=${task.taskId}）`,
         error,
       );
+      notifyConditionFailure(ctx, task, error, now);
       return false;
     }
   }
@@ -601,7 +641,7 @@ function createProbeTrigger(options) {
 
       if (policy.condition !== undefined) {
         try {
-          expression.compile(policy.condition, { mode: 'filter' });
+          expression.compile(policy.condition, { mode: 'filter', strictCalls: true });
         } catch (error) {
           const detail = describeExpressionError(error, policy.condition);
           throw invalidConfig(

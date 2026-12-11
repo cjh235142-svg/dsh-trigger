@@ -30,10 +30,11 @@ const BINARY_PRECEDENCE = Object.freeze({
 const UNARY_OPERATORS = new Set(['!', '-', '~']);
 
 class Parser {
-  constructor(tokens, source, mode) {
+  constructor(tokens, source, mode, validateCall = undefined) {
     this.tokens = tokens;
     this.source = source;
     this.mode = mode;
+    this.validateCall = typeof validateCall === 'function' ? validateCall : undefined;
     this.index = 0;
   }
 
@@ -97,7 +98,7 @@ class Parser {
       this.fail('parse-error', 'expression source must not be empty', 0);
     }
 
-    const expression = this.parseExpression();
+    const expression = this.parseTernary();
     if (!this.atEof()) {
       this.unexpected('unexpected trailing token');
     }
@@ -138,7 +139,7 @@ class Parser {
 
       this.advance();
       this.advance();
-      const expression = this.parseExpression();
+      const expression = this.parseTernary();
       return {
         type: 'assign',
         name: first.value,
@@ -147,11 +148,28 @@ class Parser {
       };
     }
 
-    const expression = this.parseExpression();
+    const expression = this.parseTernary();
     if (this.checkOp('=')) {
       this.fail('invalid-assignment', 'assignment target must be a variable', expression.start);
     }
     return expression;
+  }
+
+  parseTernary() {
+    const condition = this.parseExpression();
+    if (!this.matchOp('?')) {
+      return condition;
+    }
+    const consequent = this.parseTernary();
+    this.expectOp(':');
+    const alternate = this.parseTernary();
+    return {
+      type: 'ternary',
+      condition,
+      consequent,
+      alternate,
+      start: condition.start,
+    };
   }
 
   parseExpression(minPrecedence = 1) {
@@ -230,7 +248,7 @@ class Parser {
           if (this.checkOp(')')) {
             this.unexpected('empty parentheses');
           }
-          const expression = this.parseExpression();
+          const expression = this.parseTernary();
           this.expectOp(')');
           return expression;
         }
@@ -252,11 +270,13 @@ class Parser {
 
     if (this.checkOp(')')) {
       this.advance();
-      return { type: 'call', name: nameToken.value, args, start: nameToken.start };
+      const node = { type: 'call', name: nameToken.value, args, start: nameToken.start };
+      this.validateCall?.(node);
+      return node;
     }
 
     while (true) {
-      args.push(this.parseExpression());
+      args.push(this.parseTernary());
       if (this.matchOp(',')) {
         continue;
       }
@@ -266,7 +286,9 @@ class Parser {
       this.unexpected('expected "," or ")" in argument list');
     }
 
-    return { type: 'call', name: nameToken.value, args, start: nameToken.start };
+    const node = { type: 'call', name: nameToken.value, args, start: nameToken.start };
+    this.validateCall?.(node);
+    return node;
   }
 }
 
@@ -274,7 +296,7 @@ class Parser {
  * 解析表达式/动作源码。
  *
  * @param {string} source
- * @param {{mode?: 'filter'|'action'}} [options]
+ * @param {{mode?: 'filter'|'action', validateCall?: (node: object) => void}} [options]
  * @returns {{type: 'program', mode: 'filter'|'action', source: string, statements: object[]}}
  */
 export function parse(source, options = {}) {
@@ -287,6 +309,6 @@ export function parse(source, options = {}) {
     throw engineError('parse-error', `invalid mode "${String(mode)}"`, 0, source);
   }
 
-  const parser = new Parser(tokenize(source), source, mode);
+  const parser = new Parser(tokenize(source), source, mode, options?.validateCall);
   return parser.parseProgram();
 }

@@ -11,7 +11,12 @@
  * （默认值即真实实现）。测试可整体/部分覆盖 `modules`。
  */
 
-import { createActionExecutor, createEvalFunctions } from '../action-exec/index.js';
+import {
+  EVAL_FUNCTION_SIGNATURES,
+  SPECIAL_FUNCTION_SIGNATURES,
+  createActionExecutor,
+  createEvalFunctions,
+} from '../action-exec/index.js';
 import { createAuthorizer } from '../auth/index.js';
 import { createConfigStore } from '../config-store/index.js';
 import { createCalendarStore } from '../core/calendar-sync.js';
@@ -424,7 +429,11 @@ export async function createRuntime(options = {}) {
 
     // B01/B14 表达式与动作执行。
     const evalFunctions = modules.createEvalFunctions({ poolStore });
-    const expressionEngine = modules.createExpressionEngine({ functions: evalFunctions });
+    const expressionEngine = modules.createExpressionEngine({
+      functions: evalFunctions,
+      signatures: { ...EVAL_FUNCTION_SIGNATURES, ...SPECIAL_FUNCTION_SIGNATURES },
+      strictCalls: true,
+    });
     const actionExecutor = modules.createActionExecutor({
       taskStorage,
       poolStore,
@@ -464,9 +473,9 @@ export async function createRuntime(options = {}) {
       logger: moduleLogger,
       // 探针失败可见性（E2E D-11）：B13 对同一失败连续段只回调一次，
       // dispatcher 记录 skipped(probe-error)；dispatcher 在下方装配，用闭包取。
-      onProbeFailure: (task, error, triggerUtcTime) => {
+      onProbeFailure: (task, error, triggerUtcTime, reason) => {
         try {
-          dispatcher?.recordProbeFailure?.(task, error, triggerUtcTime)?.catch?.((recordError) => {
+          dispatcher?.recordProbeFailure?.(task, error, triggerUtcTime, reason)?.catch?.((recordError) => {
             moduleLogger.warn?.('dsh-trigger: 探针失败记录写入异常', recordError);
           });
         } catch (recordError) {

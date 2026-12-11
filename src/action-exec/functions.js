@@ -106,6 +106,13 @@ export function createPromptPool(options = {}) {
  * @param {{ poolStore?: object, logger?: import('../contracts/index.js').Logger }} [options]
  * @returns {{ promptPool: (name: string) => import('../contracts/index.js').VarValue | null }}
  */
+/**
+ * 注入函数签名（供 B01 parser 在生成 call 节点时校验）。
+ */
+export const EVAL_FUNCTION_SIGNATURES = Object.freeze({
+  promptPool: { args: ['string'], modes: ['action'], returns: 'any' },
+});
+
 export function createEvalFunctions(options = {}) {
   return {
     promptPool: createPromptPool(

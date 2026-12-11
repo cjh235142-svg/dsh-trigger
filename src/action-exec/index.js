@@ -214,6 +214,18 @@ export function createActionExecutor(options = {}) {
   }
 
   /**
+   * 求值 filter 并返回原始值（true/false/None 等），供记录未命中原因。
+   *
+   * @param {object} compiledFilter
+   * @param {object} contextOptions
+   * @returns {unknown}
+   */
+  function evaluateFilter(compiledFilter, contextOptions) {
+    const { context } = createContext(contextOptions);
+    return expressionEngine.evaluate(compiledFilter, context);
+  }
+
+  /**
    * 求值 action 并返回本轮副作用。
    *
    * @param {object} compiledAction
@@ -231,15 +243,17 @@ export function createActionExecutor(options = {}) {
     };
   }
 
-  return { createContext, createTimeSnapshot, runFilter, runAction };
+  return { createContext, createTimeSnapshot, runFilter, evaluateFilter, runAction };
 }
 
 export { createEvalContext } from './context.js';
 export {
+  EVAL_FUNCTION_SIGNATURES,
   SPECIAL_FUNCTIONS,
   createEvalFunctions,
   createPromptPool,
   isSpecialFunction,
 } from './functions.js';
+export { SPECIAL_FUNCTION_SIGNATURES } from './specials.js';
 export { resolveTimeSnapshot } from './snapshot.js';
 export { validateActionAst } from './validate.js';

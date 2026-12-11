@@ -396,6 +396,7 @@ export function isOpt(value) {
  * @property {(triggerUtcTime: number) => Readonly<TimeSnapshot>} createTimeSnapshot 一次分发生成一次
  * @property {(options: object) => { context: EvalContext, changes: Map<string, VarValue>, events: string[], prompts: string[] }} createContext
  * @property {(compiledFilter: object, options: object) => boolean} runFilter
+ * @property {(compiledFilter: object, options: object) => unknown} evaluateFilter 返回原始求值结果（记录未命中原因用）
  * @property {(compiledAction: object, options: object) => ActionRunResult} runAction
  */
 

@@ -166,6 +166,7 @@ test('B15 §14-2/§14-3: filter 不通过 → skipped 记录、无副作用；�
   assert.equal(skippedRecords[0].taskId, 'skip-1')
   assert.equal(skippedRecords[0].result, 'skipped')
   assert.equal(skippedRecords[0].detail.reason, 'filter')
+  assert.equal(skippedRecords[0].detail.filterValue, false)
   assert.deepEqual(skippedRecords[0].detail.events, [])
   assert.deepEqual(skippedRecords[0].detail.changes, [])
   assert.equal(skippedRecords[0].detail.prompts, 0)

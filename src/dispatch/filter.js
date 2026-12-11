@@ -50,7 +50,7 @@ export function limitReason(task) {
  *   triggerEvent: string | null,
  *   vars: ReadonlyMap<string, import('../contracts/index.js').VarValue> | null,
  * }} context
- * @returns {{ passed: boolean, reason: 'filter' | 'limit-daily' | 'limit-total' | null }}
+ * @returns {{ passed: boolean, reason: 'filter' | 'limit-daily' | 'limit-total' | null, filterValue?: unknown }}
  */
 export function filterDecision(task, { actionExecutor, snapshot, triggerEvent, vars }) {
   const reason = limitReason(task)
@@ -63,17 +63,16 @@ export function filterDecision(task, { actionExecutor, snapshot, triggerEvent, v
     return { passed: true, reason: null }
   }
 
-  const passed =
-    actionExecutor.runFilter(compiledFilter, {
-      task,
-      vars: vars ?? null,
-      triggerEvent: triggerEvent ?? null,
-      timeSnapshot: snapshot,
-    }) === true
+  const filterValue = actionExecutor.evaluateFilter(compiledFilter, {
+    task,
+    vars: vars ?? null,
+    triggerEvent: triggerEvent ?? null,
+    timeSnapshot: snapshot,
+  })
 
-  return passed
+  return filterValue === true
     ? { passed: true, reason: null }
-    : { passed: false, reason: 'filter' }
+    : { passed: false, reason: 'filter', filterValue }
 }
 
 /**
