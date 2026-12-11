@@ -20,7 +20,7 @@ export const SESS = 'sess-1'
 /** 固定基准时刻：2026-01-01T00:00:00Z。 */
 export const T0 = Date.UTC(2026, 0, 1, 0, 0, 0)
 
-/** 9 个工具名（注册顺序）。 */
+/** 11 个工具名（注册顺序）。 */
 export const TOOL_NAMES = Object.freeze([
   'trigger_create',
   'trigger_delay',
@@ -31,6 +31,7 @@ export const TOOL_NAMES = Object.freeze([
   'trigger_var',
   'trigger_pool',
   'trigger_security',
+  'trigger_help',
   'trigger_simulate',
 ])
 

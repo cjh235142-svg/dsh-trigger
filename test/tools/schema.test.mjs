@@ -1,5 +1,5 @@
 /**
- * B18 《工具层设计》§10-14：10 个工具的 schema 约束。
+ * B18 《工具层设计》§10-14：11 个工具的 schema 约束。
  */
 
 import test from 'node:test'
@@ -18,6 +18,7 @@ const REQUIRED = Object.freeze({
   trigger_var: ['op'],
   trigger_pool: ['op', 'kind'],
   trigger_security: ['op'],
+  trigger_help: ['topic'],
   trigger_simulate: ['taskId'],
 })
 
@@ -50,10 +51,10 @@ function assertValueSchema(node, label) {
   }
 }
 
-test('B18 §10-14: 10 个工具，名称统一 trigger_ 前缀，description 非空', () => {
+test('B18 §10-14: 11 个工具，名称统一 trigger_ 前缀，description 非空', () => {
   const h = makeHarness()
 
-  assert.equal(h.definitions.length, 10)
+  assert.equal(h.definitions.length, 11)
   assert.deepEqual(
     h.definitions.map((definition) => definition.name),
     [...TOOL_NAMES],

@@ -13,6 +13,14 @@ test('B18 §10-13: 所有工具 render 产出 text JSON（JSON.stringify(value,n
   const value = { ok: true, items: [{ name: '中文' }], total: 1 }
 
   for (const definition of h.definitions) {
+    if (definition.name === 'trigger_help') {
+      // help 直接把 markdown 正文作为文本渲染（不套 JSON 转义）。
+      assert.deepEqual(
+        definition.output.render({}, { ok: true, topic: 'at', content: '# at\n正文' }),
+        [{ type: 'text', text: '# at\n正文' }],
+      )
+      continue
+    }
     const blocks = definition.output.render({}, value)
     assert.deepEqual(blocks, [{ type: 'text', text: JSON.stringify(value, null, 2) }], definition.name)
     assert.deepEqual(JSON.parse(blocks[0].text), value)

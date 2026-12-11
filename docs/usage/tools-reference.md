@@ -1,15 +1,15 @@
-# 工具参考（10 个 `trigger_*`）
+# 工具参考（11 个 `trigger_*`）
 
 > **一句话**：这是给 agent 或高级用户的工具参数速查；普通用户在 Web 界面点选即可，不需要直接调用工具。
 
-插件向宿主 `tools` 服务注册 10 个工具，参数原文以 `src/tools/definitions.js` 为准；本文是速查。
+插件向宿主 `tools` 服务注册 11 个工具，参数原文以 `src/tools/definitions.js` 为准；本文是速查。
 
 ## 通用约定
 
 - **scope**：省略 = 当前会话；`"global"` = 全局；其他字符串 = 指定会话 id。跨作用域读/写需要用户授权。
 - **返回**：成功返回 `{ ok: true, ... }`；失败抛错（`invalid-input` / `invalid-config` / `not-found` / `conflict` / `forbidden` / `storage-error` / `internal-error`），错误信息可直接给用户看。
 - **写操作**统一经 inbox 命令通道执行，与后台分发互斥。
-- 时间参数单位都是**毫秒**。
+- 时长参数（`delayMs`/`intervalMs`/`timeoutMs` 等）单位**毫秒**；`at` 用本地时间字符串或 unix 秒；`relative` 数字=秒。
 
 ## 工具表
 
@@ -22,7 +22,7 @@
   - `after`：`delayMs`；会话级单等待槽，与 `trigger_delay` 共享。
   - `periodic`：`intervalMs` 必填（创建时刻起算），可加 `jitterMs` 或 `random` 分布。
   - `cron`：`expression`，5 段（分 时 日 月 周；周 0/7=周日、1=周一；支持 `*`、数字、范围、列表、步长）。
-  - `shell`：`command`（直接执行程序+参数，**不经 shell**，不支持管道/重定向/`&&`）、`intervalMs?`、`cwd?`、`timeoutMs?`、`condition?`、`once?`、`burst?`。
+  - `shell`：`command`（直接执行程序+参数，**不经 shell**；支持简单管道 `|`（每段都要命中白名单），不支持重定向/`&&`/`$()`/变量展开/子 shell）、`intervalMs?`、`cwd?`、`timeoutMs?`、`condition?`、`once?`、`burst?`。
   - `web`：`url`、`intervalMs?`、`timeoutMs?`、`maxBytes?`、`condition?`、`once?`。
   - `event`：`events`（监听名只写这里；裸名=当前任务作用域，跨作用域写 `global/<name>` 或 `<sessionId>/<name>`；名字只能用字母/数字/下划线/点，不能含 `-`）。
   - `variable`：`name`（变量名；变更后的新值在 filter/动作里用变量名读取）。
@@ -119,6 +119,14 @@
 - `add` / `remove`：**单条增删**（`field` + `entry`），幂等——加已存在/删不存在返回 `changed:false`，不写策略；成功返回更新后的三个数组 + `changed:true`。
 - `update`：**整体替换**提供的数组（未提供的字段保持不变），适合批量修改/重排；合法性与形状由安全模块校验。
 - 读写都需要用户授权。创建/修改探针遇到白名单错误时，优先 `add` 单条加入；需要整体调整时 `get` → `update`。
+
+### `trigger_help`
+
+按主题取使用手册（只读、免授权）。参数：`topic`（必填）。
+
+- 主题：`at` / `after` / `periodic` / `cron` / `event` / `variable` / `shell` / `web` / `expressions` / `actions` / `simulate` / `scopes` / `records` / `all`；
+- 返回 `{ ok:true, topic, content }`，`content` 为 markdown 正文；未知主题报 `invalid-input` 并列出合法值；
+- 正文随插件发布（`src/tools/help/*.md`），按需读取、不占常驻上下文；`expressions` 的函数签名由代码签名表渲染，避免漂移。
 
 ## 错误码
 

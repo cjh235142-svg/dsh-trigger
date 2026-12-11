@@ -19,7 +19,7 @@ import {
   makeToolsService,
 } from './helpers.mjs'
 
-test('B18 §10-11: register 注册 10 个工具 + 10 条授权规则', () => {
+test('B18 §10-11: register 注册 11 个工具 + 11 条授权规则', () => {
   const h = makeHarness()
   h.tools.register()
 
@@ -42,8 +42,8 @@ test('B18 §10-11: register 幂等（重复调用不重复注册）', () => {
   h.tools.register()
   h.tools.register()
 
-  assert.equal(h.toolsService.registered.length, 10)
-  assert.equal(h.authorizer.rules.size, 10)
+  assert.equal(h.toolsService.registered.length, 11)
+  assert.equal(h.authorizer.rules.size, 11)
 })
 
 test('B18 §10-11: 6 个任务类工具使用 currentSessionTask（当前 allow，跨会话/global ask）', () => {
@@ -187,8 +187,8 @@ test('B18 §10-11: close 时单个 disposer 抛错 → 记 error 并继续注销
   h.tools.register()
   h.tools.close()
 
-  assert.equal(h.toolsService.disposed.length, 10)
-  assert.equal(h.authorizer.disposed.length, 10)
+  assert.equal(h.toolsService.disposed.length, 11)
+  assert.equal(h.authorizer.disposed.length, 11)
   assert.equal(h.authorizer.rules.size, 0)
   const errors = h.loggerKit.errors()
   assert.ok(errors.length >= 1)

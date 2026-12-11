@@ -9,6 +9,8 @@ import {
   ExpressionError,
   createExpressionEngine,
 } from '../../src/expression/index.js'
+import { EVAL_FUNCTION_SIGNATURES } from '../../src/action-exec/functions.js'
+import { SPECIAL_FUNCTION_SIGNATURES } from '../../src/action-exec/specials.js'
 
 const engine = createExpressionEngine()
 
@@ -109,5 +111,20 @@ test('strict + action 签名：模式限制与动态参数', () => {
   assert.throws(
     () => strict.compile('sendEvent(1)', { mode: 'action' }),
     (error) => error instanceof ExpressionError && error.code === 'argument-type',
+  )
+})
+
+test('strict 签名：promptPool 在 filter/action 均可用，sendPrompt 仅 action', () => {
+  const strict = createExpressionEngine({
+    signatures: { ...EVAL_FUNCTION_SIGNATURES, ...SPECIAL_FUNCTION_SIGNATURES },
+    strictCalls: true,
+  })
+
+  assert.doesNotThrow(() => strict.compile('len(promptPool("greet")) > 0', { mode: 'filter' }))
+  assert.doesNotThrow(() => strict.compile('promptPool("greet")', { mode: 'action' }))
+  assert.doesNotThrow(() => strict.compile('sendPrompt("x")', { mode: 'action' }))
+  assert.throws(
+    () => strict.compile('sendPrompt("x")', { mode: 'filter' }),
+    (error) => error.code === 'function-mode-denied',
   )
 })

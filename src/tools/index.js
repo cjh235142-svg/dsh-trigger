@@ -1,5 +1,5 @@
 /**
- * B18 tools：9 个模型可调用的 `trigger_*` 工具（《工具层设计》§9）。
+ * B18 tools：11 个模型可调用的 `trigger_*` 工具（《工具层设计》§9；`trigger_help` 见《工具帮助与描述优化计划》）。
  *
  * 职责：
  * - 依赖校验（注入对象缺失方法 → StoreError('invalid-input')）；

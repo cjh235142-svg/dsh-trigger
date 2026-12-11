@@ -110,7 +110,8 @@ export function createPromptPool(options = {}) {
  * 注入函数签名（供 B01 parser 在生成 call 节点时校验）。
  */
 export const EVAL_FUNCTION_SIGNATURES = Object.freeze({
-  promptPool: { args: ['string'], modes: ['action'], returns: 'any' },
+  // promptPool 是纯函数：filter/condition/模板/action 均可调用（与 usage 文档一致）。
+  promptPool: { args: ['string'], modes: ['filter', 'action'], returns: 'any' },
 });
 
 export function createEvalFunctions(options = {}) {
