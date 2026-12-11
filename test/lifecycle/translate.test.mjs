@@ -298,7 +298,7 @@ test('B16 §14-5: 显式 at 已过去 / DST 不存在 → invalid-input', async 
   )
   // 报错带当前本地时间，模型/用户可以直接重算；并提示 relativeMs 这个相对时间写法。
   assert.match(past.message, /当前本地时间 \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/)
-  assert.match(past.message, /relativeMs/)
+  assert.match(past.message, /relative/)
   await assertStoreError(
     async () =>
       translate(makeSpec({ trigger: { type: 'at', at: '2026-03-08T02:30:00' } }), {
@@ -309,6 +309,46 @@ test('B16 §14-5: 显式 at 已过去 / DST 不存在 → invalid-input', async 
   await assertStoreError(
     async () => translate(makeSpec({ trigger: { type: 'at', at: 'not-a-time' } })),
     'invalid-input',
+  )
+})
+
+test('B16: at 支持时区后缀/空格/省略字段/unix 秒，统一存 canonical 本地时间', () => {
+  const NOW_TS = localToEpoch('2026-12-11T14:00:00', 'UTC')
+  const base = { clock: makeClock(NOW_TS), timeZone: 'UTC' }
+  const cases = [
+    ['2026-12-12T18:00:00', '2026-12-12T18:00:00'],
+    ['2026-12-12 18:00', '2026-12-12T18:00:00'],
+    ['2026-12-12', '2026-12-12T00:00:00'],
+    ['2026-12-12T18:00:00+08:00', '2026-12-12T10:00:00'],
+    ['2026-12-12T18:00:00Z', '2026-12-12T18:00:00'],
+  ]
+  for (const [input, expected] of cases) {
+    const config = translate(makeSpec({ trigger: { type: 'at', at: input } }), base)
+    assert.equal(config.triggerConfig.at, expected, input)
+  }
+  // unix 秒
+  const config = translate(makeSpec({ trigger: { type: 'at', at: 1_797_000_000 } }), base)
+  assert.equal(config.triggerConfig.at, '2026-12-11T14:40:00')
+})
+
+test('B16: relative 数字默认秒、字符串支持单位；旧 relativeMs 兼容', () => {
+  const NOW_TS = localToEpoch('2026-12-11T14:00:00', 'UTC')
+  const base = { clock: makeClock(NOW_TS), timeZone: 'UTC' }
+  assert.equal(
+    translate(makeSpec({ trigger: { type: 'at', relative: 1800 } }), base).triggerConfig.at,
+    '2026-12-11T14:30:00',
+  )
+  assert.equal(
+    translate(makeSpec({ trigger: { type: 'at', relative: '30m' } }), base).triggerConfig.at,
+    '2026-12-11T14:30:00',
+  )
+  assert.equal(
+    translate(makeSpec({ trigger: { type: 'at', relative: '1h30m' } }), base).triggerConfig.at,
+    '2026-12-11T15:30:00',
+  )
+  assert.equal(
+    translate(makeSpec({ trigger: { type: 'at', relativeMs: 1_500 } }), base).triggerConfig.at,
+    '2026-12-11T14:00:02',
   )
 })
 

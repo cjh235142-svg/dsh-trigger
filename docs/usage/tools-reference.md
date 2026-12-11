@@ -18,7 +18,7 @@
 创建一个任务。参数：`trigger`（必填）、`scope?`、`name?`、`events?`、`filter?`、`actions?`、`delayMs?`、`maxPerDay?`、`maxTotal?`、`available?`、`deliveryHint?`。
 
 - `trigger` 结构见 [触发器类型](triggers.md)；触发器对象字段名是 `type`，各类型字段：
-  - `at`：`at`（`YYYY-MM-DDTHH:mm:ss`，按运行时本地时区解析、必须晚于当前时间）或 `relativeMs` 二选一；一次性，触发后任务自动删除。报错会带当前本地时间。
+  - `at`：`at` / `relative` / `relativeMs` 三选一；`at` 支持日期/时间可选段、空格分隔、`Z`/±HH:MM 时区后缀、unix 秒时间戳，省略日期=下一个可行时间点；`relative` 数字默认秒、字符串支持 `ms/s/m/h/d/w`（可组合）；`relativeMs` 为旧字段（毫秒）。解析后统一存 canonical 本地时间；一次性，触发后任务自动删除。报错会带当前本地时间。
   - `after`：`delayMs`；会话级单等待槽，与 `trigger_delay` 共享。
   - `periodic`：`intervalMs` 必填（创建时刻起算），可加 `jitterMs` 或 `random` 分布。
   - `cron`：`expression`，5 段（分 时 日 月 周；周 0/7=周日、1=周一；支持 `*`、数字、范围、列表、步长）。

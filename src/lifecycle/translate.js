@@ -5,7 +5,7 @@
  * - trigger 8 种类型的形状转发（配置规则仍由 B11-B13 的 validateConfig 决定）；
  * - 动作糖渲染成一个 action 表达式源码；
  * - 事件/变量名创建期不补作用域前缀（裸名 = 任务作用域，索引/执行期展开）；
- * - `at.relativeMs` 经 B00 `core/time.js` 换算成本地 wall-clock，并拒绝已过去的时间；
+ * - `at` 的多种输入（绝对时间/时区后缀/unix 秒/相对时间）在接口层解析后统一存成本地 wall-clock；
  * - delay/limit 复用 B15 的规范化函数。
  *
  * 不读 store；所有失败抛 StoreError（invalid-input / invalid-config）。
@@ -13,7 +13,13 @@
 
 import { ERROR_CODE } from '../contracts/index.js'
 import { StoreError } from '../core/errors.js'
-import { epochToLocal, localTimeParts, localToEpoch, parseLocalDateTime } from '../core/time.js'
+import { epochToLocal } from '../core/time.js'
+import {
+  AtInputError,
+  canonicalLocalAt,
+  parseAtInput,
+  parseRelativeInput,
+} from '../core/at-input.js'
 import { normalizeDelayConfig, normalizeLimitConfig } from '../dispatch/index.js'
 import {
   isTriggerEventName,
@@ -47,7 +53,7 @@ const TRIGGER_FIELDS = Object.freeze({
 
 /** 各 trigger 类型的严格字段白名单（`type` 之外只允许本类字段）。 */
 const TRIGGER_ALLOWED_FIELDS = Object.freeze({
-  at: ['at', 'relativeMs'],
+  at: ['at', 'relative', 'relativeMs'],
   event: ['events'],
   variable: ['name'],
   ...TRIGGER_FIELDS,
@@ -144,94 +150,6 @@ function assertTriggerEvents(events, label) {
 }
 
 /**
- * 把 `at` 相对时间换算成本地 wall-clock；目标时间必须严格晚于当前时刻。
- *
- * @param {{ now: number, relativeMs: number, timeZone: string | undefined }} options
- * @returns {string}
- */
-function relativeToLocalAt({ now, relativeMs, timeZone }) {
-  if (typeof relativeMs !== 'number' || !Number.isSafeInteger(relativeMs) || relativeMs <= 0) {
-    throw invalidInput('trigger.relativeMs 必须是正整数毫秒')
-  }
-  // 向上取整到整秒：now 带毫秒尾数时，目标瞬间不能被截到过去。
-  const target = Math.ceil((now + relativeMs) / 1_000) * 1_000
-  const pad = (value) => String(value).padStart(2, '0')
-  /** @param {number} ms */
-  const format = (ms) => {
-    const parts = localTimeParts(ms, timeZone)
-    return `${parts.date}T${pad(parts.hour)}:${pad(parts.minute)}:${pad(parts.second)}`
-  }
-
-  let localAt
-  try {
-    localAt = format(target)
-  } catch (error) {
-    throw invalidInput(`trigger.at 无法按 timeZone 换算: ${String(timeZone)}`, { cause: error })
-  }
-
-  // DST fall-back overlap 可能把同一 wall-clock 重解释到 now 之前：逐秒后移（最多 5 次）。
-  for (let attempt = 0; attempt <= 5; attempt += 1) {
-    if (attempt > 0) {
-      try {
-        localAt = format(target + attempt * 1_000)
-      } catch (error) {
-        throw invalidInput(`trigger.at 无法按 timeZone 换算: ${String(timeZone)}`, {
-          cause: error,
-        })
-      }
-    }
-    let epoch
-    try {
-      epoch = localToEpoch(localAt, timeZone)
-    } catch (error) {
-      throw invalidInput(`trigger.at 无法换算成时间戳: ${localAt}`, { cause: error })
-    }
-    if (epoch !== null && epoch > now) {
-      return localAt
-    }
-  }
-  throw invalidInput(`trigger.relativeMs 换算后的 at 仍不晚于当前时刻: ${localAt}`)
-}
-
-/**
- * `at` 必须是合法本地时间、DST 下可解析，且严格晚于 now。
- *
- * @param {{ localAt: string, now: number, timeZone: string | undefined }} options
- * @returns {string}
- */
-function assertAtInFuture({ localAt, now, timeZone }) {
-  let nowLocal = ''
-  try {
-    nowLocal = epochToLocal(now, timeZone)
-  } catch {
-    // 非法时区留给后续 localToEpoch 报错；这里只是补充信息。
-  }
-  const nowHint = nowLocal === '' ? '' : `当前本地时间 ${nowLocal}；`
-  if (parseLocalDateTime(localAt) === null) {
-    throw invalidInput(
-      `trigger.at 必须是合法的本地时间 YYYY-MM-DDTHH:mm:ss: ${String(localAt)}`
-        + `（${nowHint}不知道日期时可用 trigger.relativeMs 表达相对时间）`,
-    )
-  }
-  let epoch
-  try {
-    epoch = localToEpoch(localAt, timeZone)
-  } catch (error) {
-    throw invalidInput(`trigger.at 无法换算成时间戳: ${String(localAt)}`, { cause: error })
-  }
-  if (epoch === null) {
-    throw invalidInput(`trigger.at 在该时区不存在（DST 跳变）: ${localAt}`)
-  }
-  if (epoch <= now) {
-    throw invalidInput(
-      `trigger.at 目标时间已过去: ${localAt}（${nowHint}`
-        + '需要未来某个日历时间请重算，或改用 trigger.relativeMs）',
-    )
-  }
-  return localAt
-}
-
-/**
  * @param {Record<string, unknown>} source
  * @param {readonly string[]} fields
  * @returns {Record<string, unknown>}
@@ -274,18 +192,73 @@ function translateTrigger(trigger, { events, now, timeZone }) {
   }
 
   if (type === 'at') {
-    const hasAt = trigger.at !== undefined
-    const hasRelative = trigger.relativeMs !== undefined
-    if (hasAt === hasRelative) {
-      throw invalidInput('trigger.at 与 trigger.relativeMs 必须二选一')
+    const provided = ['at', 'relative', 'relativeMs'].filter((field) => trigger[field] !== undefined)
+    if (provided.length !== 1) {
+      throw invalidInput('trigger.at / trigger.relative / trigger.relativeMs 必须且只能给一个')
     }
-    const localAt = hasAt
-      ? assertAtInFuture({
-          localAt: assertNonEmptyString(trigger.at, 'trigger.at'),
-          now,
-          timeZone,
-        })
-      : relativeToLocalAt({ now, relativeMs: trigger.relativeMs, timeZone })
+    let nowLocal = ''
+    try {
+      nowLocal = epochToLocal(now, timeZone)
+    } catch {
+      nowLocal = ''
+    }
+    const nowHint = nowLocal === '' ? '' : `当前本地时间 ${nowLocal}；`
+    let localAt
+    if (trigger.at !== undefined) {
+      let epoch
+      try {
+        epoch = parseAtInput(trigger.at, { now, timeZone })
+      } catch (error) {
+        if (error instanceof AtInputError) {
+          throw invalidInput(
+            `trigger.at 无法解析：${error.message}（${nowHint}支持 YYYY-MM-DD[THH[:MM[:SS]]]、空格分隔、`
+              + 'Z/±HH:MM 时区后缀、unix 秒时间戳；只写时间表示下一个可行时间点）',
+          )
+        }
+        throw error
+      }
+      if (epoch <= now) {
+        throw invalidInput(
+          `trigger.at 目标时间已过去: ${String(trigger.at)}（${nowHint}`
+            + '相对时间请用 trigger.relative，如 "30m"）',
+        )
+      }
+      try {
+        localAt = canonicalLocalAt(epoch, { now, timeZone })
+      } catch (error) {
+        if (error instanceof AtInputError) {
+          throw invalidInput(`trigger.at 时间换算失败：${error.message}`)
+        }
+        throw error
+      }
+    } else {
+      let relativeMs
+      if (trigger.relative !== undefined) {
+        try {
+          relativeMs = parseRelativeInput(trigger.relative)
+        } catch (error) {
+          if (error instanceof AtInputError) {
+            throw invalidInput(`trigger.relative 无法解析：${error.message}`)
+          }
+          throw error
+        }
+      } else {
+        const legacy = trigger.relativeMs
+        if (typeof legacy !== 'number' || !Number.isSafeInteger(legacy) || legacy <= 0) {
+          throw invalidInput('trigger.relativeMs（旧字段）必须是正整数毫秒')
+        }
+        relativeMs = legacy
+      }
+      const target = Math.ceil((now + relativeMs) / 1_000) * 1_000
+      try {
+        localAt = canonicalLocalAt(target, { now, timeZone })
+      } catch (error) {
+        if (error instanceof AtInputError) {
+          throw invalidInput(`trigger.relative 时间换算失败：${error.message}`)
+        }
+        throw error
+      }
+    }
     return {
       triggerType: 'at',
       triggerConfig: { kind: 'at', at: localAt },

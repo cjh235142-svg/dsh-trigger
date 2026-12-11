@@ -165,8 +165,10 @@ export function isOpt(value) {
  *
  * @typedef {object} TriggerSpec
  * @property {'at' | 'after' | 'periodic' | 'cron' | 'event' | 'variable' | 'shell' | 'web'} type
- * @property {string} [at] at：本地 wall-clock `YYYY-MM-DDTHH:mm:ss`
- * @property {number} [relativeMs] at：相对当前时间的毫秒数
+ * @property {string | number} [at] at：绝对时间。支持 `YYYY-MM-DD`、`YYYY-MM-DDTHH[:MM[:SS]]`、
+ *   空格分隔、`Z`/`±HH[:MM]` 时区后缀、unix 秒时间戳；只写时间=下一个可行时间点
+ * @property {string | number} [relative] at：相对时间；数字默认秒，字符串支持 `ms/s/m/h/d/w`（可组合）
+ * @property {number} [relativeMs] at：旧字段，相对毫秒（兼容保留）
  * @property {number} [delayMs] after：延迟毫秒数
  * @property {number} [intervalMs] periodic/shell/web：间隔毫秒
  * @property {number} [jitterMs] periodic：抖动

@@ -23,7 +23,7 @@ A **task** = trigger (`trigger`) + optional filter expression (`filter`) + optio
 
 | Trigger type | Description |
 |---|---|
-| `at` | One-shot; a local wall-clock time `at` or a relative offset `relativeMs` |
+| `at` | One-shot: absolute `at` (date/time optional, timezone suffix/unix seconds) or relative `relative` (seconds by default, units supported) |
 | `after` | One-shot; relative delay. At most one per session (`trigger_delay` is this) |
 | `periodic` | Fixed interval, optionally with a random distribution (uniform / normal / exponential) |
 | `cron` | 5-field cron (local time zone, no seconds) |

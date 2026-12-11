@@ -23,7 +23,7 @@ DeepSeek Harness（DSH）的**任务式触发器** Host 插件：在后台按时
 
 | 触发类型 | 说明 |
 |---|---|
-| `at` | 一次性，指定本地时间 `at` 或相对毫秒 `relativeMs` |
+| `at` | 一次性：绝对时间 `at`（日期/时间可省、支持时区后缀/unix 秒）或相对时间 `relative`（默认秒，支持单位） |
 | `after` | 一次性，相对延迟；每个会话最多一条（`trigger_delay` 就是它） |
 | `periodic` | 固定间隔，可带随机分布（uniform / normal / exponential） |
 | `cron` | 5 字段 cron（本地时区，不支持秒） |

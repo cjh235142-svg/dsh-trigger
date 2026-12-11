@@ -345,7 +345,11 @@ export function createDefinitions(options) {
             required: true,
             description:
               '触发器规格（必填，字段名是 type）。各类型字段：'
-              + 'at → at（"YYYY-MM-DDTHH:mm:ss" 按运行时本地时区解析，必须晚于当前时间；触发后任务自动删除）或 relativeMs（正整数毫秒，二选一；不知道当前日期时用它表达相对时间）；'
+              + 'at → 至少且只能给 at / relative / relativeMs 之一（触发后任务自动删除）：'
+              + 'at 支持 "YYYY-MM-DD"、"YYYY-MM-DDTHH[:MM[:SS]]"、空格分隔、Z/±HH:MM 时区后缀、unix 秒时间戳；'
+              + '省略时间=00:00:00，只写时间（如 "18:00"）=下一个可行时间点；'
+              + 'relative 支持数字秒或带单位字符串（"500ms"/"30s"/"10m"/"2h"/"1d"/"1w"，可组合如 "1h30m"）；'
+              + 'relativeMs 是旧字段（毫秒，兼容保留）。at/relative 解析结果在保存时统一成 canonical 本地时间；'
               + 'after → delayMs（会话级单等待槽，通常改用 trigger_delay；直接建 after 与 trigger_delay 共享该槽）；'
               + 'periodic → intervalMs（必填；从创建时刻起算间隔，不按整点对齐，如 10 分钟 = 600000、1 小时 = 3600000；可加 jitterMs 或 random 分布：{kind:"uniform",minMs,maxMs} / {kind:"normal",meanMs,stddevMs} / {kind:"exponential",meanMs}）；'
               + 'cron → expression（5 段：分 时 日 月 周，周 0/7=周日、1=周一；支持 *、数字、范围 a-b、列表 a,b、步长 /n，如 "30 9 * * 1-5" 表示工作日 09:30）；'
