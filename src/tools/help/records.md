@@ -42,6 +42,8 @@
 | result | 含义 |
 |---|---|
 | `executed` | 通过过滤并执行了动作（没有动作也算执行） |
+
+> `executed` 只表示动作执行成功，**不代表提示词送达**：`detail.prompts` 是动作产出条数；`sendPrompt` 目标会话无活动 agent 时投递失败只写宿主日志，记录仍是 `executed`。
 | `skipped` | 被跳过：filter 不通过、次数限额、任务停用、探针失败等 |
 | `delayed` | 配了 `delayMs`，已排延时唤醒（之后会再过滤一次） |
 | `error` | 执行中报错（动作越权、类型错误、投递失败等） |

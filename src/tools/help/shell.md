@@ -81,6 +81,7 @@
 - 轮询不重叠（同一任务同时最多一个探针在飞）；失败/超时只记录并继续下一轮；
 - 同一失败连续段只写一条 `skipped(probe-error)` 记录，成功一次后重置；
 - 重启后从下一间隔开始，不补停机期间；`lastProbe` 清空；
+- 创建/启用/修改间隔后，**第一轮在 `intervalMs` 之后执行**（不会立即跑）；想马上验证用 `trigger_simulate` 或临时调小间隔。
 - 创建启用中的探针会做只读预检：`not-whitelisted`（加白名单）、`blocked-url`、`sandbox-unavailable`、`unsupported-platform`；
 - `available:false` 草稿不预检，启用时再检。
 

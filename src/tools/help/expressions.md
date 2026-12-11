@@ -25,6 +25,8 @@
 | 最低 | `cond ? a : b` | 三元：仅 `true` 走 `a`，其余走 `b`；短路、右结合 |
 
 - 括号可改变优先级；没有隐式类型转换；`1 && true` 是类型错误；
+- `+`/`-`/`*`/`/`/`%` **只接受数字**：`+` 不做字符串拼接（拼接用模板或 `string()`）；`/`、`%` 是浮点语义，除零/模零返回 None；
+- `match` 默认返回整个匹配（group 0），要捕获组传第 3 个参数；
 - 赋值 `=` **只在 action 模式**；除零/非数字参与算术 → 本次执行记 `error`。
 
 ## None 规则（最容易踩坑）
@@ -45,6 +47,14 @@
 | 任务状态 | `executedToday`、`executedTotal`、`lastActionTime` |
 | 变量 | 裸名（任务作用域）、`global/x`、`<sid>/x`；读顺序见 `trigger_help("scopes")` |
 | 时间快照 | `time.year/month/day/hour/minute/second/weekday/date/weekdayName/timestamp/slot/isWorkTime/isWorkday/isHoliday/holiday/holidayKnown`（`weekday` 1=周一…7=周日；`slot` 如 `work_morning`、`night`） |
+
+### time.* 的时区与语义
+
+- 全部按**插件时区**（配置 `timeZone`，缺省=宿主时区；容器里通常是 UTC）。`cron`/`at` 与 `time.*` 用同一时区。
+- `time.timestamp` 是**毫秒**；`time.date` 是 `YYYY-MM-DD`。
+- `isWorkday`：中国法定工作日（**含调休上班的周末，排除法定节假日**）；`isHoliday`/`holiday` 对应法定节假日，`holidayKnown=false` 表示该年份数据缺失。
+- `isWorkTime`：仅表示 `slot` 属于 `work_morning`（08:30–12:00）或 `work_afternoon`（13:30–17:30）——**不是任意时间窗**；要 9:00–18:00 请直接用 `time.hour` 判断。
+- 节假日数据覆盖 2024–2027（holiday-cn，可远程刷新）。
 
 ## 函数签名
 

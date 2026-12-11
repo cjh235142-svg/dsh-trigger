@@ -38,15 +38,15 @@ test('help：13 个文档主题 + all，均有非空 markdown；未知主题返�
   assert.ok(getHelpContent('all').length > getHelpContent('at').length)
 })
 
-test('help：体积预算（单篇 ≤5000，总量 ≤26000）', () => {
+test('help：体积预算（单篇 ≤5200，总量 ≤27000）', () => {
   let total = 0
   for (const topic of HELP_DOC_TOPICS) {
     const size = getHelpContent(topic).length
     total += size
-    assert.ok(size <= 5000, `${topic} 超过单篇预算：${size}`)
+    assert.ok(size <= 5200, `${topic} 超过单篇预算：${size}`)
   }
-  assert.ok(total <= 26_000, `help 总量超过预算：${total}`)
-  assert.equal(getHelpContent('all').length < 27_000, true)
+  assert.ok(total <= 27_000, `help 总量超过预算：${total}`)
+  assert.equal(getHelpContent('all').length < 28_000, true)
 })
 
 test('help：函数签名表与三张真实签名表一致', () => {
@@ -116,6 +116,28 @@ test('help：trigger_help 授权为 allow（只读手册）', () => {
     h.authorizer.rules.get('trigger_help').evaluate({ args: { topic: 'at' }, callerSessionId: SESS }),
     'allow',
   )
+})
+
+test('help：覆盖盲测暴露的运行时语义（时区/工作日/投递/动作边界/仿真 overlay/首轮时机）', () => {
+  const expressions = getHelpContent('expressions')
+  assert.match(expressions, /插件时区/)
+  assert.match(expressions, /毫秒/)
+  assert.match(expressions, /isWorkTime/)
+  assert.match(expressions, /08:30–12:00/)
+  assert.match(expressions, /调休/)
+  assert.match(expressions, /字符串拼接/)
+
+  const actions = getHelpContent('actions')
+  assert.match(actions, /不能执行命令/)
+  assert.match(actions, /不会 resume 会话/)
+  assert.match(actions, /detail\.prompts/)
+  assert.match(actions, /dsh-mail/)
+
+  for (const topic of ['shell', 'web']) {
+    assert.match(getHelpContent(topic), /第一轮在 `intervalMs` 之后执行/)
+  }
+  assert.match(getHelpContent('simulate'), /内存 overlay/)
+  assert.match(getHelpContent('records'), /不代表提示词送达/)
 })
 
 test('help：统一措辞常量原样出现在工具 schema', () => {

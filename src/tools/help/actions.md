@@ -14,6 +14,15 @@
 
 `kind` 也接受 `type` 作为别名（`kind` 优先）。`expression` 是逃生口：任意多条语句、赋值、特殊函数都能写。
 
+## 动作链的边界（重要）
+
+- 动作链只能做上表 5 种 kind：**不能执行命令、访问网络、发邮件**。需要外部动作时：检测交给 `shell`/`web` 探针，执行交给 `sendPrompt` 唤醒会话 agent（agent 可用 bash/邮件等能力）。
+- `sendPrompt` **不会 resume 会话**：目标会话没有活动 agent 时投递失败，只写宿主日志；执行记录仍可能显示 `executed`（`detail.prompts` 是动作产出条数，不代表送达）。投递类任务上线前用 `trigger_record_list` 核对。
+
+## 外部通知（邮件）的标准模式
+
+`web`/`shell` 探针检测变化 → `setVar` 写状态 → `variable`/`event` 触发 → `sendPrompt` 唤醒 agent，由 agent 用 `dsh-mail` 等能力发信。这条链依赖会话在线；离线时该次投递失败（见上）。
+
 ## sendPrompt
 
 - 正文放在 `prompt` 字段（旧名 `template` 兼容）；
