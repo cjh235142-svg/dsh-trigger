@@ -214,6 +214,12 @@ export function createFakeRemote(options = {}) {
       const filtered = HISTORY_RECORDS.filter((recordItem) => {
         if (request.taskId !== undefined && recordItem.taskId !== request.taskId) return false
         if (request.result !== undefined && recordItem.result !== request.result) return false
+        if (
+          request.simulated !== undefined
+          && (recordItem.simulated === true) !== request.simulated
+        ) {
+          return false
+        }
         if (request.from !== undefined && recordItem.time < request.from) return false
         if (request.to !== undefined && recordItem.time > request.to) return false
         return true

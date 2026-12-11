@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import { createRunStore } from '../../src/run-store/index.js';
@@ -103,6 +103,54 @@ test('B06 过滤: taskId/result/from/to 及组合（含边界）', async (t) => 
     ['t2'],
   );
   assert.equal(limited.hasMore, true);
+});
+
+test('B06 过滤: simulated=true/false（0.2.0 旧记录按 detail.simulated 兼容提升）', async (t) => {
+  const root = await makeRoot(t);
+  const clock = new FakeClock(BASE_TIME);
+  const store = createRunStore({ root, clock, pluginVersion: PLUGIN_VERSION });
+  t.after(() => store.close());
+  const scope = await store.openScope(null);
+
+  // 直接写盘：两条真实（一条带显式 false）、两条模拟（legacy 是 0.2.0 形状，只有 detail.simulated）。
+  await writeRunLines(root, '2026-11-21', [
+    makeRecord({ time: BASE_TIME, taskId: 'real-1', simulated: false }),
+    makeRecord({ time: BASE_TIME + 1_000, taskId: 'sim-1', simulated: true }),
+    makeRecord({
+      time: BASE_TIME + 2_000,
+      taskId: 'sim-2',
+      result: 'skipped',
+      simulated: true,
+    }),
+    makeRecord({
+      time: BASE_TIME + 3_000,
+      taskId: 'legacy',
+      detail: { simulated: true, simulationId: 'sim-old' },
+    }),
+  ]);
+
+  const ids = async (options) =>
+    (await scope.read(options)).records.map((record) => record.taskId);
+
+  assert.deepEqual(await ids({ simulated: true }), ['legacy', 'sim-2', 'sim-1']);
+  assert.deepEqual(await ids({ simulated: false }), ['real-1']);
+  assert.deepEqual(await ids({ simulated: true, result: 'skipped' }), ['sim-2']);
+
+  // 旧记录读取时在内存补出顶层 simulated（磁盘不变），工具/GUI 看到一致形状。
+  const legacyPage = await scope.read({ taskId: 'legacy' });
+  assert.equal(legacyPage.records[0].simulated, true);
+  const onDisk = JSON.parse(
+    (await readFile(runFile(root, '2026-11-21'), 'utf8')).trim().split('\n')[3],
+  );
+  assert.equal('simulated' in onDisk, false, '兼容只发生在读取侧，不回写磁盘');
+
+  // 分页在过滤后计算：limit=1 只取过滤后的第一条，hasMore 反映剩余。
+  const firstSim = await scope.read({ simulated: true, limit: 1 });
+  assert.deepEqual(firstSim.records.map((record) => record.taskId), ['legacy']);
+  assert.equal(firstSim.hasMore, true);
+  const secondSim = await scope.read({ simulated: true, limit: 1, offset: 1 });
+  assert.deepEqual(secondSim.records.map((record) => record.taskId), ['sim-2']);
+  assert.equal(secondSim.hasMore, true);
 });
 
 test('B06 读取容错: 坏行、坏形状、坏文件跳过并 log，不影响其他记录', async (t) => {
@@ -239,6 +287,8 @@ test('B06 limit/offset 边界: clamp、取整、超范围', async (t) => {
     { to: -Number.MAX_VALUE },
     { taskId: 1 },
     { result: false },
+    { simulated: 'yes' },
+    { simulated: 1 },
   ]) {
     await assert.rejects(
       scope.read(options),

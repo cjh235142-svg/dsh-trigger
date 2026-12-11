@@ -41,10 +41,11 @@
 ```json
 {
   "v": 1,
-  "pluginVersion": "0.2.0",
+  "pluginVersion": "0.2.1",
   "time": 1763730000000,
   "taskId": "…",
   "result": "executed",
+  "simulated": true,
   "detail": {
     "round": 1,
     "taskName": "示例任务",
@@ -71,8 +72,9 @@
 - **探针失败去重**：同一失败连续段只写一条 `skipped(probe-error)`，成功一次后重置，避免刷屏。
 - `detail.taskName` 是触发时的任务名快照（任务删除后记录仍能显示名字）；`detail.triggerType` 是触发类型（at/after/periodic/cron/event/variable/shell/web）。
 - 事件链中派生任务的 `detail.trigger` 记录它自己命中的事件（`kind:"event"` + `eventName`），不是根任务。
+- **模拟运行来源**：`trigger_simulate` 写的记录顶层有 `simulated: true`（真实记录没有该字段），`detail` 里另有 `simulationId`/`simulationAt`/`simulationRoot`；0.2.0 的旧模拟记录只有 `detail.simulated`，读取侧兼容。
 
-查询：`trigger_record_list`（可按 `taskId`、`result`、`from`/`to` 时间范围过滤并分页；`scope` 省略=当前会话）。
+查询：`trigger_record_list`（可按 `taskId`、`result`、`simulated` 来源、`from`/`to` 时间范围过滤并分页；`scope` 省略=当前会话）。Web「记录」tab 的列表行对模拟记录显示「模拟」徽标，筛选栏有「来源：全部/仅真实/仅模拟」。
 
 **排错优先看记录**：
 

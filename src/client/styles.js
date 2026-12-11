@@ -752,6 +752,7 @@ export const STYLE_TEXT = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.dsh-trigger-records-result { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .dsh-trigger-records-loadmore { display: flex; justify-content: center; padding: 4px 0; }
 .dsh-trigger-dialog-records { width: min(680px, 100%); max-height: min(86vh, 880px); }
 .dsh-trigger-records-detail { display: flex; flex-direction: column; gap: 10px; min-width: 0; }

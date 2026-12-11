@@ -471,7 +471,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_record_list',
         description:
-          '查看任务每次触发的执行记录（新→旧）：是否执行、被跳过/延迟的原因、错误信息，以及触发时投递的提示词内容。可按 taskId、result（executed/skipped/delayed/error）、时间范围过滤并分页。排错先看这里：例如探针任务反复出现 skipped(probe-error)，通常是白名单、网络或沙箱问题。',
+          '查看任务每次触发的执行记录（新→旧）：是否执行、被跳过/延迟的原因、错误信息，以及触发时投递的提示词内容。可按 taskId、result（executed/skipped/delayed/error）、simulated（模拟/真实来源）、时间范围过滤并分页。模拟运行（trigger_simulate）写入的记录顶层带 simulated:true，真实记录没有该字段。排错先看这里：例如探针任务反复出现 skipped(probe-error)，通常是白名单、网络或沙箱问题。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', description: '只看某个任务的记录' },
@@ -479,6 +479,10 @@ export function createDefinitions(options) {
             type: 'string',
             enum: ['executed', 'skipped', 'delayed', 'error'],
             description: '按执行结果过滤',
+          },
+          simulated: {
+            type: 'boolean',
+            description: '按记录来源过滤：true 只看模拟运行记录，false 只看真实记录；省略=全部',
           },
           from: { type: 'integer', description: '起始时间（毫秒时间戳，含）' },
           to: { type: 'integer', description: '结束时间（毫秒时间戳，含）' },
@@ -497,6 +501,11 @@ export function createDefinitions(options) {
             resultFilter = args.result
           }
           const taskId = optionalNonEmptyString(args, 'taskId', 'taskId 必须是非空字符串')
+          const simulatedFilter = optionalBoolean(
+            args,
+            'simulated',
+            'simulated 必须是布尔值',
+          )
           const from = optionalFiniteNumber(args, 'from', 'from 必须是毫秒时间戳')
           const to = optionalFiniteNumber(args, 'to', 'to 必须是毫秒时间戳')
           const limit = clampLimit(args.limit)
@@ -511,6 +520,9 @@ export function createDefinitions(options) {
           }
           if (resultFilter !== undefined) {
             query.result = resultFilter
+          }
+          if (simulatedFilter !== undefined) {
+            query.simulated = simulatedFilter
           }
           if (from !== undefined) {
             query.from = from
@@ -753,7 +765,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_simulate',
         description:
-          '模拟一次任务触发（dry-run）：假设指定的任务“它的触发器现在命中”，按真实链路跑一遍 filter/次数限制/动作/链式触发，但不执行命令、不投递提示词、不写真实状态与变量、不排真实定时器、不删任务，只把标记为模拟的执行记录写进运行记录，并返回链路摘要。用于“这条任务现在触发会发生什么”“改了变量/状态后会不会命中”“探针结果这样会不会触发”。根任务可以是停用的（available:false）；由它的动作产生的事件/变量会继续触发**其它已激活**任务。',
+          '模拟一次任务触发（dry-run）：假设指定的任务“它的触发器现在命中”，按真实链路跑一遍 filter/次数限制/动作/链式触发，但不执行命令、不投递提示词、不写真实状态与变量、不排真实定时器、不删任务，只把标记为模拟的执行记录（顶层 simulated:true，trigger_record_list 可按来源筛选）写进运行记录，并返回链路摘要。用于“这条任务现在触发会发生什么”“改了变量/状态后会不会命中”“探针结果这样会不会触发”。根任务可以是停用的（available:false）；由它的动作产生的事件/变量会继续触发**其它已激活**任务。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', required: true, description: '要模拟的任务 id' },

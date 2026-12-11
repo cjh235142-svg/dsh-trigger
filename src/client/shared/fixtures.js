@@ -225,6 +225,27 @@ export const HISTORY_RECORDS = Object.freeze([
   },
   {
     v: 1,
+    pluginVersion: '0.2.1',
+    time: at(2026, 11, 22, 8),
+    taskId: 'task-aaaaaaaa-1111',
+    result: 'executed',
+    simulated: true,
+    detail: {
+      round: 1,
+      simulated: true,
+      simulationId: 'sim-preview-0001',
+      simulationAt: at(2026, 11, 22, 8),
+      simulationRoot: {
+        taskId: 'task-aaaaaaaa-1111',
+        triggerType: 'periodic',
+        forcedUnavailable: false,
+      },
+      trigger: { kind: 'task', taskId: 'task-aaaaaaaa-1111', eventName: null, triggerUtcTime: at(2026, 11, 22, 8), isDelayWake: false },
+      prompts: 0,
+    },
+  },
+  {
+    v: 1,
     pluginVersion: '0.1.0',
     time: at(2026, 11, 22, 8),
     taskId: 'task-bbbbbbbb-2222',

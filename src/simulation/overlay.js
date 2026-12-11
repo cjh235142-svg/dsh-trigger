@@ -265,6 +265,8 @@ export function createOverlay(options) {
             const marked = {
               taskId: entry.taskId,
               result: entry.result,
+              // 顶层来源字段：GUI/工具/裸 JSONL 不解析 detail 也能区分模拟记录。
+              simulated: true,
               detail: {
                 ...detail,
                 simulated: true,

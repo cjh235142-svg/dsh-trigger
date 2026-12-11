@@ -351,6 +351,10 @@ export function createViews(deps) {
     if (result !== undefined && result !== null && !RUN_RESULTS.includes(result)) {
       throw invalidInput(`result 只允许 ${RUN_RESULTS.join('/')}`)
     }
+    const simulated = request.simulated
+    if (simulated !== undefined && simulated !== null && typeof simulated !== 'boolean') {
+      throw invalidInput('simulated 必须是布尔值或省略')
+    }
     const options = {}
     if (request.taskId !== undefined && request.taskId !== null) {
       if (typeof request.taskId !== 'string' || request.taskId.trim() === '') {
@@ -360,6 +364,9 @@ export function createViews(deps) {
     }
     if (result !== undefined && result !== null) {
       options.result = result
+    }
+    if (simulated !== undefined && simulated !== null) {
+      options.simulated = simulated
     }
     const from = optionalSafeInteger(request.from, 'from')
     const to = optionalSafeInteger(request.to, 'to')

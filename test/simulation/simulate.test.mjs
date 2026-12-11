@@ -49,6 +49,7 @@ test('B21 shell 探针：条件命中 → 执行 + 记录标记 simulated + 零�
   const record = h.records[0]
   assert.equal(record.taskId, 't1')
   assert.equal(record.result, 'executed')
+  assert.equal(record.simulated, true, '记录顶层带来源字段')
   assert.equal(record.detail.simulated, true)
   assert.equal(record.detail.simulationId, report.simulationId)
   assert.equal(record.detail.simulationRoot.forcedUnavailable, false)
@@ -82,6 +83,7 @@ test('B21 shell 探针：条件不命中 → fired=false、skipped(condition)、
   assert.equal(h.records.length, 1)
   assert.equal(h.records[0].result, 'skipped')
   assert.equal(h.records[0].detail.reason, 'condition')
+  assert.equal(h.records[0].simulated, true)
   assert.equal(h.records[0].detail.simulated, true)
 })
 

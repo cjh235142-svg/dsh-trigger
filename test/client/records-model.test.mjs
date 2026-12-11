@@ -14,6 +14,8 @@ import { zh } from '../../src/client/i18n/zh.js'
 import {
   DEFAULT_RECORD_FILTERS,
   HISTORY_PAGE_SIZE,
+  RECORD_SOURCES,
+  RECORD_SOURCE_KEYS,
   RECORD_I18N_KEYS,
   RUN_RESULTS,
   SKIP_REASONS,
@@ -28,6 +30,7 @@ import {
   formatDetailJson,
   hasActiveFilters,
   nextPage,
+  recordIsSimulated,
   recordSummary,
   recordTaskTarget,
   reduceHistory,
@@ -60,9 +63,12 @@ test('history constants match the frozen contract defaults', () => {
   assert.equal(HISTORY_PAGE_SIZE, 50)
   assert.deepEqual([...RUN_RESULTS], ['executed', 'skipped', 'delayed', 'error'])
   assert.deepEqual([...TIME_RANGES], ['today', 'last7Days', 'all', 'custom'])
+  assert.deepEqual([...RECORD_SOURCES], ['all', 'real', 'simulated'])
+  assert.deepEqual(Object.keys(RECORD_SOURCE_KEYS), ['all', 'real', 'simulated'])
   assert.deepEqual(DEFAULT_RECORD_FILTERS, {
     taskId: '',
     result: 'all',
+    source: 'all',
     range: 'all',
     fromDate: '',
     toDate: '',
@@ -78,8 +84,33 @@ test('global scope with no filters sends only scope/limit/offset', () => {
   assert.equal('sessionId' in built.request, false)
   assert.equal('taskId' in built.request, false)
   assert.equal('result' in built.request, false)
+  assert.equal('simulated' in built.request, false)
   assert.equal('from' in built.request, false)
   assert.equal('to' in built.request, false)
+})
+
+test('source filter maps to the boolean simulated request field', () => {
+  const simulated = buildHistoryQuery(
+    filters({ source: 'simulated' }),
+    { kind: 'global' },
+    0,
+    NOW,
+  )
+  assert.equal(simulated.ok, true)
+  assert.equal(simulated.request.simulated, true)
+
+  const real = buildHistoryQuery(filters({ source: 'real' }), { kind: 'global' }, 0, NOW)
+  assert.equal(real.ok, true)
+  assert.equal(real.request.simulated, false)
+
+  const all = buildHistoryQuery(filters({ source: 'all' }), { kind: 'global' }, 0, NOW)
+  assert.equal(all.ok, true)
+  assert.equal('simulated' in all.request, false)
+
+  // 未知值按全部处理，不把脏值透传给 Host
+  const unknown = buildHistoryQuery(filters({ source: 'weird' }), { kind: 'global' }, 0, NOW)
+  assert.equal(unknown.ok, true)
+  assert.equal('simulated' in unknown.request, false)
 })
 
 test('session scope translates the session id and keeps the offset', () => {
@@ -543,14 +574,53 @@ test('detailRows drops empty values and missing groups', () => {
   assert.deepEqual(detailRows(null), [])
 })
 
-test('basicRows exposes round/reason/delay only when present', () => {
-  const rows = basicRows(record('skipped', { round: 3, reason: 'filter', delayMs: 1500 }))
-  assert.deepEqual(rows.map((row) => row.key), ['round', 'reason', 'delayMs'])
-  assert.equal(rows[0].kind, 'count')
-  assert.equal(rows[1].kind, 'reason')
-  assert.equal(rows[2].kind, 'duration')
-  assert.equal(rows[2].value, 1500)
-  assert.deepEqual(basicRows(record('executed', {})), [])
+test('basicRows always shows the record source, then optional fields', () => {
+  const skipped = basicRows(record('skipped', { round: 3, reason: 'filter', delayMs: 1500 }))
+  assert.deepEqual(
+    skipped.map((row) => row.key),
+    ['recordSource', 'round', 'reason', 'delayMs'],
+  )
+  assert.equal(skipped[0].value, 'real')
+  assert.equal(skipped[1].kind, 'count')
+  assert.equal(skipped[2].kind, 'reason')
+  assert.equal(skipped[3].kind, 'duration')
+  assert.equal(skipped[3].value, 1500)
+
+  const plain = basicRows(record('executed', {}))
+  assert.deepEqual(plain.map((row) => [row.key, row.value]), [['recordSource', 'real']])
+})
+
+test('basicRows marks simulated records and shows the simulation batch/time', () => {
+  const simulated = {
+    ...record('executed', {
+      round: 1,
+      simulationId: 'sim-1234',
+      simulationAt: NOW - 1000,
+      simulationRoot: { taskId: 't-1', triggerType: 'shell', forcedUnavailable: false },
+    }),
+    simulated: true,
+  }
+  assert.deepEqual(
+    basicRows(simulated).map((row) => [row.key, row.value, row.kind]),
+    [
+      ['recordSource', 'simulated', 'source'],
+      ['round', 1, 'count'],
+      ['simulationId', 'sim-1234', 'text'],
+      ['simulationAt', NOW - 1000, 'time'],
+    ],
+  )
+
+  // 0.2.0 及更早的记录只有 detail.simulated，没有顶层字段
+  const legacy = record('executed', {
+    simulationId: 'sim-old',
+    simulationAt: NOW,
+    simulated: true,
+  })
+  assert.equal(recordIsSimulated(legacy), true)
+  assert.equal(basicRows(legacy)[0].value, 'simulated')
+
+  assert.equal(recordIsSimulated(record()), false)
+  assert.equal(recordIsSimulated(null), false)
 })
 
 test('recordTaskTarget prefers the catalog task session over the current scope', () => {
@@ -665,6 +735,8 @@ test('hasActiveFilters ignores defaults and detects every active filter', () => 
   assert.equal(hasActiveFilters(filters()), false)
   assert.equal(hasActiveFilters(filters({ taskId: 'task-1' })), true)
   assert.equal(hasActiveFilters(filters({ result: 'error' })), true)
+  assert.equal(hasActiveFilters(filters({ source: 'simulated' })), true)
+  assert.equal(hasActiveFilters(filters({ source: 'real' })), true)
   assert.equal(hasActiveFilters(filters({ range: 'today' })), true)
   assert.equal(hasActiveFilters(filters({ range: 'custom' })), true)
   assert.equal(hasActiveFilters(null), false)
@@ -689,6 +761,7 @@ test('records keep the task-name snapshot and the English trigger type', () => {
   assert.deepEqual(
     basicRows(record).map((row) => [row.key, row.labelKey, row.value]),
     [
+      ['recordSource', 'records.detail.recordSource', 'real'],
       ['taskName', 'records.detail.taskName', 'E2E_LIVE_DELIVER'],
       ['round', 'records.detail.round', 1],
     ],

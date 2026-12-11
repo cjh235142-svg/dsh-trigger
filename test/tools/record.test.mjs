@@ -15,14 +15,23 @@ test('B18 §10-7: 分页/过滤透传，返回 B06 原样记录 + hasMore', asyn
   h.runStore.setResponse({ records, hasMore: true })
 
   const result = await h.get('trigger_record_list').execute(
-    { scope: SESS, taskId: 't-1', result: 'error', from: 10, to: 20, limit: 10, offset: 2 },
+    {
+      scope: SESS,
+      taskId: 't-1',
+      result: 'error',
+      simulated: true,
+      from: 10,
+      to: 20,
+      limit: 10,
+      offset: 2,
+    },
     makeExec(),
   )
 
   assert.deepEqual(h.lifecycle.ensureScopeCalls, [SESS])
   assert.deepEqual(h.runStore.opens, [SESS])
   assert.deepEqual(h.runStore.reads, [
-    { taskId: 't-1', result: 'error', from: 10, to: 20, limit: 10, offset: 2 },
+    { taskId: 't-1', result: 'error', simulated: true, from: 10, to: 20, limit: 10, offset: 2 },
   ])
   assert.deepEqual(result, { ok: true, records, hasMore: true })
 })
@@ -69,6 +78,8 @@ test('B18 §10-7: 非法 taskId/from/to/limit/offset 类型 → invalid-input', 
   for (const args of [
     { taskId: '' },
     { taskId: 1 },
+    { simulated: 'true' },
+    { simulated: 1 },
     { from: '10' },
     { to: null },
     { limit: '50' },

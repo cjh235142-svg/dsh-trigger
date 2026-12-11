@@ -35,20 +35,27 @@ function invalidInput(message, options = {}) {
  * 快照发生在调用时（入队前）：调用方之后修改原对象不会影响已入队的记录；
  * 同时用 JSON 往返提前暴露循环引用 / BigInt 等不可序列化内容。
  *
+ * `simulated` 是记录**来源**（provenance）而非业务明细：由模拟运行写
+ * `true`，真实记录不写（缺省即真实）。它和 `taskId`/`result` 同级，
+ * 这样 GUI/工具/裸 JSONL 都能直接区分，不必解析 `detail`。
+ *
  * @param {unknown} entry
- * @returns {{ taskId: string, result: string, detail: Record<string, unknown> }}
+ * @returns {{ taskId: string, result: string, detail: Record<string, unknown>, simulated?: boolean }}
  */
 export function normalizeAppendEntry(entry) {
   if (!isPlainObject(entry)) {
     throw invalidInput('run-store: append 需要 plain object');
   }
 
-  const { taskId, result } = entry;
+  const { taskId, result, simulated } = entry;
   if (typeof taskId !== 'string' || taskId.length === 0) {
     throw invalidInput('run-store: taskId 必须是非空字符串');
   }
   if (typeof result !== 'string' || result.length === 0) {
     throw invalidInput('run-store: result 必须是非空字符串');
+  }
+  if (simulated !== undefined && typeof simulated !== 'boolean') {
+    throw invalidInput('run-store: simulated 必须是布尔值');
   }
 
   const rawDetail = entry.detail === undefined ? {} : entry.detail;
@@ -76,17 +83,19 @@ export function normalizeAppendEntry(entry) {
     throw invalidInput('run-store: detail 必须可 JSON 序列化');
   }
 
-  return { taskId, result, detail };
+  return simulated === undefined
+    ? { taskId, result, detail }
+    : { taskId, result, detail, simulated };
 }
 
 /**
  * @param {string} pluginVersion
  * @param {number} time
- * @param {{ taskId: string, result: string, detail: object }} parts
+ * @param {{ taskId: string, result: string, detail: object, simulated?: boolean }} parts
  * @returns {import('../contracts/index.js').RunRecord}
  */
 export function buildRunRecord(pluginVersion, time, parts) {
-  return {
+  const record = {
     v: 1,
     pluginVersion,
     time,
@@ -94,6 +103,31 @@ export function buildRunRecord(pluginVersion, time, parts) {
     result: parts.result,
     detail: parts.detail,
   };
+  if (parts.simulated !== undefined) {
+    record.simulated = parts.simulated;
+  }
+  return record;
+}
+
+/**
+ * 读取侧的来源字段兼容：0.2.0 的模拟记录只有 `detail.simulated`，没有顶层字段。
+ * 这里在**内存里**补出 `simulated: true`（不改磁盘），让过滤、工具输出和 GUI 看到
+ * 与 0.2.1+ 记录一致的形状；已经是新形状的记录原样返回。
+ *
+ * @param {Record<string, unknown>} record
+ * @returns {Record<string, unknown>}
+ */
+export function withRecordCompat(record) {
+  if (record.simulated !== undefined) {
+    return record;
+  }
+  if (
+    isPlainObject(record.detail)
+    && record.detail.simulated === true
+  ) {
+    return { ...record, simulated: true };
+  }
+  return record;
 }
 
 /**

@@ -97,11 +97,11 @@ Storage: `~/.dsh/storages/dsh-trigger/` (per-scope task configs, per-day state /
 | `trigger_update` | Modify a task (full-replacement semantics; send only the fields to change) |
 | `trigger_delete` | Delete a task |
 | `trigger_get` | List tasks / get task details (including next firing time and run state) |
-| `trigger_record_list` | Query run records (first stop for troubleshooting) |
+| `trigger_record_list` | Query run records (first stop for troubleshooting; filter real vs simulated via `simulated`) |
 | `trigger_var` | Variable get / list / set |
 | `trigger_pool` | Create/read/update/delete content pools and entries; weighted preview |
 | `trigger_security` | View/modify the shell command whitelist, web URL whitelist and fake-ip proxy ranges |
-| `trigger_simulate` | Simulate one trigger firing (dry-run): runs no command, delivers no prompt, writes no state; records are marked as simulated |
+| `trigger_simulate` | Simulate one trigger firing (dry-run): runs no command, delivers no prompt, writes no state; records are marked as simulated (top-level `simulated:true`, shown with a "Sim" badge) |
 
 Examples:
 

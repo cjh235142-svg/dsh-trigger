@@ -23,6 +23,7 @@ import {
   isPlainObject,
   isReadableRecord,
   normalizeAppendEntry,
+  withRecordCompat,
 } from './record.js';
 import { matchesQuery, normalizeQuery, resolveDateRange } from './query.js';
 import { pruneRunsDir } from './retention.js';
@@ -212,7 +213,7 @@ class ScopeRuns {
    * 入参校验/`detail` 快照在调用时完成；`time` 在执行时取 `clock.now()`，
    * 保证记录时间与所在日期文件一致。
    *
-   * @param {{ taskId: string, result: string, detail?: object }} entry
+   * @param {{ taskId: string, result: string, detail?: object, simulated?: boolean }} entry
    * @returns {Promise<void>}
    */
   append(entry) {
@@ -298,11 +299,12 @@ class ScopeRuns {
       }
 
       for (let index = values.length - 1; index >= 0; index -= 1) {
-        const value = values[index];
-        if (!isReadableRecord(value)) {
+        const raw = values[index];
+        if (!isReadableRecord(raw)) {
           logSafe(this.#logger, 'warn', 'run-store: 跳过形状非法的执行记录', file, index);
           continue;
         }
+        const value = withRecordCompat(raw);
         if (!matchesQuery(query, value)) {
           continue;
         }

@@ -90,6 +90,59 @@ test('B06: append 由 store 填 v/pluginVersion/time，detail 原样保存', asy
   assert.deepEqual(lines, records);
 });
 
+test('B06: append simulated 写到记录顶层，真实记录不写该字段', async (t) => {
+  const root = await makeRoot(t);
+  const clock = new FakeClock(BASE_TIME);
+  const store = createRunStore({ root, clock, pluginVersion: PLUGIN_VERSION });
+  t.after(() => store.close());
+  const scope = await store.openScope(null);
+
+  await scope.append({ taskId: 'real', result: 'executed', detail: { round: 1 } });
+  await scope.append({
+    taskId: 'sim',
+    result: 'executed',
+    simulated: true,
+    detail: { round: 1 },
+  });
+
+  const { records } = await scope.read();
+  assert.deepEqual(records, [
+    {
+      v: 1,
+      pluginVersion: PLUGIN_VERSION,
+      time: BASE_TIME,
+      taskId: 'sim',
+      result: 'executed',
+      simulated: true,
+      detail: { round: 1 },
+    },
+    {
+      v: 1,
+      pluginVersion: PLUGIN_VERSION,
+      time: BASE_TIME,
+      taskId: 'real',
+      result: 'executed',
+      detail: { round: 1 },
+    },
+  ]);
+  assert.equal('simulated' in records[1], false, '真实记录不应出现 simulated 字段');
+
+  // 落盘是追加顺序（read 是新→旧倒序）：裸 JSONL 也能直接区分来源。
+  const lines = await readRunFile(root, '2026-11-21');
+  assert.deepEqual(lines.map((line) => line.taskId), ['real', 'sim']);
+  assert.equal(lines[0].simulated, undefined);
+  assert.equal(lines[1].simulated, true);
+
+  // 非布尔值拒绝
+  for (const simulated of ['true', 1, null]) {
+    await assert.rejects(
+      scope.append({ taskId: 'bad', result: 'executed', simulated }),
+      (error) => isStoreError(error, 'invalid-input'),
+      `simulated=${String(simulated)} 应拒绝`,
+    );
+  }
+});
+
 test('B06: detail 缺省 {}、快照保存、非法 detail 拒绝', async (t) => {
   const root = await makeRoot(t);
   const store = createRunStore({

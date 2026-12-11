@@ -394,7 +394,7 @@ test('occurrences: includeGlobal=true 时 session scope 合并全局排点（默
   )
 })
 
-test('history: 透传 scope/taskId/result/from/to/limit/offset，返回 records+hasMore', async () => {
+test('history: 透传 scope/taskId/result/simulated/from/to/limit/offset，返回 records+hasMore', async () => {
   const h = makeServiceHarness()
   const record = {
     v: 1,
@@ -411,6 +411,7 @@ test('history: 透传 scope/taskId/result/from/to/limit/offset，返回 records+
     sessionId: 'sess-1',
     taskId: 'task-1',
     result: 'executed',
+    simulated: true,
     from: T0 - 1_000,
     to: T0 + 1_000,
     limit: 10,
@@ -421,6 +422,7 @@ test('history: 透传 scope/taskId/result/from/to/limit/offset，返回 records+
   assert.deepEqual(h.calls.history[0], {
     taskId: 'task-1',
     result: 'executed',
+    simulated: true,
     from: T0 - 1_000,
     to: T0 + 1_000,
     limit: 10,
@@ -431,6 +433,12 @@ test('history: 透传 scope/taskId/result/from/to/limit/offset，返回 records+
   for (const bad of ['unknown', 'ok', 1]) {
     await assertCode(
       () => h.service.history({ scope: 'session', sessionId: 'sess-1', result: bad }),
+      'trigger/invalid-input',
+    )
+  }
+  for (const bad of ['true', 1, 0]) {
+    await assertCode(
+      () => h.service.history({ scope: 'session', sessionId: 'sess-1', simulated: bad }),
       'trigger/invalid-input',
     )
   }

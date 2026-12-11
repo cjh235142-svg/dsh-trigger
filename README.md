@@ -97,11 +97,11 @@ npm run link-host-deps   # 把宿主包软链到本仓库 node_modules/@deepseek
 | `trigger_update` | 修改任务（全量替换语义，只传要改的字段） |
 | `trigger_delete` | 删除任务 |
 | `trigger_get` | 查任务列表/详情（含下次触发时间、运行状态） |
-| `trigger_record_list` | 查执行记录（排错首选） |
+| `trigger_record_list` | 查执行记录（排错首选；可按 `simulated` 区分模拟/真实来源） |
 | `trigger_var` | 变量 get / list / set |
 | `trigger_pool` | 内容池与条目的增删改查、加权预览 |
 | `trigger_security` | 查看/修改 shell 命令白名单、web URL 白名单、fake-ip 代理段 |
-| `trigger_simulate` | 模拟一次任务触发（dry-run）：不执行命令、不投递/不写状态，只写标记为模拟的记录 |
+| `trigger_simulate` | 模拟一次任务触发（dry-run）：不执行命令、不投递/不写状态，只写标记为模拟的记录（顶层 `simulated:true`，记录页显示「模拟」徽标） |
 
 示例：
 

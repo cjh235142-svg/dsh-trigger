@@ -59,7 +59,7 @@
 
 ### `trigger_record_list`
 
-查询执行记录（新→旧）。参数：`taskId?`、`result?`（`executed`/`skipped`/`delayed`/`error`）、`from?`/`to?`（毫秒时间戳）、`limit?`/`offset?`、`scope?`。返回 `{ ok:true, items, total, hasMore }`。字段与排查方法见 [执行记录](pools-records-ui.md#执行记录)。
+查询执行记录（新→旧）。参数：`taskId?`、`result?`（`executed`/`skipped`/`delayed`/`error`）、`simulated?`（`true` 只看模拟运行记录，`false` 只看真实记录，省略=全部）、`from?`/`to?`（毫秒时间戳）、`limit?`/`offset?`、`scope?`。返回 `{ ok:true, records, hasMore }`；每条记录顶层带 `simulated`（模拟记录为 `true`，真实记录没有该字段）。字段与排查方法见 [执行记录](pools-records-ui.md#执行记录)。
 
 ### `trigger_var`
 
@@ -83,7 +83,7 @@
 模拟一次任务触发（dry-run）。参数：`taskId`（必填）、`scope?`、`now?`、`probe?`、`lastProbe?`、`vars?`、`event?`、`variable?`、`state?`、`variables?`、`maxRounds?`、`maxDelayWakes?`、`maxVirtualMs?`、`includeRecords?`。
 
 - 假设“该任务的触发器现在命中”，按真实链路跑 filter/次数限制/动作/链式触发；**不执行命令、不投递提示词、不写真实状态与变量、不排真实定时器、不删任务**。
-- 只把执行记录写进运行记录，并带 `detail.simulated=true` + `simulationId`；`trigger_record_list` 可查。
+- 只把执行记录写进运行记录：记录**顶层带 `simulated: true`**，`detail` 里另有 `simulationId`/`simulationAt`；`trigger_record_list` 可按 `simulated` 筛选，GUI 记录页显示「模拟」徽标。
 - 根任务可以是停用的；由它的动作产生的事件/变量会继续触发**其它已激活**任务。
 - 探针类用 `probe` 给原始结果（shell: `{ok,exitCode,stdout,...}`；web: `{ok,status,body,...}`），内部照常求值探针条件；`vars` 可再覆盖 `probe.*`。
 - 执行期间占用 inbox 消费者，真实触发排队等待（与真实触发一致）。

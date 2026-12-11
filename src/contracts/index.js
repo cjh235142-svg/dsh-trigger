@@ -730,6 +730,7 @@ export function isOpt(value) {
  * @property {string} taskId
  * @property {string} result 非空字符串；B15 约定 executed/skipped/delayed/error
  * @property {object} detail 业务明细，B06 原样保存
+ * @property {boolean} [simulated] 记录来源：模拟运行写 true；缺省（旧记录/真实记录）视为 false
  */
 
 /**
@@ -791,6 +792,7 @@ export function isOpt(value) {
  * @property {number} [to] 结束时间（含）
  * @property {string} [taskId]
  * @property {string} [result]
+ * @property {boolean} [simulated] true 只看模拟记录，false 只看真实记录；省略=全部
  * @property {number} [limit] 默认 50，clamp 1..500
  * @property {number} [offset] 默认 0，负数视为 0
  */
@@ -809,7 +811,7 @@ export function isOpt(value) {
  *
  * @typedef {object} ScopeRuns
  * @property {string | null} sessionId
- * @property {(entry: { taskId: string, result: string, detail?: object }) => Promise<void>} append
+ * @property {(entry: { taskId: string, result: string, detail?: object, simulated?: boolean }) => Promise<void>} append
  *   队列顺序 = 文件行顺序；失败 reject
  * @property {(options?: RunQuery) => Promise<{ records: ReadonlyArray<Readonly<RunRecord>>, hasMore: boolean }>} read
  *   新 → 旧；坏行/坏文件跳过

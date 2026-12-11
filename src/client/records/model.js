@@ -26,6 +26,16 @@ export const TIME_RANGE_KEYS = Object.freeze({
   custom: 'records.filter.custom',
 })
 
+/** Record-source filter values, in display order (`all` omits the request). */
+export const RECORD_SOURCES = Object.freeze(['all', 'real', 'simulated'])
+
+/** Locale key for each `RECORD_SOURCES` value. */
+export const RECORD_SOURCE_KEYS = Object.freeze({
+  all: 'records.filter.allSources',
+  real: 'records.filter.realOnly',
+  simulated: 'records.filter.simulatedOnly',
+})
+
 /** `detail.reason` values that have a dedicated locale key. */
 export const SKIP_REASONS = Object.freeze(['filter', 'limit-daily', 'limit-total', 'unavailable'])
 
@@ -33,6 +43,7 @@ export const SKIP_REASONS = Object.freeze(['filter', 'limit-daily', 'limit-total
 export const DEFAULT_RECORD_FILTERS = Object.freeze({
   taskId: '',
   result: 'all',
+  source: 'all',
   range: 'all',
   fromDate: '',
   toDate: '',
@@ -150,6 +161,7 @@ function readNow(value) {
  * @param {{
  *   taskId?: string,
  *   result?: string,
+ *   source?: 'all' | 'real' | 'simulated',
  *   range?: string,
  *   fromDate?: string,
  *   toDate?: string,
@@ -177,6 +189,8 @@ export function buildHistoryQuery(filters, scope, offset = 0, now = Date.now()) 
   if (typeof source.result === 'string' && RUN_RESULTS.includes(source.result)) {
     request.result = source.result
   }
+  if (source.source === 'simulated') request.simulated = true
+  else if (source.source === 'real') request.simulated = false
 
   if (range === 'today' || range === 'last7Days') {
     const today = new Date(reference)
@@ -200,6 +214,25 @@ export function buildHistoryQuery(filters, scope, offset = 0, now = Date.now()) 
   request.limit = HISTORY_PAGE_SIZE
   request.offset = Number.isSafeInteger(offset) && offset >= 0 ? offset : 0
   return { ok: true, request }
+}
+
+/* ---------------------------------------------------------------- source */
+
+/**
+ * Whether a record came from a simulated run.
+ *
+ * New records carry the envelope field `simulated: true`. B06 already lifts
+ * the 0.2.0-only `detail.simulated` marker to the envelope on read, but the
+ * client keeps this fallback for preview fixtures / stale cached pages.
+ *
+ * @param {any} record
+ * @returns {boolean}
+ */
+export function recordIsSimulated(record) {
+  const source = isPlainObject(record) ? record : {}
+  if (source.simulated === true) return true
+  const detail = isPlainObject(source.detail) ? source.detail : {}
+  return detail.simulated === true
 }
 
 /* --------------------------------------------------------------- summary */
@@ -320,14 +353,20 @@ export function resultMeta(result) {
  * Basic detail fields shown above the grouped sections.
  *
  * @param {any} record
- * @returns {Array<{ key: string, labelKey: string, value: any, kind: 'count' | 'reason' | 'duration' | 'text' }>}
+ * @returns {Array<{ key: string, labelKey: string, value: any, kind: 'count' | 'reason' | 'duration' | 'text' | 'source' }>}
  */
 export function basicRows(record) {
   const source = isPlainObject(record) ? record : {}
   const detail = isPlainObject(source.detail) ? source.detail : {}
-  /** @type {Array<{ key: string, labelKey: string, value: any, kind: 'count' | 'reason' | 'duration' | 'text' }>} */
+  /** @type {Array<{ key: string, labelKey: string, value: any, kind: 'count' | 'reason' | 'duration' | 'text' | 'source' }>} */
   const rows = []
 
+  rows.push({
+    key: 'recordSource',
+    labelKey: 'records.detail.recordSource',
+    value: recordIsSimulated(source) ? 'simulated' : 'real',
+    kind: 'source',
+  })
   if (isNonEmptyString(detail.taskName)) {
     rows.push({
       key: 'taskName',
@@ -355,6 +394,24 @@ export function basicRows(record) {
       labelKey: 'records.detail.delayMs',
       value: delayMs,
       kind: 'duration',
+    })
+  }
+  const simulationId = isNonEmptyString(detail.simulationId) ? detail.simulationId.trim() : ''
+  if (simulationId !== '') {
+    rows.push({
+      key: 'simulationId',
+      labelKey: 'records.detail.simulationId',
+      value: simulationId,
+      kind: 'text',
+    })
+  }
+  const simulationAt = finiteNumber(detail.simulationAt)
+  if (simulationAt !== null) {
+    rows.push({
+      key: 'simulationAt',
+      labelKey: 'records.detail.simulationAt',
+      value: simulationAt,
+      kind: 'time',
     })
   }
   return rows
@@ -680,6 +737,7 @@ export function hasActiveFilters(filters) {
   const source = isPlainObject(filters) ? filters : {}
   if (isNonEmptyString(source.taskId)) return true
   if (typeof source.result === 'string' && source.result !== '' && source.result !== 'all') return true
+  if (typeof source.source === 'string' && source.source !== '' && source.source !== 'all') return true
   if (typeof source.range === 'string' && source.range !== 'all' && source.range !== '') return true
   return false
 }
@@ -703,6 +761,7 @@ export const RECORD_I18N_KEYS = Object.freeze([...new Set([
   'records.filter.task',
   'records.filter.allTasks',
   'records.filter.result',
+  'records.filter.source',
   'records.filter.time',
   'records.filter.fromDate',
   'records.filter.toDate',
@@ -718,6 +777,14 @@ export const RECORD_I18N_KEYS = Object.freeze([...new Set([
   'records.openTask',
   'records.unavailableTitle',
   'records.unavailableDescription',
+  // Record-source filter labels (`RECORD_SOURCE_KEYS`) and row badge.
+  ...Object.values(RECORD_SOURCE_KEYS),
+  'records.badge.simulated',
+  'records.detail.recordSource',
+  'records.source.real',
+  'records.source.simulated',
+  'records.detail.simulationId',
+  'records.detail.simulationAt',
   // Time-range labels (`TIME_RANGE_KEYS`).
   ...Object.values(TIME_RANGE_KEYS),
   // Result chip labels (`resultMeta`) plus the "all" option.

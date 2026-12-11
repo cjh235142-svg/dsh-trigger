@@ -61,6 +61,7 @@ function requireTimestamp(value, name) {
  *   to: number | undefined,
  *   taskId: string | undefined,
  *   result: string | undefined,
+ *   simulated: boolean | undefined,
  *   limit: number,
  *   offset: number,
  * }}
@@ -71,7 +72,7 @@ export function normalizeQuery(options) {
     throw invalidInput('run-store: read 的 options 必须是 plain object');
   }
 
-  const { from, to, taskId, result } = input;
+  const { from, to, taskId, result, simulated } = input;
   if (from !== undefined) {
     requireTimestamp(from, 'from');
   }
@@ -83,6 +84,9 @@ export function normalizeQuery(options) {
   }
   if (result !== undefined && typeof result !== 'string') {
     throw invalidInput('run-store: read 的 result 必须是字符串');
+  }
+  if (simulated !== undefined && typeof simulated !== 'boolean') {
+    throw invalidInput('run-store: read 的 simulated 必须是布尔值');
   }
   if (from !== undefined && to !== undefined && from > to) {
     return { empty: true };
@@ -100,7 +104,7 @@ export function normalizeQuery(options) {
     offset = Math.max(0, offset);
   }
 
-  return { empty: false, from, to, taskId, result, limit, offset };
+  return { empty: false, from, to, taskId, result, simulated, limit, offset };
 }
 
 /**
@@ -139,7 +143,7 @@ export function resolveDateRange(query, today) {
 }
 
 /**
- * @param {{ from: number | undefined, to: number | undefined, taskId: string | undefined, result: string | undefined }} query
+ * @param {{ from: number | undefined, to: number | undefined, taskId: string | undefined, result: string | undefined, simulated: boolean | undefined }} query
  * @param {Record<string, unknown>} record
  * @returns {boolean}
  */
@@ -154,6 +158,10 @@ export function matchesQuery(query, record) {
     return false;
   }
   if (query.result !== undefined && record.result !== query.result) {
+    return false;
+  }
+  // 缺省字段 = 真实记录（旧记录没有 simulated 字段）。
+  if (query.simulated !== undefined && (record.simulated === true) !== query.simulated) {
     return false;
   }
   return true;

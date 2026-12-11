@@ -37,6 +37,8 @@ import { hasRemoteMethod } from '../tasks/actions.js'
 import { openFailureKey } from '../tasks/model.js'
 import {
   DEFAULT_RECORD_FILTERS,
+  RECORD_SOURCES,
+  RECORD_SOURCE_KEYS,
   RUN_RESULTS,
   TIME_RANGES,
   TIME_RANGE_KEYS,
@@ -48,6 +50,7 @@ import {
   formatDetailJson,
   hasActiveFilters,
   nextPage,
+  recordIsSimulated,
   recordSummary,
   recordTaskTarget,
   reduceHistory,
@@ -66,6 +69,7 @@ function detailValue(row, t, locale) {
   if (row.kind === 'time') return formatDateTime(row.value, locale)
   if (row.kind === 'duration') return formatDuration(row.value)
   if (row.kind === 'boolean') return t(row.value === true ? 'common.yes' : 'common.no')
+  if (row.kind === 'source') return t(`records.source.${row.value}`)
   if (row.kind === 'reason') {
     const key = `records.reason.${row.value}`
     const text = t(key)
@@ -412,6 +416,10 @@ export function RecordsTab({
     { value: 'all', label: t('result.all') },
     ...RUN_RESULTS.map((value) => ({ value, label: t(resultMeta(value).labelKey) })),
   ]
+  const sourceOptions = RECORD_SOURCES.map((value) => ({
+    value,
+    label: t(RECORD_SOURCE_KEYS[value]),
+  }))
   const timeOptions = TIME_RANGES.map((value) => ({
     value,
     label: t(TIME_RANGE_KEYS[value]),
@@ -469,10 +477,17 @@ export function RecordsTab({
     {
       key: 'result',
       title: t('records.col.result'),
-      width: '96px',
+      width: '132px',
       render: (record) => {
         const meta = resultMeta(record.result)
-        return <Chip tone={meta.tone}>{t(meta.labelKey)}</Chip>
+        return (
+          <span className="dsh-trigger-records-result">
+            <Chip tone={meta.tone}>{t(meta.labelKey)}</Chip>
+            {recordIsSimulated(record) ? (
+              <Chip tone="accent">{t('records.badge.simulated')}</Chip>
+            ) : null}
+          </span>
+        )
       },
     },
     {
@@ -516,6 +531,15 @@ export function RecordsTab({
               value={filters.result}
               options={resultOptions}
               onChange={(event) => patchFilters({ result: event.target.value })}
+            />
+          </label>
+          <label className="dsh-trigger-filter-labeled">
+            <span className="dsh-trigger-filter-label">{t('records.filter.source')}</span>
+            <Select
+              aria-label={t('records.filter.source')}
+              value={filters.source}
+              options={sourceOptions}
+              onChange={(event) => patchFilters({ source: event.target.value })}
             />
           </label>
           <label className="dsh-trigger-filter-labeled">
