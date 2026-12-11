@@ -225,7 +225,10 @@ export function createVariableTrigger() {
       });
     }
     if (!allowed.includes(rootEvent)) {
-      throw invalidInput(`variable simulateTrigger: 变量不属于该任务配置: ${name}`);
+      throw invalidInput(
+        `variable simulateTrigger: 变量不属于该任务配置: ${name}；`
+        + 'trigger_simulate 的 variable.name 必须是该任务配置的变量名（trigger_get 可查看）',
+      );
     }
     return {
       kind: 'event',

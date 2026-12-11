@@ -209,7 +209,10 @@ export function createEventTrigger(options = {}) {
       });
     }
     if (!allowed.includes(rootEvent)) {
-      throw invalidConfig(`event simulateTrigger: event 不属于该任务配置: ${provided}`);
+      throw invalidConfig(
+        `event simulateTrigger: event 不属于该任务配置: ${provided}；`
+        + 'trigger_simulate 的 event 只能取该任务 trigger.events 中的值（trigger_get 可查看 triggerEvents）',
+      );
     }
     return { kind: 'event', rootEvent, vars: new Map(), warnings: [] };
   }

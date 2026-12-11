@@ -70,7 +70,11 @@
 ```jsonc
 "condition": "contains(probe.stdout, \"UP\") && probe.stdout != lastProbe.stdout"
 "condition": "toNumber(probe.stdout) > 4"
+"condition": "probe.ok == false"                              // 命令失败（含超时）即告警
+"condition": "probe.ok == false && probe.timedOut == false"   // 只在明确失败时告警，忽略超时
 ```
+
+> 默认条件 `probe.ok == true` 适合"等命令成功/服务恢复"；"服务挂了就告警"要显式写 `probe.ok == false`。
 
 ## 语义与边界
 
