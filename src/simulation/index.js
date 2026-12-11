@@ -13,7 +13,6 @@ import { createActionExecutor } from '../action-exec/index.js'
 import { SLOT } from '../contracts/index.js'
 import { StoreError } from '../core/errors.js'
 import { createDispatcher } from '../dispatch/index.js'
-import { expandTriggerEventName } from '../task-model/vars.js'
 import { createOverlay } from './overlay.js'
 
 /** 模拟链路默认预算。 */
@@ -278,127 +277,116 @@ export function createSimulator(options) {
 
     const triggerType = task.config?.triggerType
     const trigger = triggerManager.getTriggerType(triggerType)
+    if (trigger === undefined || trigger === null) {
+      throw invalidInput(`该触发器不支持模拟: ${String(triggerType)}`)
+    }
     const warnings = []
+    const baseVars = toVarMap(params.vars)
 
-    /** @type {Map<string, import('../contracts/index.js').VarValue>} */
-    let triggerVars = toVarMap(params.vars)
+    /** @type {{ kind: 'task' | 'event' | 'none', fire?: boolean, rootEvent?: string,
+     *   vars?: Map<string, import('../contracts/index.js').VarValue>,
+     *   variables?: Record<string, import('../contracts/index.js').VarValue>,
+     *   warnings?: string[], skippedReason?: string, recordTriggerKind?: string }} */
+    let plan
+    try {
+      plan =
+        typeof trigger.simulateTrigger === 'function'
+          ? trigger.simulateTrigger({ task, params, vars: baseVars, now, timeZone, logger })
+          : { kind: 'task', vars: baseVars }
+    } catch (error) {
+      if (error instanceof StoreError) {
+        throw error
+      }
+      throw new StoreError('invalid-config', error instanceof Error ? error.message : String(error), {
+        cause: error,
+      })
+    }
+    if (
+      !isPlainObject(plan) ||
+      (plan.kind !== 'task' && plan.kind !== 'event' && plan.kind !== 'none')
+    ) {
+      throw invalidInput('trigger_simulate: 触发器的模拟钩子返回了非法结果')
+    }
+    for (const warning of Array.isArray(plan.warnings) ? plan.warnings : []) {
+      if (typeof warning === 'string' && warning.length > 0) {
+        warnings.push(warning)
+      }
+    }
 
+    const planVariables = isPlainObject(plan.variables) ? plan.variables : null
     /** @type {Record<string, unknown> | null} */
-    let variablesSeed = isPlainObject(params.variables) ? { ...params.variables } : null
-    /** @type {string | null} */
-    let rootEvent = null
-    /** @type {{ fire: boolean, vars?: Map<string, import('../contracts/index.js').VarValue> } | null} */
-    let probeResult = null
+    let variablesSeed = null
+    if (planVariables !== null || isPlainObject(params.variables)) {
+      variablesSeed = {
+        ...(planVariables ?? {}),
+        ...(isPlainObject(params.variables) ? params.variables : {}),
+      }
+    }
 
-    if (triggerType === 'shell' || triggerType === 'web') {
-      if (trigger === undefined || trigger === null || typeof trigger.simulateProbe !== 'function') {
-        throw invalidInput(`该触发器不支持模拟: ${String(triggerType)}`)
+    if (plan.kind === 'none' || plan.fire === false) {
+      const overlay0 = createOverlay({
+        rootTask: task,
+        taskStorage,
+        stateStore,
+        runStore,
+        variables: variablesSeed,
+        state: isPlainObject(params.state) ? params.state : null,
+        simulationId,
+        simulationAt,
+        logger,
+      })
+      const skippedReason =
+        typeof plan.skippedReason === 'string' && plan.skippedReason.length > 0
+          ? plan.skippedReason
+          : 'condition'
+      const recordTriggerKind =
+        plan.recordTriggerKind === 'event' || plan.recordTriggerKind === 'probe'
+          ? plan.recordTriggerKind
+          : 'task'
+      await overlay0.appendRecord(task, 'skipped', {
+        round: 0,
+        trigger: {
+          kind: recordTriggerKind,
+          taskId: task.taskId,
+          eventName: null,
+          triggerUtcTime: now,
+          isDelayWake: false,
+        },
+        reason: skippedReason,
+        events: [],
+        changes: [],
+        prompts: 0,
+      })
+      return {
+        ok: true,
+        simulationId,
+        taskId: task.taskId,
+        taskName: task.config?.name ?? null,
+        triggerType,
+        fired: false,
+        skippedReason,
+        rounds: 0,
+        delayWakes: 0,
+        virtualEndTime: now,
+        stats: { executed: 0, skipped: 1, delayed: 0, errors: 0 },
+        tasks: summarizeTasks(overlay0.records),
+        prompts: [],
+        events: [],
+        changes: [],
+        wouldDeleteTasks: [],
+        truncated: false,
+        warnings,
+        ...(includeRecords ? { records: overlay0.records } : {}),
       }
-      if (params.probe === undefined || params.probe === null) {
-        warnings.push('未提供 probe：按“直接命中”模拟，未评估探针条件')
-      } else {
-        probeResult = trigger.simulateProbe({
-          task,
-          probe: params.probe,
-          lastProbe: params.lastProbe ?? null,
-          vars: triggerVars,
-          now,
-          timeZone,
-          logger,
-        })
-        triggerVars = new Map(probeResult.vars ?? [])
-        if (probeResult.fire !== true) {
-          const overlay0 = createOverlay({
-            rootTask: task,
-            taskStorage,
-            stateStore,
-            runStore,
-            variables: variablesSeed,
-            state: isPlainObject(params.state) ? params.state : null,
-            simulationId,
-            simulationAt,
-            logger,
-          })
-          await overlay0.appendRecord(task, 'skipped', {
-            round: 0,
-            trigger: {
-              kind: 'probe',
-              taskId: task.taskId,
-              eventName: null,
-              triggerUtcTime: now,
-              isDelayWake: false,
-            },
-            reason: 'condition',
-            events: [],
-            changes: [],
-            prompts: 0,
-          })
-          return {
-            ok: true,
-            simulationId,
-            taskId: task.taskId,
-            taskName: task.config?.name ?? null,
-            triggerType,
-            fired: false,
-            skippedReason: 'condition',
-            rounds: 0,
-            delayWakes: 0,
-            virtualEndTime: now,
-            stats: { executed: 0, skipped: 1, delayed: 0, errors: 0 },
-            tasks: summarizeTasks(overlay0.records),
-            prompts: [],
-            events: [],
-            changes: [],
-            wouldDeleteTasks: [],
-            truncated: false,
-            warnings,
-            ...(includeRecords ? { records: overlay0.records } : {}),
-          }
-        }
-      }
-    } else if (triggerType === 'event') {
-      const configured = Array.isArray(task.config?.triggerEvents) ? task.config.triggerEvents : []
-      const provided = typeof params.event === 'string' ? params.event : configured[0]
-      if (typeof provided !== 'string' || provided.length === 0) {
-        throw invalidInput('trigger_simulate: 该任务没有可模拟的事件名，请传 event')
-      }
-      rootEvent = expandTriggerEventName(task.sessionId, provided)
-      const allowed = configured.map((name) => expandTriggerEventName(task.sessionId, name))
-      if (!allowed.includes(rootEvent)) {
-        throw invalidInput(`trigger_simulate: event 不属于该任务配置: ${provided}`)
-      }
+    }
+
+    let triggerVars = plan.vars instanceof Map ? plan.vars : baseVars
+    let rootEvent =
+      typeof plan.rootEvent === 'string' && plan.rootEvent.length > 0 ? plan.rootEvent : null
+    if (plan.kind === 'event') {
       if (triggerVars.size > 0) {
         warnings.push('event 触发不支持触发期 vars，已忽略')
       }
-      triggerVars = new Map()
-    } else if (triggerType === 'variable') {
-      const configured = Array.isArray(task.config?.triggerEvents) ? task.config.triggerEvents : []
-      const configName = task.config?.triggerConfig?.name
-      const provided =
-        isPlainObject(params.variable) && typeof params.variable.name === 'string'
-          ? params.variable
-          : null
-      const variableName =
-        provided !== null
-          ? provided.name
-          : typeof configName === 'string'
-            ? configName
-            : null
-      if (variableName === null) {
-        throw invalidInput('trigger_simulate: 该任务没有可模拟的变量名，请传 variable')
-      }
-      if (provided === null || provided.value === undefined) {
-        throw invalidInput('trigger_simulate: variable.value 必填')
-      }
-      const fullVarName = variableName.includes('/')
-        ? variableName
-        : `${task.sessionId === null ? 'global' : task.sessionId}/${variableName}`
-      rootEvent = taskStorage.getVarEventFullName(fullVarName)
-      const allowed = configured.map((name) => expandTriggerEventName(task.sessionId, name))
-      if (!allowed.includes(rootEvent)) {
-        throw invalidInput(`trigger_simulate: 变量不属于该任务配置: ${variableName}`)
-      }
-      variablesSeed = { ...(variablesSeed ?? {}), [fullVarName]: provided.value }
       triggerVars = new Map()
     }
 
@@ -600,18 +588,20 @@ export function createSimulator(options) {
     }
 
     // 一次性任务：真实运行会在触发后删除；模拟只报告、不动真实任务。
-    if (probeResult !== null && probeResult.fire === true) {
-      if (probeResult.once === true && !wouldDeleteTasks.includes(task.taskId)) {
-        wouldDeleteTasks.push(task.taskId)
-        overlay.markDeleted(task.taskId)
+    let singleShot = false
+    if (rootEvent === null && typeof trigger.isSingleShot === 'function') {
+      try {
+        singleShot = trigger.isSingleShot(task) === true
+      } catch (error) {
+        warnings.push(`读取触发器的单次属性失败: ${error instanceof Error ? error.message : String(error)}`)
       }
-    } else if (probeResult === null && rootEvent === null) {
-      const singleShot =
-        typeof trigger?.isSingleShot === 'function' ? trigger.isSingleShot(task) === true : false
-      if (singleShot && !wouldDeleteTasks.includes(task.taskId)) {
-        wouldDeleteTasks.push(task.taskId)
-        overlay.markDeleted(task.taskId)
-      }
+    }
+    const rootExecuted = overlay.records.some(
+      (record) => record.taskId === task.taskId && record.result === 'executed',
+    )
+    if (singleShot && rootExecuted && !wouldDeleteTasks.includes(task.taskId)) {
+      wouldDeleteTasks.push(task.taskId)
+      overlay.markDeleted(task.taskId)
     }
 
     const { events, changes } = collectEffects(overlay.records)

@@ -6,6 +6,7 @@
  */
 
 import { isTriggerEventName, isValidVarName } from '../task-model/index.js';
+import { expandTriggerEventName, makeVarEventFullName } from '../task-model/vars.js';
 import { TriggerCoreError } from '../trigger-core/errors.js';
 
 const ALLOWED_KEYS = new Set(['kind', 'name']);
@@ -180,10 +181,66 @@ export function createVariableTrigger() {
     return null;
   }
 
+  /**
+   * 模拟运行：解析要假装的变量变更（缺省取任务配置的变量名），生成派生事件名，
+   * 并把“新值”交给 B21 作为覆盖层变量；不派发全局事件。
+   *
+   * @param {{ task: object, params?: object }} options
+   * @returns {{ kind: 'event', rootEvent: string, variables: Record<string, unknown>,
+   *   vars: Map<string, unknown>, warnings: string[] }}
+   */
+  function simulateTrigger(options = {}) {
+    const task = options.task;
+    if (!isPlainObject(task)) {
+      throw invalidInput('variable simulateTrigger: task 必须是对象');
+    }
+    const params = isPlainObject(options.params) ? options.params : {};
+    const configured = Array.isArray(task.config?.triggerEvents) ? task.config.triggerEvents : [];
+    const configName = task.config?.triggerConfig?.name;
+    const provided = isPlainObject(params.variable) ? params.variable : null;
+    const name =
+      provided !== null && typeof provided.name === 'string'
+        ? provided.name
+        : typeof configName === 'string'
+          ? configName
+          : null;
+    if (name === null || name.length === 0) {
+      throw invalidInput('variable simulateTrigger: 该任务没有可模拟的变量名，请传 variable');
+    }
+    if (provided === null || provided.value === undefined) {
+      throw invalidInput('variable simulateTrigger: variable.value 必填');
+    }
+    const sessionId = task.sessionId ?? null;
+    const fullVarName = name.includes('/')
+      ? name
+      : `${sessionId === null ? 'global' : sessionId}/${name}`;
+    let rootEvent;
+    let allowed;
+    try {
+      rootEvent = makeVarEventFullName(fullVarName);
+      allowed = configured.map((eventName) => expandTriggerEventName(sessionId, eventName));
+    } catch (error) {
+      throw new TriggerCoreError('invalid-input', `variable simulateTrigger: ${error.message}`, {
+        cause: error,
+      });
+    }
+    if (!allowed.includes(rootEvent)) {
+      throw invalidInput(`variable simulateTrigger: 变量不属于该任务配置: ${name}`);
+    }
+    return {
+      kind: 'event',
+      rootEvent,
+      variables: { [fullVarName]: provided.value },
+      vars: new Map(),
+      warnings: [],
+    };
+  }
+
   return Object.freeze({
     getSupportTriggerType,
     validateConfig,
     isSingleShot,
+    simulateTrigger,
     listen,
     remove,
     nextAt,

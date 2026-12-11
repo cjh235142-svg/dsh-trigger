@@ -531,6 +531,26 @@ export function isOpt(value) {
  *   否则返回不可运行原因，由 B16 转成带修复指引的 invalid-config（预检自身异常 → internal-error）。
  *   约定：只对已通过 validateConfig 的配置调用；实现方不应抛错（B13 兜底把异常转成
  *   `preflight-error` issue）。启动恢复不调用它（安全策略变化不应让历史任务消失）。
+ * @property {(options: {
+ *   task: Task,
+ *   params: Record<string, unknown>,
+ *   vars: Map<string, VarValue>,
+ *   now: number,
+ *   timeZone?: string,
+ *   logger: Logger,
+ * }) => ({
+ *   kind: 'task' | 'event' | 'none',
+ *   fire?: boolean,
+ *   rootEvent?: string,
+ *   vars?: Map<string, VarValue>,
+ *   variables?: Record<string, VarValue>,
+ *   warnings?: string[],
+ *   skippedReason?: string,
+ *   recordTriggerKind?: 'task' | 'event' | 'probe',
+ * })} [simulateTrigger]
+ *   可选：模拟运行钩子。触发器自己决定“它的触发器现在命中”所需的触发上下文
+ *   （探针条件、事件名、变量变更），B21 只按返回的 kind 走通用执行路径，
+ *   不按 triggerType 分支——类型知识留在各触发器模块内。
  * @property {(task: Task) => boolean} isSingleShot 触发一次后是否收尾
  * @property {(ctx: TriggerContext, task: Task) => void} listen 同步
  * @property {(ctx: TriggerContext, task: Task) => void} remove

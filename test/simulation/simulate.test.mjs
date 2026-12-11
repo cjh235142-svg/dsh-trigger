@@ -377,3 +377,40 @@ test('B21 轮次预算：链式超出 maxRounds 时标记 truncated', async () =
     '超预算后不再执行下一轮',
   )
 })
+
+
+test('B21 类型无关：模拟器只依赖 trigger.simulateTrigger 钩子，不按类型分支', async () => {
+  const h = makeHarness({
+    tasks: [],
+    extraTriggers: {
+      custom: {
+        getSupportTriggerType: () => ['custom'],
+        isSingleShot: () => false,
+        simulateTrigger: ({ vars }) => {
+          const merged = new Map(vars)
+          merged.set('custom.flag', 1)
+          return { kind: 'task', vars: merged, warnings: ['custom-hook'] }
+        },
+      },
+    },
+  })
+  h.tasks.set(
+    't1',
+    makeTask(
+      {
+        taskId: 't1',
+        triggerType: 'custom',
+        triggerConfig: { kind: 'custom' },
+        filter: 'custom.flag == 1',
+        action: 'sendPrompt("custom ran")',
+      },
+      h.expressionEngine,
+    ),
+  )
+
+  const report = await simulate(h, {})
+
+  assert.equal(report.fired, true)
+  assert.equal(h.records[0].result, 'executed')
+  assert.equal(report.warnings.includes('custom-hook'), true)
+})

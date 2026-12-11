@@ -9,6 +9,7 @@ import { createActionExecutor } from '../../src/action-exec/index.js'
 import { createEvalFunctions } from '../../src/action-exec/index.js'
 import { createExpressionEngine } from '../../src/expression/index.js'
 import { createSimulator } from '../../src/simulation/index.js'
+import { createEventTriggers } from '../../src/trigger-event/index.js'
 import { createProbeTriggers } from '../../src/trigger-probe/index.js'
 
 export const NOW = 1_700_000_000_000
@@ -192,11 +193,24 @@ export function makeHarness(options) {
     onProbeFailure: () => {},
   })
 
+  const eventTriggers = createEventTriggers({ logger })
+
+  const extraTriggers = options.extraTriggers ?? {}
+
   const triggerManager = {
     getTriggerType(triggerType) {
+      if (extraTriggers[triggerType] !== undefined) {
+        return extraTriggers[triggerType]
+      }
       const probe = probes.find((item) => item.getSupportTriggerType().includes(triggerType))
       if (probe !== undefined) {
         return probe
+      }
+      const eventTrigger = eventTriggers.find((item) =>
+        item.getSupportTriggerType().includes(triggerType),
+      )
+      if (eventTrigger !== undefined) {
+        return eventTrigger
       }
       return { isSingleShot: () => triggerType === 'at' }
     },

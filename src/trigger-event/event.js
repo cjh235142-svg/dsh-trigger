@@ -10,6 +10,7 @@
  */
 
 import { isTriggerEventName } from '../task-model/index.js';
+import { expandTriggerEventName } from '../task-model/vars.js';
 import { TriggerCoreError } from '../trigger-core/errors.js';
 
 const ALLOWED_KEYS = new Set(['kind', 'events']);
@@ -179,10 +180,45 @@ export function createEventTrigger(options = {}) {
     return null;
   }
 
+  /**
+   * 模拟运行：解析要假装命中的事件名（必须是本任务配置的事件），只返回事件触发上下文；
+   * 不派发全局事件（B21 用 rootEvent 收敛到本任务）。
+   *
+   * @param {{ task: object, params?: object }} options
+   * @returns {{ kind: 'event', rootEvent: string, vars: Map<string, unknown>, warnings: string[] }}
+   */
+  function simulateTrigger(options = {}) {
+    const task = options.task;
+    if (!isPlainObject(task)) {
+      throw invalidConfig('event simulateTrigger: task 必须是对象');
+    }
+    const params = isPlainObject(options.params) ? options.params : {};
+    const configured = Array.isArray(task.config?.triggerEvents) ? task.config.triggerEvents : [];
+    const provided = typeof params.event === 'string' ? params.event : configured[0];
+    if (typeof provided !== 'string' || provided.length === 0) {
+      throw invalidConfig('event simulateTrigger: 该任务没有可模拟的事件名，请传 event');
+    }
+    let rootEvent;
+    let allowed;
+    try {
+      rootEvent = expandTriggerEventName(task.sessionId ?? null, provided);
+      allowed = configured.map((name) => expandTriggerEventName(task.sessionId ?? null, name));
+    } catch (error) {
+      throw new TriggerCoreError('invalid-config', `event simulateTrigger: ${error.message}`, {
+        cause: error,
+      });
+    }
+    if (!allowed.includes(rootEvent)) {
+      throw invalidConfig(`event simulateTrigger: event 不属于该任务配置: ${provided}`);
+    }
+    return { kind: 'event', rootEvent, vars: new Map(), warnings: [] };
+  }
+
   return Object.freeze({
     getSupportTriggerType,
     validateConfig,
     isSingleShot,
+    simulateTrigger,
     listen,
     remove,
     nextAt,

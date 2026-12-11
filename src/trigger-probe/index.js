@@ -639,6 +639,48 @@ function createProbeTrigger(options) {
     },
 
     /**
+     * 模拟运行钩子（B21 调用）：给定参数返回通用触发上下文。
+     *
+     * - 有 `probe`：复用 simulateProbe 求值条件；未命中 → `kind:'none'`；
+     * - 无 `probe`：按“直接命中”模拟并给 warning（不评估条件）。
+     *
+     * @param {{ task: object, params?: object, vars?: Map<string, import('../contracts/index.js').VarValue>,
+     *   now: number, timeZone?: string, logger?: import('../contracts/index.js').Logger }} options
+     * @returns {object}
+     */
+    simulateTrigger(options = {}) {
+      const params = isPlainObject(options.params) ? options.params : {};
+      const baseVars = options.vars instanceof Map ? new Map(options.vars) : new Map();
+      if (params.probe === undefined || params.probe === null) {
+        return {
+          kind: 'task',
+          vars: baseVars,
+          warnings: ['未提供 probe：按“直接命中”模拟，未评估探针条件'],
+        };
+      }
+      const result = this.simulateProbe({
+        task: options.task,
+        probe: params.probe,
+        lastProbe: params.lastProbe ?? null,
+        vars: baseVars,
+        now: options.now,
+        timeZone: options.timeZone,
+        logger: options.logger,
+      });
+      if (result.fire !== true) {
+        return {
+          kind: 'none',
+          fire: false,
+          skippedReason: 'condition',
+          recordTriggerKind: 'probe',
+          vars: result.vars,
+          warnings: [],
+        };
+      }
+      return { kind: 'task', vars: result.vars, once: result.once === true, warnings: [] };
+    },
+
+    /**
      * 模拟运行专用：给定探针结果与触发期变量，复用运行期条件求值判断“是否会命中”，
      * 并返回归一化结果与合并后的 `probe.*` / `lastProbe.*` 变量。
      *
