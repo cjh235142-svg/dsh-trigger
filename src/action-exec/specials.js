@@ -13,8 +13,8 @@ export const MAX_EVENT_POOL_COUNT = 100;
 
 /** 作用域前缀（`global` / `sys` / sessionId）；sessionId 不含 `/` 与 `:`。 */
 const SCOPE_LABEL_RE = /^[A-Za-z0-9_][0-9A-Za-z_.-]*$/;
-/** 事件名剩余部分；与 B09 事件名规则一致（允许点分层次与 `-`；变量名仍不允许 `-`）。 */
-const NAME_RE = /^[A-Za-z_][0-9A-Za-z._-]*$/;
+/** 事件名剩余部分；与 B09 变量/事件名规则一致（允许点分层次）。 */
+const NAME_RE = /^[A-Za-z_][0-9A-Za-z._]*$/;
 
 /**
  * @param {string} message

@@ -16,7 +16,6 @@ import { normalizeCompiled } from './task.js';
 import {
   assertSessionId,
   assertVarValue,
-  isValidEventRemainder,
   isValidVarName,
   makeVarEventFullName,
   parseScopedName,
@@ -564,7 +563,7 @@ class TaskStorage {
       validateEventFullName(name);
       return name;
     }
-    if (!isValidEventRemainder(name)) {
+    if (!isValidVarName(name)) {
       throw invalidInput(`非法事件名: ${name}`);
     }
     return `${scopeLabel(sessionId)}/${name}`;

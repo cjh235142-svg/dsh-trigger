@@ -88,7 +88,7 @@ function buildEventIndex(tasks, sessionId) {
  * @param {unknown} name
  */
 function parseQueryEventName(name) {
-  const parsed = parseScopedName(name, { allowVarEvent: true, eventRemainder: true });
+  const parsed = parseScopedName(name, { allowVarEvent: true });
   if (parsed.kind === 'bare') {
     throw invalidInput(`事件名必须带作用域前缀: ${String(name)}`);
   }

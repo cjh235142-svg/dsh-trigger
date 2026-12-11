@@ -24,7 +24,7 @@
   - `cron`：`expression`，5 段（分 时 日 月 周；周 0/7=周日、1=周一；支持 `*`、数字、范围、列表、步长）。
   - `shell`：`command`（直接执行程序+参数，**不经 shell**，不支持管道/重定向/`&&`）、`intervalMs?`、`cwd?`、`timeoutMs?`、`condition?`、`once?`、`burst?`。
   - `web`：`url`、`intervalMs?`、`timeoutMs?`、`maxBytes?`、`condition?`、`once?`。
-  - `event`：`events`（监听名只写这里；裸名=当前任务作用域，跨作用域写 `global/<name>` 或 `<sessionId>/<name>`；事件名可用字母/数字/下划线/点/连字符，如 `deploy-done`；变量名仍不允许 `-`）。
+  - `event`：`events`（监听名只写这里；裸名=当前任务作用域，跨作用域写 `global/<name>` 或 `<sessionId>/<name>`；名字只能用字母/数字/下划线/点，不能含 `-`）。
   - `variable`：`name`（变量名；变更后的新值在 filter/动作里用变量名读取）。
 - `condition` 是探针条件表达式（省略时等价 `probe.ok == true`），可用 `probe.*`/`lastProbe.*`（`ok/stdout/stderr/exitCode/status/body/finalUrl` 等）与 `time.*`。
 - `filter` 是插件自带的轻量表达式（不是 JS）：`&& || !`、比较、算术、括号；内置函数 `len/lower/upper/trim/contains/startsWith/endsWith/number/string/isNone/abs/min/max`；不支持 `obj.method()`、数组下标 `[i]`、模板字符串。编译错误会返回位置、源码指针与函数提示。

@@ -135,7 +135,7 @@ function assertTriggerEvents(events, label) {
     if (!isTriggerEventName(event)) {
       throw invalidInput(
         `${label}[${index}] 不是合法触发事件名: ${event}`
-        + '（事件名可用字母/数字/下划线/点/连字符，且以字母或下划线开头；'
+        + '（名字只能用字母/数字/下划线/点，且以字母或下划线开头，不能含 "-"；'
         + '裸名=当前任务作用域，如 "deploy_done"；跨作用域写成 "global/<name>" 或 "<sessionId>/<name>"）',
       )
     }

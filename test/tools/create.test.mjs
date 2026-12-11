@@ -40,21 +40,21 @@ test('B18 §10-2: 创建结果补充 triggerConfig/nextAt/事件全名/无动作
     taskId: 't-e1',
     config: {
       triggerType: 'event',
-      triggerConfig: { kind: 'event', events: ['deploy-done'] },
-      triggerEvents: ['deploy-done'],
+      triggerConfig: { kind: 'event', events: ['deploy.done'] },
+      triggerEvents: ['deploy.done'],
       actionConfig: null,
     },
   })
   h.lifecycle.setNextAt(null)
 
   const result = await h.get('trigger_create').execute(
-    { trigger: { type: 'event', events: ['deploy-done'] } },
+    { trigger: { type: 'event', events: ['deploy.done'] } },
     makeExec(),
   )
 
   assert.equal(result.task.taskId, 't-e1')
-  assert.deepEqual(result.triggerConfig, { kind: 'event', events: ['deploy-done'] })
-  assert.deepEqual(result.resolvedTriggerEvents, [`${SESS}/deploy-done`])
+  assert.deepEqual(result.triggerConfig, { kind: 'event', events: ['deploy.done'] })
+  assert.deepEqual(result.resolvedTriggerEvents, [`${SESS}/deploy.done`])
   assert.equal(result.deliveryHint, true)
   assert.equal(result.nextAt, null)
   assert.equal(result.nextAtLocal, null)

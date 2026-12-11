@@ -28,7 +28,7 @@ const VALID_EVENTS = Object.freeze([
 const INVALID_EVENTS = Object.freeze([
   'global/',
   'global/.bad',
-  'global/na!me',
+  'global/na-me',
   'global/1abc',
   'sys/var:x', // 系统变量只读，没有变更事件
   'global/a..b',
@@ -179,7 +179,7 @@ test('B12 event: validateEventConfig 纯函数可直接使用，等价于 trigge
   assert.equal(typeof validateEventConfig, 'function');
   assert.doesNotThrow(() => validateEventConfig({ kind: 'event', events: ['sys/x.y'] }));
   assert.throws(
-    () => validateEventConfig({ kind: 'event', events: ['bad name'] }),
+    () => validateEventConfig({ kind: 'event', events: ['bad-name'] }),
     (error) => isTriggerError(error, 'invalid-config'),
   );
 });

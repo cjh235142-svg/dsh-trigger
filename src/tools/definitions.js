@@ -351,7 +351,7 @@ export function createDefinitions(options) {
               + 'cron → expression（5 段：分 时 日 月 周，周 0/7=周日、1=周一；支持 *、数字、范围 a-b、列表 a,b、步长 /n，如 "30 9 * * 1-5" 表示工作日 09:30）；'
               + 'shell → command（必填；直接执行「程序 + 参数」，不经 shell，不支持管道 |、重定向、&& 等 shell 语法；须已在 shell 白名单）、intervalMs?、cwd?、timeoutMs?、condition?、once?、burst?；'
               + 'web → url（必填；须已在 web 白名单）、intervalMs?、timeoutMs?、maxBytes?、condition?、once?；'
-              + 'event → events（监听名只写在这里；裸名如 ["deploy_done"] 表示当前会话，跨作用域写 ["global/deploy_done"] 或 ["<sessionId>/deploy_done"]，事件名可用 "-"（如 deploy-done），变量名仍不允许）；'
+              + 'event → events（监听名只写在这里；裸名如 ["deploy_done"] 表示当前会话，跨作用域写 ["global/deploy_done"] 或 ["<sessionId>/deploy_done"]，名字不能含 "-"）；'
               + 'variable → name（变量名，裸名=当前会话）。'
               + 'condition 是探针条件表达式（省略时等价 probe.ok==true）：可用 probe.*/lastProbe.*（ok/stdout/stderr/exitCode/status/body/finalUrl 等）与 time.*；语法见 filter 参数说明。'
               + '注意：这里是 type，下面的 actions 数组里用 kind。',
@@ -363,7 +363,7 @@ export function createDefinitions(options) {
             description:
               '给非 event 型触发器额外监听的事件（与时间/探针触发并存）；type=event 时请改用 trigger.events，'
               + '此顶层 events 在该类型下不生效。**下面这些字符限制只针对事件名，任务名 name 不受限**：'
-              + '事件名可用字母/数字/下划线/点/连字符，以字母或下划线开头（如 deploy-done）；'
+              + '事件名只能用字母/数字/下划线/点，以字母或下划线开头，不能含 "-"；'
               + '裸名（如 "deploy_done"）= 当前任务作用域，跨作用域写 "global/deploy_done" 或 "<sessionId>/deploy_done"，'
               + '变量变更事件写 "var:<变量名>"。注意：名称本身是标识符，需求里的 "deploy-done" 应写成 "deploy_done"。',
           },

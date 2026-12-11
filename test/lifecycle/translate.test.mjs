@@ -383,11 +383,11 @@ test('B16 §4: 非法 TaskSpec 形状/未知字段/未知动作糖 → invalid-i
 
 test('B16 事件名报错带字符集/作用域示例（模型可直接改对）', async () => {
   const error = await assertStoreError(
-    async () => translate(makeSpec({ trigger: { type: 'event', events: ['deploy done'] } })),
+    async () => translate(makeSpec({ trigger: { type: 'event', events: ['deploy-done'] } })),
     'invalid-input',
   )
-  assert.match(error.message, /deploy done/)
-  assert.match(error.message, /事件名可用/)
+  assert.match(error.message, /deploy-done/)
+  assert.match(error.message, /不能含 "-"/)
   assert.match(error.message, /deploy_done/)
   assert.match(error.message, /global\//)
 })
