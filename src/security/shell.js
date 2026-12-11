@@ -26,25 +26,47 @@ function invalidInput(message, options) {
 }
 
 /**
- * 把命令字符串解析成 argv。
+ * 把命令字符串扫描成 1 个或多个阶段（argv 数组）。
  *
  * 支持单/双引号（引号内空格、控制字符按字面量保留），不支持转义扩展；
- * 未加引号的 `; & | > < \` $ ( ) { }` 与换行/回车一律 invalid-input。
+ * `allowPipe` 为真时，未加引号的 `|` 作为管道分隔符（空段/首尾管道 → 报错）；
+ * 其余未加引号的 `; & > < \` $ ( ) { }` 与换行/回车一律 invalid-input。
  *
  * @param {unknown} command
- * @returns {string[]}
+ * @param {{ allowPipe?: boolean }} [options]
+ * @returns {string[][]}
  */
-export function parseCommand(command) {
+function scanCommandStages(command, options = {}) {
+  const { allowPipe = false } = options;
   if (typeof command !== 'string' || command.length === 0) {
     throw invalidInput('命令必须是非空字符串');
   }
 
+  /** @type {string[][]} */
+  const stages = [];
   /** @type {string[]} */
-  const tokens = [];
+  let tokens = [];
   let current = '';
   let tokenStarted = false;
   /** @type {'single' | 'double' | null} */
   let quote = null;
+
+  const finishToken = () => {
+    if (tokenStarted) {
+      tokens.push(current);
+      current = '';
+      tokenStarted = false;
+    }
+  };
+  const finishStage = (position) => {
+    finishToken();
+    if (tokens.length === 0 || tokens[0] === '') {
+      throw invalidInput(`命令解析后 argv 为空（管道第 ${stages.length + 1} 段）`);
+    }
+    stages.push(tokens);
+    tokens = [];
+    void position;
+  };
 
   for (let index = 0; index < command.length; index += 1) {
     const char = command[index];
@@ -74,16 +96,16 @@ export function parseCommand(command) {
     }
 
     if (char === ' ' || char === '\t') {
-      if (tokenStarted) {
-        tokens.push(current);
-        current = '';
-        tokenStarted = false;
-      }
+      finishToken();
       continue;
     }
     if (char === "'" || char === '"') {
       quote = char === "'" ? 'single' : 'double';
       tokenStarted = true;
+      continue;
+    }
+    if (char === '|' && allowPipe) {
+      finishStage(index);
       continue;
     }
     if (SHELL_CONTROL_CHARS.has(char)) {
@@ -100,13 +122,29 @@ export function parseCommand(command) {
   if (quote !== null) {
     throw invalidInput('命令包含未闭合的引号');
   }
-  if (tokenStarted) {
-    tokens.push(current);
-  }
-  if (tokens.length === 0 || tokens[0] === '') {
-    throw invalidInput('命令解析后 argv 为空');
-  }
-  return tokens;
+  finishStage(command.length);
+  return stages;
+}
+
+/**
+ * 把命令字符串解析成单个 argv（不允许管道）。
+ *
+ * @param {unknown} command
+ * @returns {string[]}
+ */
+export function parseCommand(command) {
+  const stages = scanCommandStages(command, { allowPipe: false });
+  return stages[0];
+}
+
+/**
+ * 把命令字符串解析成管道阶段（允许未加引号的 `|`，不支持其它 shell 语法）。
+ *
+ * @param {unknown} command
+ * @returns {string[][]}
+ */
+export function parsePipeline(command) {
+  return scanCommandStages(command, { allowPipe: true });
 }
 
 /**
@@ -351,5 +389,194 @@ export function executeSandboxed(options) {
       timedOut = true;
       killGroup();
     }, timeoutMs);
+  });
+}
+
+/**
+ * 在 bwrap 沙箱里执行管道（每个 stage 一个 bwrap 进程，stdio 用 pipe 连接）。
+ *
+ * 不经过 shell：只支持 `|`，由 B03 负责把上一段 stdout 写给下一段 stdin；
+ * 超时杀全部进程组；stdout 只统计最后一段，stderr 汇总；输出按上限截断。
+ *
+ * @param {{
+ *   spawnImpl: Function,
+ *   clock: import('../contracts/index.js').Clock,
+ *   stages: readonly (readonly string[])[],
+ *   cwd: string,
+ *   timeoutMs: number,
+ *   maxOutputBytes: number,
+ *   lang?: string,
+ * }} options
+ * @returns {Promise<import('../contracts/index.js').ShellResult>}
+ */
+export function executePipeline(options) {
+  const { spawnImpl, clock, stages, cwd, timeoutMs, maxOutputBytes, lang } = options;
+  const env = minimalEnv(lang);
+  const startedAt = clock.now();
+
+  return new Promise((resolve, reject) => {
+    /** @type {any[]} */
+    const children = [];
+    const outChunks = [];
+    const errChunks = [];
+    let outBytes = 0;
+    let errBytes = 0;
+    let truncated = false;
+    let timedOut = false;
+    let settled = false;
+    /** @type {unknown} */
+    let timer;
+    /** @type {Array<number | null | undefined>} */
+    const codes = Array.from({ length: stages.length }, () => undefined);
+    let closedCount = 0;
+
+    const appendLimited = (chunks, chunk, bytes) => {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      const room = maxOutputBytes - bytes;
+      if (room > 0) {
+        chunks.push(room >= buffer.length ? buffer : buffer.subarray(0, room));
+      }
+      const nextBytes = bytes + buffer.length;
+      if (nextBytes > maxOutputBytes) {
+        truncated = true;
+      }
+      return nextBytes;
+    };
+
+    const cleanup = () => {
+      if (timer !== undefined) {
+        clock.clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+
+    const killAll = () => {
+      for (const child of children) {
+        const pid = child?.pid;
+        if (typeof pid === 'number' && Number.isInteger(pid) && pid > 0) {
+          try {
+            process.kill(-pid, 'SIGKILL');
+            continue;
+          } catch {
+            // 进程组可能已消失/不是组 leader；退回直接 kill。
+          }
+        }
+        try {
+          child?.kill?.('SIGKILL');
+        } catch {
+          // 已经退出。
+        }
+      }
+    };
+
+    const finish = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      const lastCode = codes.length === 0 ? null : codes[codes.length - 1];
+      const ok = !timedOut && closedCount === stages.length && codes.every((code) => code === 0);
+      resolve({
+        ok,
+        exitCode: typeof lastCode === 'number' ? lastCode : null,
+        signal: null,
+        stdout: Buffer.concat(outChunks).toString('utf8'),
+        stderr: Buffer.concat(errChunks).toString('utf8'),
+        truncated,
+        timedOut,
+        durationMs: Math.max(0, clock.now() - startedAt),
+        sandbox: 'bwrap',
+        pipeline: true,
+      });
+    };
+
+    const fail = (error) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      killAll();
+      reject(
+        new SecurityError('spawn', `沙箱管道执行失败: ${/** @type {Error} */ (error).message}`, {
+          cause: error,
+        }),
+      );
+    };
+
+    try {
+      for (let index = 0; index < stages.length; index += 1) {
+        const isLast = index === stages.length - 1;
+        const args = buildBwrapArgs({ argv: stages[index], cwd, lang });
+        const child = spawnImpl('bwrap', args, {
+          detached: true,
+          env,
+          stdio: [index === 0 ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+        });
+        children.push(child);
+
+        // 连接上一段 stdout → 当前段 stdin（不依赖 Stream.pipe，便于测试桩）。
+        if (index > 0) {
+          const previous = children[index - 1];
+          const stdin = child.stdin;
+          previous.stdout?.on('data', (chunk) => {
+            try {
+              stdin?.write?.(chunk);
+            } catch {
+              // 下游提前退出（EPIPE）：忽略，由 close 结果判定。
+            }
+          });
+          previous.on('close', () => {
+            try {
+              stdin?.end?.();
+            } catch {
+              // 已关闭。
+            }
+          });
+        }
+
+        child.stdout?.on('data', (chunk) => {
+          if (settled) {
+            return;
+          }
+          if (isLast) {
+            outBytes = appendLimited(outChunks, chunk, outBytes);
+          }
+          // 中间段的 stdout 已在上面转发给下一段 stdin，不缓存。
+        });
+        child.stderr?.on('data', (chunk) => {
+          if (settled) {
+            return;
+          }
+          errBytes = appendLimited(errChunks, chunk, errBytes);
+        });
+        child.on('error', (error) => {
+          if (timedOut) {
+            return;
+          }
+          fail(error);
+        });
+        child.on('close', (code) => {
+          if (settled) {
+            return;
+          }
+          codes[index] = typeof code === 'number' ? code : null;
+          closedCount += 1;
+          if (closedCount === stages.length) {
+            finish();
+          }
+        });
+      }
+
+      timer = clock.setTimeout(() => {
+        timedOut = true;
+        killAll();
+      }, timeoutMs);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+
   });
 }

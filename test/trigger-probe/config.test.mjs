@@ -31,6 +31,11 @@ const shellConfig = (config = {}) => ({ kind: 'shell', command: 'uptime', ...con
 /** @param {object} config */
 const webConfig = (config = {}) => ({ kind: 'web', url: 'https://example.com/health', ...config });
 
+test('B13: shell command 支持简单管道（逐段白名单由 B03 校验）', () => {
+  validate('shell', shellConfig({ command: "uptime | awk '{print $1}'" }))
+  assertInvalid('shell', shellConfig({ command: 'uptime; rm -rf /' }))
+})
+
 // ---- 类型声明 ----
 
 test('B13: shell/web 触发器分别声明自己的触发类型', () => {

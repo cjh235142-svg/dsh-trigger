@@ -52,7 +52,11 @@ test('B03 preflight: shell 命令命中白名单 token 前缀 → ok，且不 sp
   const { security, spawnImpl } = await makeSecurity(t);
 
   const ok = security.checkShellCommand({ command: 'systemctl is-active nginx' });
-  assert.deepEqual(ok, { ok: true, argv: ['systemctl', 'is-active', 'nginx'] });
+  assert.deepEqual(ok, {
+    ok: true,
+    argv: ['systemctl', 'is-active', 'nginx'],
+    stages: [['systemctl', 'is-active', 'nginx']],
+  });
   // 仅自检一次；预检本身不执行命令。
   assert.equal(spawnImpl.execs().length, 0);
 });

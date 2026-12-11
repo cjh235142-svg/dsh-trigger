@@ -7,7 +7,7 @@
 
 import { StoreError } from '../core/errors.js';
 import { TriggerCoreError } from '../trigger-core/errors.js';
-import { parseCommand } from '../security/shell.js';
+import { parsePipeline } from '../security/shell.js';
 
 /** 本探针声明的触发类型。 */
 export const SHELL_TRIGGER_TYPE = 'shell';
@@ -32,7 +32,7 @@ export function validateShellFields(config) {
     throw invalidConfig('shell 探针: command 必须是非空字符串');
   }
   try {
-    parseCommand(config.command);
+    parsePipeline(config.command);
   } catch (error) {
     throw invalidConfig(
       `shell 探针: command 解析失败（${/** @type {Error} */ (error).message}）`,

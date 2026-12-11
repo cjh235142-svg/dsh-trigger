@@ -139,6 +139,7 @@
 | `once` | ✓ | ✓ | 命中一次后停止轮询并删除任务，缺省 `false` |
 | `burst` | ✓ | ✓ | 命中后进入更短间隔的突发窗口（`intervalMs`/`windowMs`） |
 
+- **管道**（shell）：只支持 `|`，例如 `uptime | awk '{print $1}'`；由插件按段 spawn 连接（不经过 shell），**每一段都必须命中 shell 白名单（token 前缀）**；不支持重定向、`&&`、`$()`、变量展开、子 shell。
 - 默认 condition：shell `exitCode === 0 && !timedOut`；web `2xx && !timedOut`。
 - 轮询不重叠（同一任务同时最多一个探针在飞）；探针失败/超时只记录并继续下一轮。
 - **创建期可运行性预检**（启用状态）：命令不在白名单、bwrap 沙箱不可用、web URL 被静态 SSRF 拦截 → 直接拒绝创建并提示修复方式；`available:false` 草稿不预检。

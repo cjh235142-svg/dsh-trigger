@@ -353,7 +353,7 @@ export function createDefinitions(options) {
               + 'after → delayMs（会话级单等待槽，通常改用 trigger_delay；直接建 after 与 trigger_delay 共享该槽）；'
               + 'periodic → intervalMs（必填；从创建时刻起算间隔，不按整点对齐，如 10 分钟 = 600000、1 小时 = 3600000；可加 jitterMs 或 random 分布：{kind:"uniform",minMs,maxMs} / {kind:"normal",meanMs,stddevMs} / {kind:"exponential",meanMs}）；'
               + 'cron → expression（5 段：分 时 日 月 周，周 0/7=周日、1=周一；支持 *、数字、范围 a-b、列表 a,b、步长 /n，如 "30 9 * * 1-5" 表示工作日 09:30）；'
-              + 'shell → command（必填；直接执行「程序 + 参数」，不经 shell，不支持管道 |、重定向、&& 等 shell 语法；须已在 shell 白名单）、intervalMs?、cwd?、timeoutMs?、condition?、once?、burst?；'
+              + 'shell → command（必填；直接执行「程序 + 参数」，不经 shell；支持简单管道 |（每一段都要命中 shell 白名单），不支持重定向/&&/$()/变量展开/子 shell；白名单命中看每段 token 前缀）、intervalMs?、cwd?、timeoutMs?、condition?、once?、burst?；'
               + 'web → url（必填；须已在 web 白名单）、intervalMs?、timeoutMs?、maxBytes?、condition?、once?；'
               + 'event → events（监听名只写在这里；裸名如 ["deploy_done"] 表示当前会话，跨作用域写 ["global/deploy_done"] 或 ["<sessionId>/deploy_done"]，名字不能含 "-"）；'
               + 'variable → name（变量名，裸名=当前会话）。'

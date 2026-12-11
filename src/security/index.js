@@ -16,7 +16,13 @@ import { systemClock } from '../core/clock.js';
 import { SecurityError } from './errors.js';
 import { clampShellOutputBytes, clampTimeout, clampWebMaxBytes } from './limits.js';
 import { createPolicyStore, validatePolicyPatch } from './policy.js';
-import { executeSandboxed, matchCommand, minimalEnv, parseCommand } from './shell.js';
+import {
+  executePipeline,
+  executeSandboxed,
+  matchCommand,
+  minimalEnv,
+  parsePipeline,
+} from './shell.js';
 import { matchesWebWhitelist, staticHostBlockReason, validateUrl } from './url.js';
 import { performFetch } from './web.js';
 
@@ -296,15 +302,21 @@ export function createSecurity(options = {}) {
     if (!isPlainObject(request)) {
       throw invalidInput('checkShellCommand: request 必须是对象');
     }
-    const argv = parseCommand(request.command);
+    const stages = parsePipeline(request.command);
+    const argv = stages[0];
     const sandboxUnavailable = opened && sandboxStatus !== 'bwrap';
     const snapshot = policyStore.getCompiled();
-    if (!matchCommand(argv, snapshot.shellTokens)) {
+    const unmatched = stages.findIndex((stage) => !matchCommand(stage, snapshot.shellTokens));
+    if (unmatched !== -1) {
+      const program = stages[unmatched][0];
       return {
         ok: false,
         code: 'not-whitelisted',
-        message: `命令不在 shell 白名单内: ${argv[0]}`,
+        message: stages.length === 1
+          ? `命令不在 shell 白名单内: ${program}`
+          : `管道第 ${unmatched + 1} 段命令不在 shell 白名单内: ${program}`,
         argv: [...argv],
+        stages: stages.map((stage) => [...stage]),
         // 双重失败时把沙箱状态也带出去，避免用户按提示改完白名单才发现沙箱也不可用。
         sandboxUnavailable,
       };
@@ -321,7 +333,7 @@ export function createSecurity(options = {}) {
         sandboxUnavailable: true,
       };
     }
-    return { ok: true, argv: [...argv] };
+    return { ok: true, argv: [...argv], stages: stages.map((stage) => [...stage]) };
   }
 
   /**
@@ -366,12 +378,13 @@ export function createSecurity(options = {}) {
     if (!isPlainObject(request)) {
       throw invalidInput('runShell: request 必须是对象');
     }
-    const argv = parseCommand(request.command);
+    const stages = parsePipeline(request.command);
     if (request.cwd !== undefined && typeof request.cwd !== 'string') {
       throw invalidInput('runShell: cwd 必须是字符串');
     }
     return {
-      argv,
+      stages,
+      argv: stages[0],
       cwd: /** @type {string | undefined} */ (request.cwd),
       timeoutMs: clampTimeout(request.timeoutMs),
       maxOutputBytes: clampShellOutputBytes(request.maxOutputBytes),
@@ -420,10 +433,16 @@ export function createSecurity(options = {}) {
     }
 
     const snapshot = policyStore.getCompiled();
-    if (!matchCommand(parsed.argv, snapshot.shellTokens)) {
+    const unmatched = parsed.stages.findIndex(
+      (stage) => !matchCommand(stage, snapshot.shellTokens),
+    );
+    if (unmatched !== -1) {
+      const program = parsed.stages[unmatched][0];
       throw new SecurityError(
         'not-whitelisted',
-        `命令不在 shell 白名单内: ${parsed.argv[0]}`,
+        parsed.stages.length === 1
+          ? `命令不在 shell 白名单内: ${program}`
+          : `管道第 ${unmatched + 1} 段命令不在 shell 白名单内: ${program}`,
       );
     }
     if (sandboxStatus !== 'bwrap') {
@@ -436,10 +455,21 @@ export function createSecurity(options = {}) {
     }
 
     const cwd = await resolveCwd(parsed.cwd);
-    return executeSandboxed({
+    if (parsed.stages.length === 1) {
+      return executeSandboxed({
+        spawnImpl,
+        clock: normalizedClock,
+        argv: parsed.stages[0],
+        cwd,
+        timeoutMs: parsed.timeoutMs,
+        maxOutputBytes: parsed.maxOutputBytes,
+        lang: process.env.LANG,
+      });
+    }
+    return executePipeline({
       spawnImpl,
       clock: normalizedClock,
-      argv: parsed.argv,
+      stages: parsed.stages,
       cwd,
       timeoutMs: parsed.timeoutMs,
       maxOutputBytes: parsed.maxOutputBytes,

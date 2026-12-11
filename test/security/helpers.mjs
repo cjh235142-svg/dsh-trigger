@@ -233,6 +233,16 @@ export function createSpawnMock(options = {}) {
     child.stdout.destroy = () => {};
     child.stderr = new EventEmitter();
     child.stderr.destroy = () => {};
+    // 管道测试需要 stdin：记录写入内容，便于断言上一段 stdout 被转发。
+    child.stdin = new EventEmitter();
+    child.stdin.chunks = [];
+    child.stdin.write = (chunk) => {
+      child.stdin.chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      return true;
+    };
+    child.stdin.end = () => {
+      child.stdin.ended = true;
+    };
     const record = { command, args, options: spawnOptions, child, killed: [] };
     child.kill = (signal) => {
       record.killed.push(signal);

@@ -16,13 +16,15 @@
 
 ### 命令解析（不经过 shell）
 
-- 命令字符串由插件自己解析成 argv：支持单/双引号（引号内空格不分割），**不支持**未加引号的 shell 控制字符 `; & | > < \` $ ( ) { }` 与换行/控制字符（直接拒绝）。
-- 没有 glob、管道、重定向、变量展开、命令替换。
-- `argv[0]` 必须命中 **shell 命令白名单**（token 前缀匹配）：白名单项是"命令 token 序列的前缀"。
+- 命令字符串由插件自己解析成 argv：支持单/双引号（引号内空格不分割）；**唯一允许的 shell 元字符是未加引号的 `|`（简单管道）**，其余 `; & > < \` $ ( ) { }` 与换行/控制字符一律拒绝。
+- 管道按 `|` 拆成多段 argv，由插件逐段 spawn 并用 stdio 连接，不经过 shell；每一段都必须命中 shell 白名单。没有 glob、重定向、变量展开、命令替换、`&&`、子 shell。
+- 每一段的 `argv[0]` 必须命中 **shell 命令白名单**（token 前缀匹配）：白名单项是"该段命令 token 序列的前缀"。
 
 ```text
 白名单 ["df"]            → df -h ✅   dfx ❌
 白名单 ["systemctl is-active"] → systemctl is-active nginx ✅   systemctl status nginx ❌
+白名单 ["uptime", "awk '{print $1}'"] → uptime | awk '{print $1}' ✅
+白名单 ["uptime"]        → uptime | awk '{print $1}' ❌（第 2 段未命中）
 ```
 
 ### 沙箱执行
