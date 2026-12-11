@@ -11,6 +11,7 @@
  * 只是 advisory lock，不处理临界区竞态；目标是让"第二个实例"在启动时就报错而不是静默删数据。
  */
 
+import { readFileSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
@@ -32,6 +33,34 @@ function isProcessAlive(pid) {
   } catch (error) {
     // EPERM：进程存在但无权限发信号，仍视为存活。
     return error !== null && typeof error === 'object' && error.code === 'EPERM';
+  }
+}
+
+/**
+ * 读取 `/proc/<pid>/stat` 的 starttime（第 22 字段）。
+ *
+ * 用同一个 pid 的启动时间判断“是不是同一个进程”，可同时解决 pid 复用与
+ * PID 命名空间错位（例如 bwrap 内记录的是命名空间 pid）导致的误判。
+ * 非 Linux/读取失败 → null。
+ *
+ * @param {number} pid
+ * @returns {string | null}
+ */
+function readPidStart(pid) {
+  if (process.platform !== 'linux') {
+    return null;
+  }
+  try {
+    const text = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const end = text.lastIndexOf(')');
+    if (end < 0) {
+      return null;
+    }
+    // comm 之后从 state(3) 开始；starttime 是整行第 22 字段 → 下标 19。
+    const fields = text.slice(end + 1).trim().split(/\s+/);
+    return fields[19] ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -77,7 +106,20 @@ export async function acquireInstanceLock(options) {
 
   const existing = await readLock(file);
   const existingPid = existing?.pid;
-  if (Number.isSafeInteger(existingPid) && existingPid !== process.pid && isProcessAlive(existingPid)) {
+  const existingStart = existing?.pidStart;
+  let existingAlive = false;
+  if (Number.isSafeInteger(existingPid) && existingPid !== process.pid) {
+    if (existingStart !== undefined && existingStart !== null) {
+      const currentStart = readPidStart(existingPid);
+      existingAlive = currentStart !== null && String(currentStart) === String(existingStart);
+    } else if (process.platform === 'linux') {
+      // 旧锁（无 pidStart）在 Linux 上无法可靠区分同 namespace/陈旧进程，按陈旧处理。
+      existingAlive = false;
+    } else {
+      existingAlive = isProcessAlive(existingPid);
+    }
+  }
+  if (existingAlive) {
     throw new StoreError(
       'storage-error',
       `dsh-trigger: 存储根 ${root} 正被另一个 DSH 进程（pid=${existingPid}）使用。`
@@ -88,6 +130,7 @@ export async function acquireInstanceLock(options) {
 
   const payload = {
     pid: process.pid,
+    pidStart: readPidStart(process.pid),
     startedAt: clock.now(),
     pluginVersion: pluginVersion ?? null,
   };

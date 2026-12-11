@@ -5,6 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -37,10 +38,21 @@ test('instance-lock: 获取/释放/同 pid 重入', async (t) => {
   await third.close()
 })
 
+/** @param {number} pid */
+function startOf(pid) {
+  const text = readFileSync(`/proc/${pid}/stat`, 'utf8')
+  const end = text.lastIndexOf(')')
+  return text.slice(end + 1).trim().split(/\s+/)[19]
+}
+
 test('instance-lock: 存活的其它 pid → 装配失败并提示隔离 DSH_HOME', async (t) => {
+  if (process.platform !== 'linux') {
+    t.skip('pidStart 校验只在 Linux 下生效')
+    return
+  }
   const root = await makeRoot(t)
   const lockFile = path.join(root, '.instance-lock.json')
-  await writeFile(lockFile, `${JSON.stringify({ pid: process.ppid, startedAt: 0 })}\n`)
+  await writeFile(lockFile, `${JSON.stringify({ pid: process.ppid, pidStart: startOf(process.ppid), startedAt: 0 })}\n`)
 
   await assert.rejects(
     acquireInstanceLock({ root, clock }),
