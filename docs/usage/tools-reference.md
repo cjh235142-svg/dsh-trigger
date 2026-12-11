@@ -30,6 +30,8 @@
 - `filter` 是插件自带的轻量表达式（不是 JS）：`&& || !`、比较、算术、括号；内置函数 `len/lower/upper/trim/contains/startsWith/endsWith/number/string/isNone/abs/min/max`；不支持 `obj.method()`、数组下标 `[i]`、模板字符串。编译错误会返回位置、源码指针与函数提示。
 - `actions` 每项用 `kind` 区分：`sendPrompt`（必填 `template`，正文放 template 不是 prompt）、`sendEvent`（必填 `event`；会话任务只能发本会话事件，发 `global/` 需全局任务并授权）、`sentEventPool`（必填 `pool`，可选 `count`）、`setVar`（必填 `name` + `expression`）、`expression`（必填 `source`）。非法的 `kind`/缺字段会返回带“可用 kind + 正确形状 + 收到的键”的 `invalid-input`。
 - `maxPerDay`/`maxTotal` 只统计真正执行动作的 `executed`，`skipped`/`delayed` 不占额度。
+- 变量不存在时表达式读到 None，None 参与运算/比较仍得 None（不自动当 0）；计数类赋值先 `trigger_var set` 初始化。
+- 创建/更新返回的 `actionConfig` 是渲染后的表达式源码（`days = days + 1; sendEvent("x"); sendPrompt("y")`），不是 JSON 数组。
 - `deliveryHint` 缺省 `true`（模型收到围栏 + 正文）；要正文逐字一致设为 `false`。
 - 创建**启用状态**的 shell/web 探针会先做可运行性预检；`available:false` 草稿不预检。
 - 全局任务不能 `sendPrompt`。
@@ -80,7 +82,7 @@
 
 - `get`：读单个（不存在 `value:null`）。
 - `list`：列可见变量（名字带作用域前缀）；缺省合并 global（需授权），`includeGlobal:false` 只列当前会话（免授权）。
-- `set`：写变量（`name`+`value` 必填；`value:null` 删除）；值只允许标量。手动 `set` 不会触发 variable 触发器；验证变量型任务用 `trigger_simulate` 的 `variable` 参数。
+- `set`：写变量（`name`+`value` 必填；`value:null` 删除）；值只允许标量。手动 `set` 不会触发 variable 触发器；验证变量型任务用 `trigger_simulate` 的 `variable` 参数。返回形状：`get`/`list` 给裸名 + `fullName`，`set` 给实际写入的完整名（`name` 即 `fullName`）。
 - 手动 `set` **不会**触发 `variable` 触发器（变量事件只在任务动作链内产生）。
 
 ### `trigger_pool`

@@ -335,13 +335,17 @@ export function createDefinitions(options) {
             description:
               '动作数组，按顺序执行；每个动作用 kind 区分：'
               + '{"kind":"sendPrompt","template":"提醒正文"}（正文放 template，不是 prompt）／'
-              + '{"kind":"sendEvent","event":"事件名"}（会话任务只能发 <当前会话>/... 或无前缀裸名，会自动补当前会话；'
+              + '{"kind":"sendEvent","event":"事件名"}（会话任务只能发 <当前会话>/... 或无前缀裸名，裸名会自动补当前会话；'
               + '发 global/... 必须以 scope=global 建任务并授权）／'
               + '{"kind":"sentEventPool","pool":"池名","count":2}（count 可选）／'
               + '{"kind":"setVar","name":"变量名","expression":"counter + 1"}／'
               + '{"kind":"expression","source":"任意动作表达式源码"}。'
               + '例：actions:[{"kind":"sendPrompt","template":"该提交工时了"}]。'
-              + 'setVar 的 expression 与 expression 的 source 用同一套表达式语言（语法见 filter 参数说明）。',
+              + 'setVar 的 expression 与 expression 的 source 用同一套表达式语言（语法见 filter 参数说明）；'
+              + '变量不存在时读作 None，None 参与运算/比较仍得 None（不自动当 0），计数类赋值可先用 trigger_var set 初始化。'
+              + '创建/更新返回的 actionConfig 是渲染后的表达式源码（如 days = days + 1; sendEvent("x"); sendPrompt("y")），不是 JSON 数组；'
+              + '完整示例：actions:[{"kind":"setVar","name":"days","expression":"days + 1"},'
+              + '{"kind":"sendEvent","event":"day_tick"},{"kind":"sendPrompt","template":"新的一天"}]',
           },
           delayMs: {
             type: 'integer',
@@ -462,7 +466,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_get',
         description:
-          '查看任务，确认是否存在、配置是否正确：省略 taskId 返回任务列表（可按是否启用、触发类型过滤并分页）；提供 taskId 返回单条详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、执行计数 state、下次触发时间 nextAt/nextAtLocal）。nextAt 为 null 表示当前没有排期：事件/变量型任务、一次性任务已触发、或任务停用。',
+          '查看任务，确认是否存在、配置是否正确：省略 taskId 返回任务列表（可按是否启用、触发类型过滤并分页）；提供 taskId 返回单条详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、执行计数 state、下次触发时间 nextAt/nextAtLocal）。nextAt 是下一次排期（定时任务今天该时刻已过则顺延到明天）；nextAt 为 null 表示当前没有排期：事件/变量型任务、一次性任务已触发、或任务停用。actionConfig 是渲染后的表达式源码，不是结构化 actions。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', description: '任务 id；省略=列表，提供=详情' },
@@ -591,7 +595,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_var',
         description:
-          '读写本插件自带的变量（不是系统环境变量）：任务可以在 filter/条件里读变量、在动作里用 setVar 写，用来做计数、开关、保存最近一次结果等小型状态。作用域分当前会话/全局/指定会话，跨作用域读写需要用户授权。op=get 读单个（不存在返回 null）、op=list 列出可见变量（默认合并全局）、op=set 写入（value=null 删除）。注意：手动 set 不会触发 variable 触发器（变量触发只发生在任务动作链内）；要验证变量型任务，用 trigger_simulate 的 variable 参数。',
+          '读写本插件自带的变量（不是系统环境变量）：任务可以在 filter/条件里读变量、在动作里用 setVar 写，用来做计数、开关、保存最近一次结果等小型状态。作用域分当前会话/全局/指定会话，跨作用域读写需要用户授权。op=get 读单个（不存在返回 null）、op=list 列出可见变量（默认合并全局）、op=set 写入（value=null 删除）。返回形状：get/list 给裸名 name + 完整名 fullName；set 给实际写入的完整名（name 即 fullName）。注意：手动 set 不会触发 variable 触发器（变量触发只发生在任务动作链内）；要验证变量型任务，用 trigger_simulate 的 variable 参数。',
         parameters: {
           op: {
             type: 'string',
@@ -816,7 +820,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_simulate',
         description:
-          '模拟一次任务触发（dry-run）：假设指定的任务“它的触发器现在命中”，按真实链路跑一遍 filter/次数限制/动作/链式触发，但不执行命令、不投递提示词、不写真实状态与变量、不排真实定时器、不删任务，只把标记为模拟的执行记录（顶层 simulated:true，trigger_record_list 可按来源筛选）写进运行记录，并返回链路摘要。用于“这条任务现在触发会发生什么”“改了变量/状态后会不会命中”“探针结果这样会不会触发”。根任务可以是停用的（available:false）；由它的动作产生的事件/变量会继续触发**其它已激活**任务。摘要里 fired=false 时看 skippedReason 与 stats；stats.errors>0 时看 records[].detail.error（含 code/message，如表达式求值失败）。',
+          '模拟一次任务触发（dry-run）：假设指定的任务“它的触发器现在命中”，按真实链路跑一遍 filter/次数限制/动作/链式触发，但不执行命令、不投递提示词、不写真实状态与变量、不排真实定时器、不删任务，只把标记为模拟的执行记录（顶层 simulated:true，trigger_record_list 可按来源筛选）写进运行记录，并返回链路摘要。用于“这条任务现在触发会发生什么”“改了变量/状态后会不会命中”“探针结果这样会不会触发”。根任务可以是停用的（available:false）；由它的动作产生的事件/变量会继续触发**其它已激活**任务。摘要里 fired=false 时看 skippedReason 与 stats；stats.errors>0 时看 records[].detail.error（含 code/message，如表达式求值失败）。记录里的 simulationRoot.forcedUnavailable 只表示模拟把根任务按停用态跑（为了能模拟停用任务），不代表动作被跳过。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', required: true, description: '要模拟的任务 id' },

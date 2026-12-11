@@ -247,7 +247,9 @@ function preflightTrigger(triggerManager, config) {
  * @returns {string}
  */
 function runnableErrorMessage(config, issue, mode) {
-  const action = mode === 'update' ? '保存任务修改' : '创建任务'
+  const action = mode === 'update'
+    ? '保存任务修改（这次修改未生效，任务保持原样；原为草稿仍是草稿）'
+    : '创建任务'
   const isShell = config.triggerType === 'shell'
   const isWeb = config.triggerType === 'web'
   const reason = typeof issue.message === 'string' && issue.message !== ''
