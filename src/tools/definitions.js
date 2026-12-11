@@ -298,7 +298,7 @@ export function createDefinitions(options) {
               '触发器规格（必填，字段名是 type）。各类型字段：'
               + 'at → at（"YYYY-MM-DDTHH:mm:ss" 按运行时本地时区解析，必须晚于当前时间；触发后任务自动删除）或 relativeMs（正整数毫秒，二选一；不知道当前日期时用它表达相对时间）；'
               + 'after → delayMs（会话级单等待槽，通常改用 trigger_delay；直接建 after 与 trigger_delay 共享该槽）；'
-              + 'periodic → intervalMs（必填；从创建时刻起算间隔，不按整点对齐；可加 jitterMs 或 random 分布：{kind:"uniform",minMs,maxMs} / {kind:"normal",meanMs,stddevMs} / {kind:"exponential",meanMs}）；'
+              + 'periodic → intervalMs（必填；从创建时刻起算间隔，不按整点对齐，如 10 分钟 = 600000、1 小时 = 3600000；可加 jitterMs 或 random 分布：{kind:"uniform",minMs,maxMs} / {kind:"normal",meanMs,stddevMs} / {kind:"exponential",meanMs}）；'
               + 'cron → expression（5 段：分 时 日 月 周，周 0/7=周日、1=周一；支持 *、数字、范围 a-b、列表 a,b、步长 /n，如 "30 9 * * 1-5" 表示工作日 09:30）；'
               + 'shell → command（必填；直接执行「程序 + 参数」，不经 shell，不支持管道 |、重定向、&& 等 shell 语法；须已在 shell 白名单）、intervalMs?、cwd?、timeoutMs?、condition?、once?、burst?；'
               + 'web → url（必填；须已在 web 白名单）、intervalMs?、timeoutMs?、maxBytes?、condition?、once?；'
@@ -307,13 +307,14 @@ export function createDefinitions(options) {
               + 'condition 是探针条件表达式（省略时等价 probe.ok==true）：可用 probe.*/lastProbe.*（ok/stdout/stderr/exitCode/status/body/finalUrl 等）与 time.*；语法见 filter 参数说明。'
               + '注意：这里是 type，下面的 actions 数组里用 kind。',
           },
-          name: { type: 'string', description: '任务显示名' },
+          name: { type: 'string', description: '任务显示名（可选；省略时任务没有名字，列表里显示空。可含中文/空格/括号）' },
           events: {
             type: 'array',
             items: { type: 'string' },
             description:
               '给非 event 型触发器额外监听的事件（与时间/探针触发并存）；type=event 时请改用 trigger.events，'
-              + '此顶层 events 在该类型下不生效。名字只能用字母/数字/下划线/点，以字母或下划线开头，不能含 "-"；'
+              + '此顶层 events 在该类型下不生效。**下面这些字符限制只针对事件名，任务名 name 不受限**：'
+              + '事件名只能用字母/数字/下划线/点，以字母或下划线开头，不能含 "-"；'
               + '裸名（如 "deploy_done"）= 当前任务作用域，跨作用域写 "global/deploy_done" 或 "<sessionId>/deploy_done"，'
               + '变量变更事件写 "var:<变量名>"。注意：名称本身是标识符，需求里的 "deploy-done" 应写成 "deploy_done"。',
           },
@@ -389,7 +390,7 @@ export function createDefinitions(options) {
             description: '延迟毫秒数；实际排期限制在 1 秒 ~ 365 天之间',
           },
           prompt: { type: 'string', description: '唤醒提示词；缺省使用内置文案' },
-          name: { type: 'string', description: '任务显示名' },
+          name: { type: 'string', description: '任务显示名（可选；省略时任务没有名字，列表里显示空。可含中文/空格/括号）' },
           filter: { type: 'string', description: '过滤表达式源码（可选）' },
         },
         output: JSON_OUTPUT,
@@ -409,7 +410,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_update',
         description:
-          '修改一条已有任务：触发方式、过滤条件、动作、启停等。全量替换语义：内部先读出当前任务，用 patch 覆盖指定字段后整体校验保存；只需提供要改的字段，提供 trigger 时需给出该触发方式的完整配置（字段名同 trigger_create）。改 actions 时同样用 kind + 各 kind 字段（sendPrompt 的正文是 template）；探针任务在 shell 命令/web URL 变化或从停用改为启用时会重新检查白名单/沙箱，不满足会被拒绝；只改名/停用/改过滤不受白名单影响。',
+          '修改一条已有任务：触发方式、过滤条件、动作、启停等。全量替换语义：内部先读出当前任务，用 patch 覆盖指定字段后整体校验保存；只需提供要改的字段（例如只给 patch.name 时触发器、过滤与动作保持原样，仅 version+1），提供 trigger 时需给出该触发方式的完整配置（字段名同 trigger_create）。改 actions 时同样用 kind + 各 kind 字段（sendPrompt 的正文是 template）；探针任务在 shell 命令/web URL 变化或从停用改为启用时会重新检查白名单/沙箱，不满足会被拒绝；只改名/停用/改过滤不受白名单影响。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', required: true, description: '任务 id' },
@@ -595,7 +596,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_var',
         description:
-          '读写本插件自带的变量（不是系统环境变量）：任务可以在 filter/条件里读变量、在动作里用 setVar 写，用来做计数、开关、保存最近一次结果等小型状态。作用域分当前会话/全局/指定会话，跨作用域读写需要用户授权。op=get 读单个（不存在返回 null）、op=list 列出可见变量（默认合并全局）、op=set 写入（value=null 删除）。返回形状：get/list 给裸名 name + 完整名 fullName；set 给实际写入的完整名（name 即 fullName）。注意：手动 set 不会触发 variable 触发器（变量触发只发生在任务动作链内）；要验证变量型任务，用 trigger_simulate 的 variable 参数。',
+          '读写本插件自带的变量（不是系统环境变量）：任务可以在 filter/条件里读变量、在动作里用 setVar 写，用来做计数、开关、保存最近一次结果等小型状态。作用域分当前会话/全局/指定会话，跨作用域读写需要用户授权。op=get 读单个（不存在返回 null）、op=list 列出可见变量（默认合并全局）、op=set 写入（value=null 删除）。计数器类变量首次使用前先 set 初始化（如 0），否则任务里的 x + 1 恒为 None。返回形状：get/list 给裸名 name + 完整名 fullName；set 给实际写入的完整名（name 即 fullName）。注意：手动 set 不会触发 variable 触发器（变量触发只发生在任务动作链内）；要验证变量型任务，用 trigger_simulate 的 variable 参数。',
         parameters: {
           op: {
             type: 'string',
