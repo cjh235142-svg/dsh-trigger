@@ -176,7 +176,7 @@ export function validateTaskConfig(config) {
       const detail = error instanceof Error && error.message !== '' ? `（${error.message}）` : '';
       throw invalidInput(
         `task config.triggerEvents[${index}] 不是合法触发事件名: ${String(event)}${detail}；`
-          + '名字只能用字母/数字/下划线/点且以字母或下划线开头，不能含 "-"',
+          + '名字只能用字母/数字/下划线/点/连字符，且以字母或下划线开头（变量名不允许 "-"）',
         { cause: error },
       );
     }

@@ -3,7 +3,7 @@
 本文记录 **dsh-trigger 插件版本 ↔ DeepSeek Harness（DSH）版本**的兼容关系，以及升级/复验方法。
 
 - 最后核对：**2026-12-11**（本机 web profile，`link:` 安装）
-- 插件版本：`0.2.1`（npm 包名：`dsh-trigger-task`；入口 id：`dsh-trigger-task`）
+- 插件版本：`0.2.2`（npm 包名：`dsh-trigger-task`；入口 id：`dsh-trigger-task`）
 - 本文只覆盖 Host 插件；浏览器端 bundle 的入口装饰在 DSH Web 版本变化时可能受影响，见下方"残余风险"。
 
 ## 兼容矩阵
@@ -23,7 +23,7 @@
 **方法**：在 scratch 中安装 alpha 的 6 个宿主包（`schemastery@3.20.0-alpha.3`、`cordis@4.2.0-alpha.3`、`dsh-tools/dsh-llm/dsh-home-paths/dsh-typert-protocol@0.2.3-alpha.4`），临时把本仓库 `node_modules/@deepseek-ai/*` 指向 alpha 后：
 
 - `import('./src/entry/index.js')` 成功（`name/inject/Config/apply` 正常）；
-- 全量测试 **1989/1989 通过**（0.2.1 时点）
+- 全量测试 **1999/1999 通过**（0.2.2 时点）
 - 用 alpha 的 `defineTool` 实际校验当时的 9 个工具定义：**9/9 被接受**（0.2.0 新增 `trigger_simulate`，未单独在 alpha 上复验）；
 - 测试后软链已恢复，运行中的 dsh-web 未受影响。
 

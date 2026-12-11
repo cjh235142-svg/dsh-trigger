@@ -135,7 +135,7 @@ function assertTriggerEvents(events, label) {
     if (!isTriggerEventName(event)) {
       throw invalidInput(
         `${label}[${index}] 不是合法触发事件名: ${event}`
-        + '（名字只能用字母/数字/下划线/点，且以字母或下划线开头，不能含 "-"；'
+        + '（事件名可用字母/数字/下划线/点/连字符，且以字母或下划线开头；'
         + '裸名=当前任务作用域，如 "deploy_done"；跨作用域写成 "global/<name>" 或 "<sessionId>/<name>"）',
       )
     }
@@ -383,7 +383,9 @@ function renderAction(action, { sessionId, index }) {
       `actions[${index}] 必须是 plain object（收到：${Array.isArray(action) ? 'array' : typeof action}）`,
     )
   }
-  switch (action.kind) {
+  // 同时接受 `kind` 与 `type`（模型常把动作类型写成 trigger 风格的 type）；`kind` 优先。
+  const actionKind = action.kind ?? action.type
+  switch (actionKind) {
     case 'sendPrompt': {
       if (sessionId === null) {
         throw invalidInput('全局任务不支持 sendPrompt（没有可交付的会话）')
@@ -445,7 +447,8 @@ function renderAction(action, { sessionId, index }) {
         .map(([kind, shape]) => `${kind} ${shape}`)
         .join('；')
       throw invalidInput(
-        `actions[${index}] 的 kind 无效（收到 ${String(action.kind)}）。可用 kind：${kinds}。注意：trigger 用 type 字段，actions 用 kind 字段；${receivedKeys(action)}`,
+        `actions[${index}] 的 kind 无效（收到 ${String(actionKind)}）。可用 kind：${kinds}。`
+          + `注意：trigger 用 type，actions 用 kind（也接受 type 作为别名）；${receivedKeys(action)}`,
       )
     }
   }

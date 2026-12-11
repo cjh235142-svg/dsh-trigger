@@ -101,7 +101,7 @@ test('B18 §10-8: op=set → var.set 命令（含可选 taskId），返回完整
   assert.deepEqual(commandsOf(h.inbox), [
     { kind: 'var.set', sessionId: SESS, taskId: 't-1', name: 'x', value: 5 },
   ])
-  assert.deepEqual(result, { ok: true, name: `${SESS}/x`, value: 5 })
+  assert.deepEqual(result, { ok: true, name: 'x', fullName: `${SESS}/x`, value: 5 })
   // 写操作不调用 ensureScope。
   assert.deepEqual(h.lifecycle.ensureScopeCalls, [])
 })
@@ -117,7 +117,7 @@ test('B18 §10-8: op=set value=null 表示删除（原样投递）', async () =>
   assert.deepEqual(commandsOf(h.inbox), [
     { kind: 'var.set', sessionId: SESS, name: 'x', value: null },
   ])
-  assert.deepEqual(result, { ok: true, name: `${SESS}/x`, value: null })
+  assert.deepEqual(result, { ok: true, name: 'x', fullName: `${SESS}/x`, value: null })
 })
 
 test('B18 §10-8: 未知 op / 缺必填 / 非法值 → invalid-input', async () => {

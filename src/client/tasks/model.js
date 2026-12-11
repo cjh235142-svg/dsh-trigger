@@ -222,16 +222,21 @@ function isValidAssignTarget(value) {
 
 /**
  * Mirror of the Host's trigger-event-name rules (bare name, bare `var:name`,
- * or `<scope>/<name>`; `sys/var:` is rejected).
+ * or `<scope>/<name>`; `sys/var:` is rejected; event names allow `-`).
  *
  * @param {string} value
  * @returns {boolean}
  */
+function isValidEventRemainder(value) {
+  if (!/^[A-Za-z_][0-9A-Za-z._-]*$/.test(value)) return false
+  return !value.endsWith('.') && !value.includes('..')
+}
+
 function isValidEventName(value) {
   if (typeof value !== 'string' || value === '' || /\s/.test(value)) return false
   if (!value.includes('/')) {
     if (value.startsWith('var:')) return isValidVarName(value.slice(4))
-    return isValidVarName(value)
+    return isValidEventRemainder(value)
   }
   const slash = value.indexOf('/')
   const scope = value.slice(0, slash)
@@ -239,7 +244,7 @@ function isValidEventName(value) {
   if (remainder.includes('/')) return false
   if (!/^[A-Za-z0-9_][0-9A-Za-z_.-]*$/.test(scope)) return false
   if (remainder.startsWith('var:')) return scope !== 'sys' && isValidVarName(remainder.slice(4))
-  return isValidVarName(remainder)
+  return isValidEventRemainder(remainder)
 }
 
 /**

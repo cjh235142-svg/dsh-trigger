@@ -24,7 +24,7 @@
   - `cron`：`expression`，5 段（分 时 日 月 周；周 0/7=周日、1=周一；支持 `*`、数字、范围、列表、步长）。
   - `shell`：`command`（直接执行程序+参数，**不经 shell**，不支持管道/重定向/`&&`）、`intervalMs?`、`cwd?`、`timeoutMs?`、`condition?`、`once?`、`burst?`。
   - `web`：`url`、`intervalMs?`、`timeoutMs?`、`maxBytes?`、`condition?`、`once?`。
-  - `event`：`events`（监听名只写这里；裸名=当前任务作用域，跨作用域写 `global/<name>` 或 `<sessionId>/<name>`，名字只能字母/数字/下划线/点、不能含 `-`）。
+  - `event`：`events`（监听名只写这里；裸名=当前任务作用域，跨作用域写 `global/<name>` 或 `<sessionId>/<name>`；事件名可用字母/数字/下划线/点/连字符，如 `deploy-done`；变量名仍不允许 `-`）。
   - `variable`：`name`（变量名；变更后的新值在 filter/动作里用变量名读取）。
 - `condition` 是探针条件表达式（省略时等价 `probe.ok == true`），可用 `probe.*`/`lastProbe.*`（`ok/stdout/stderr/exitCode/status/body/finalUrl` 等）与 `time.*`。
 - `filter` 是插件自带的轻量表达式（不是 JS）：`&& || !`、比较、算术、括号；内置函数 `len/lower/upper/trim/contains/startsWith/endsWith/number/string/isNone/abs/min/max`；不支持 `obj.method()`、数组下标 `[i]`、模板字符串。编译错误会返回位置、源码指针与函数提示。
@@ -35,7 +35,8 @@
 - `deliveryHint` 缺省 `true`（模型收到围栏 + 正文）；要正文逐字一致设为 `false`。
 - 创建**启用状态**的 shell/web 探针会先做可运行性预检；`available:false` 草稿不预检。
 - 全局任务不能 `sendPrompt`。
-- 返回 `{ ok:true, task: TaskView }`。
+- 返回 `{ ok:true, task, triggerConfig, deliveryHint, resolvedTriggerEvents?, nextAt, nextAtLocal, warnings? }`：`resolvedTriggerEvents` 是展开后的完整事件名，`nextAt` 为下一次排期，`warnings` 在任务没有 actions 时提示不会产生效果。
+- 动作数组每项的类型字段是 `kind`，同时也接受 `type` 作为别名；其他字段不变。
 
 ```jsonc
 { "trigger": { "type": "cron", "expression": "0 9 * * 1-5" },
@@ -68,7 +69,7 @@
 
 查询任务。参数：`taskId?`、`scope?`、`availableOnly?`、`triggerType?`、`limit?`（默认 50，范围 1~200）、`offset?`。
 
-- 省略 `taskId`：列表（按 taskId 排序；可按是否启用、触发类型过滤）。
+- 省略 `taskId`：列表（按 taskId 排序；可按是否启用、触发类型过滤；每条带 `actionConfig` 摘要与 `nextAt`/`nextAtLocal`）。
 - 提供 `taskId`：详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、`state` 执行计数、`nextAt`/`nextAtLocal` 下次触发时间）。`nextAt:null` 表示当前没有排期（事件/变量型、一次性已触发、或任务停用）。
 - 返回 `{ ok:true, items, total, hasMore }` 或 `{ ok:true, task }`；详情不存在 → `not-found`。
 

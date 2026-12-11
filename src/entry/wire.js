@@ -37,6 +37,7 @@ import { createProbeTriggers } from '../trigger-probe/index.js';
 import { createTimeTriggers } from '../trigger-time/index.js';
 import { createChangeNotifier } from './changes.js';
 import { resolveRuntimeConfig } from './config.js';
+import { acquireInstanceLock } from './instance-lock.js';
 import { createSessionDelivery } from './delivery.js';
 import {
   createHostEvents,
@@ -334,6 +335,18 @@ export async function createRuntime(options = {}) {
   logger.info(`dsh-trigger: 装配开始（root=${config.root}）`);
 
   try {
+    // 同一 storage root 只允许一个存活实例；第二个实例在启动时直接失败，
+    // 避免它的孤儿会话清理删掉另一个 profile 的会话数据。
+    const instanceLock = track(
+      'instanceLock',
+      await acquireInstanceLock({
+        root: config.root,
+        clock,
+        logger,
+        pluginVersion: PLUGIN_VERSION,
+      }),
+    );
+    void instanceLock;
     // B00 日历：失败只降级（无运行时节假日数据）。
     const calendar = track(
       'calendar',

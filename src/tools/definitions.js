@@ -26,6 +26,7 @@ import {
   success,
 } from './results.js'
 import { callerSessionIdOf, ensureScope, resolveScope } from './scope.js'
+import { expandTriggerEventName } from '../task-model/index.js'
 import {
   applyPatch,
   assertPatch,
@@ -250,6 +251,54 @@ function detailOf(task) {
 }
 
 /**
+ * 创建成功后的补充信息：canonical triggerConfig、实际生效的 deliveryHint、
+ * 事件全名回显、下次触发时间，以及"没有动作"这类可行动提醒。
+ *
+ * 读不到刚创建的任务时保持原返回（例如 fake 存储/极端竞态），不额外报错。
+ *
+ * @param {object} result
+ * @param {{ sessionId: string | null, taskStorage: object, lifecycle: object }} deps
+ * @returns {object}
+ */
+function enrichCreatedResult(result, { sessionId, taskStorage, lifecycle }) {
+  const taskId = result?.task?.taskId
+  if (typeof taskId !== 'string') {
+    return result
+  }
+  const stored = taskStorage.getTask(sessionId, taskId)
+  if (stored === undefined || stored === null) {
+    return result
+  }
+  const config = stored.config ?? {}
+  const enriched = {
+    ...result,
+    triggerConfig: { ...(config.triggerConfig ?? {}) },
+    deliveryHint: config.deliveryHint ?? true,
+  }
+  const events = Array.isArray(config.triggerEvents) ? config.triggerEvents : []
+  if (events.length > 0) {
+    enriched.resolvedTriggerEvents = events.map((name) => {
+      try {
+        return expandTriggerEventName(sessionId, name)
+      } catch {
+        return name
+      }
+    })
+  }
+  if (config.actionConfig === null || config.actionConfig === undefined || config.actionConfig === '') {
+    enriched.warnings = ['任务没有 actions（actionConfig 为空），触发时不会产生任何效果']
+  }
+  try {
+    const nextAt = lifecycle.nextAt(taskId)
+    enriched.nextAt = nextAt
+    enriched.nextAtLocal = nextAt === null ? null : epochToLocal(nextAt, undefined)
+  } catch {
+    // 查询下次触发时间失败不影响创建结果
+  }
+  return enriched
+}
+
+/**
  * 安全策略快照 → 工具结果（三个数组整体返回）。
  *
  * @param {import('../contracts/index.js').SecurityPolicy} policy
@@ -287,7 +336,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_create',
         description:
-          '在后台创建一条自动化任务：触发条件满足时自动执行动作——给本会话发提示词（提醒/唤醒）、发事件、写变量、从内容池随机抽文案。典型用途：每天 9 点提醒、每 5 分钟检查一个命令输出并在命中时通知、等某个事件或变量变化后继续。触发方式用 trigger.type 选择：at（指定时间或相对毫秒，一次性）、after（会话内最多一条，通常用 trigger_delay）、periodic（可加随机分布）、cron、event、variable、shell（轮询命令）、web（轮询 URL）。shell/web 探针要求命令/URL 已在安全白名单内（见 trigger_security），否则创建会被拒绝；可先建 available:false 的停用草稿，启用时再校验。全局任务不能发提示词。相比内置 schedule_*，这里额外支持事件/变量/探针触发、过滤条件、动作链与任务级延时。',
+          '在后台创建一条自动化任务：触发条件满足时自动执行动作——给本会话发提示词（提醒/唤醒）、发事件、写变量、从内容池随机抽文案。创建成功返回 task，并补充 triggerConfig / deliveryHint / resolvedTriggerEvents（事件全名）/ nextAt / nextAtLocal；没有 actions 时额外返回 warnings 提示任务不会产生效果。典型用途：每天 9 点提醒、每 5 分钟检查一个命令输出并在命中时通知、等某个事件或变量变化后继续。触发方式用 trigger.type 选择：at（指定时间或相对毫秒，一次性）、after（会话内最多一条，通常用 trigger_delay）、periodic（可加随机分布）、cron、event、variable、shell（轮询命令）、web（轮询 URL）。shell/web 探针要求命令/URL 已在安全白名单内（见 trigger_security），否则创建会被拒绝；可先建 available:false 的停用草稿，启用时再校验。全局任务不能发提示词。相比内置 schedule_*，这里额外支持事件/变量/探针触发、过滤条件、动作链与任务级延时。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           trigger: {
@@ -302,7 +351,7 @@ export function createDefinitions(options) {
               + 'cron → expression（5 段：分 时 日 月 周，周 0/7=周日、1=周一；支持 *、数字、范围 a-b、列表 a,b、步长 /n，如 "30 9 * * 1-5" 表示工作日 09:30）；'
               + 'shell → command（必填；直接执行「程序 + 参数」，不经 shell，不支持管道 |、重定向、&& 等 shell 语法；须已在 shell 白名单）、intervalMs?、cwd?、timeoutMs?、condition?、once?、burst?；'
               + 'web → url（必填；须已在 web 白名单）、intervalMs?、timeoutMs?、maxBytes?、condition?、once?；'
-              + 'event → events（监听名只写在这里；裸名如 ["deploy_done"] 表示当前会话，跨作用域写 ["global/deploy_done"] 或 ["<sessionId>/deploy_done"]，名字不能含 "-"）；'
+              + 'event → events（监听名只写在这里；裸名如 ["deploy_done"] 表示当前会话，跨作用域写 ["global/deploy_done"] 或 ["<sessionId>/deploy_done"]，事件名可用 "-"（如 deploy-done），变量名仍不允许）；'
               + 'variable → name（变量名，裸名=当前会话）。'
               + 'condition 是探针条件表达式（省略时等价 probe.ok==true）：可用 probe.*/lastProbe.*（ok/stdout/stderr/exitCode/status/body/finalUrl 等）与 time.*；语法见 filter 参数说明。'
               + '注意：这里是 type，下面的 actions 数组里用 kind。',
@@ -314,7 +363,7 @@ export function createDefinitions(options) {
             description:
               '给非 event 型触发器额外监听的事件（与时间/探针触发并存）；type=event 时请改用 trigger.events，'
               + '此顶层 events 在该类型下不生效。**下面这些字符限制只针对事件名，任务名 name 不受限**：'
-              + '事件名只能用字母/数字/下划线/点，以字母或下划线开头，不能含 "-"；'
+              + '事件名可用字母/数字/下划线/点/连字符，以字母或下划线开头（如 deploy-done）；'
               + '裸名（如 "deploy_done"）= 当前任务作用域，跨作用域写 "global/deploy_done" 或 "<sessionId>/deploy_done"，'
               + '变量变更事件写 "var:<变量名>"。注意：名称本身是标识符，需求里的 "deploy-done" 应写成 "deploy_done"。',
           },
@@ -374,7 +423,7 @@ export function createDefinitions(options) {
           const sessionId = resolveScope(args, callerSessionIdOf(exec))
           const spec = createSpec(args)
           const result = await postCommand(inbox, { kind: 'task.create', sessionId, spec })
-          return success(result)
+          return success(enrichCreatedResult(result, { sessionId, taskStorage, lifecycle }))
         },
       }),
       rule: taskRule(),
@@ -468,7 +517,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_get',
         description:
-          '查看任务，确认是否存在、配置是否正确：省略 taskId 返回任务列表（可按是否启用、触发类型过滤并分页）；提供 taskId 返回单条详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、执行计数 state、下次触发时间 nextAt/nextAtLocal）。nextAt 是下一次排期（定时任务今天该时刻已过则顺延到明天）；nextAt 为 null 表示当前没有排期：事件/变量型任务、一次性任务已触发、或任务停用。actionConfig 是渲染后的表达式源码，不是结构化 actions。',
+          '查看任务，确认是否存在、配置是否正确：省略 taskId 返回任务列表（可按是否启用、触发类型过滤并分页；每条带 actionConfig 摘要与 nextAt/nextAtLocal）；提供 taskId 返回单条详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、执行计数 state、下次触发时间 nextAt/nextAtLocal）。nextAt 是下一次排期（定时任务今天该时刻已过则顺延到明天）；nextAt 为 null 表示当前没有排期：事件/变量型任务、一次性任务已触发、或任务停用。actionConfig 是渲染后的表达式源码，不是结构化 actions。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', description: '任务 id；省略=列表，提供=详情' },
@@ -519,7 +568,24 @@ export function createDefinitions(options) {
           items.sort((left, right) =>
             left.taskId < right.taskId ? -1 : left.taskId > right.taskId ? 1 : 0,
           )
-          return success(paginate(items, { limit, offset }))
+          const page = paginate(items, { limit, offset })
+          // 只在当前页补充 nextAt/actionConfig，避免为整表计算排期。
+          const enriched = page.items.map((item) => {
+            const task = taskStorage.getTask(sessionId, item.taskId)
+            let nextAt = null
+            try {
+              nextAt = lifecycle.nextAt(item.taskId)
+            } catch {
+              nextAt = null
+            }
+            return {
+              ...item,
+              actionConfig: task === undefined ? null : (task.config.actionConfig ?? null),
+              nextAt,
+              nextAtLocal: nextAt === null ? null : epochToLocal(nextAt, undefined),
+            }
+          })
+          return success({ items: enriched, total: page.total, hasMore: page.hasMore })
         },
       }),
       rule: taskRule(),
@@ -597,7 +663,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_var',
         description:
-          '读写本插件自带的变量（不是系统环境变量）：任务可以在 filter/条件里读变量、在动作里用 setVar 写，用来做计数、开关、保存最近一次结果等小型状态。作用域分当前会话/全局/指定会话，跨作用域读写需要用户授权。op=get 读单个（不存在返回 null）、op=list 列出可见变量（默认合并全局）、op=set 写入（value=null 删除）。计数器类变量首次使用前先 set 初始化（如 0），否则任务里的 x + 1 恒为 None。返回形状：get/list 给裸名 name + 完整名 fullName；set 给实际写入的完整名（name 即 fullName）。注意：手动 set 不会触发 variable 触发器（变量触发只发生在任务动作链内）；要验证变量型任务，用 trigger_simulate 的 variable 参数。',
+          '读写本插件自带的变量（不是系统环境变量）：任务可以在 filter/条件里读变量、在动作里用 setVar 写，用来做计数、开关、保存最近一次结果等小型状态。作用域分当前会话/全局/指定会话，跨作用域读写需要用户授权。op=get 读单个（不存在返回 null）、op=list 列出可见变量（默认合并全局）、op=set 写入（value=null 删除）。计数器类变量首次使用前先 set 初始化（如 0），否则任务里的 x + 1 恒为 None。返回形状统一：name 是裸名、fullName 是实际写入/命中的完整名（set 删除时 value 为 null）。注意：手动 set 不会触发 variable 触发器（变量触发只发生在任务动作链内）；要验证变量型任务，用 trigger_simulate 的 variable 参数。',
         parameters: {
           op: {
             type: 'string',
@@ -671,7 +737,12 @@ export function createDefinitions(options) {
             command.taskId = taskId
           }
           const result = await postCommand(inbox, command)
-          return success({ name: result?.name, value: result?.value })
+          // 与 get/list 对齐：返回裸名 + 实际写入的完整名（set 之前只给完整名，容易误解）。
+          return success({
+            name,
+            fullName: result?.name ?? null,
+            value: result?.value ?? null,
+          })
         },
       }),
       rule: varRule(),

@@ -13,6 +13,11 @@ import { ERROR_CODE, TASK_STATE_VAR_NAMES } from '../contracts/index.js';
 import { StoreError } from '../core/errors.js';
 
 const NAME_PATTERN = /^[A-Za-z_][0-9A-Za-z._]*$/;
+/**
+ * 事件名比变量名多一个 `-`（用户/上游事件常用 deplo​y-done 这类写法）。
+ * 变量名保持严格：表达式里 `a-b` 是减法，允许 `-` 会让裸名引用产生歧义。
+ */
+const EVENT_NAME_PATTERN = /^[A-Za-z_][0-9A-Za-z._-]*$/;
 /** 作用域前缀（`global` / `sys` / sessionId）；sessionId 不含 `/` 与 `:`。 */
 const SCOPE_LABEL_PATTERN = /^[A-Za-z0-9_][0-9A-Za-z_.-]*$/;
 const VAR_EVENT_MARKER = 'var:';
@@ -75,13 +80,19 @@ export function isValidVarName(name) {
 }
 
 /**
- * 事件名剩余部分的规则与变量名一致（允许点分层次）。
+ * 事件名剩余部分：与变量名同样的点分层规则，但额外允许 `-`。
  *
  * @param {unknown} name
  * @returns {boolean}
  */
 export function isValidEventRemainder(name) {
-  return isValidVarName(name);
+  if (typeof name !== 'string' || name.length === 0) {
+    return false;
+  }
+  if (!EVENT_NAME_PATTERN.test(name)) {
+    return false;
+  }
+  return !name.endsWith('.') && !name.includes('..');
 }
 
 /**
@@ -129,19 +140,21 @@ function scopeLabel(sessionId) {
  * - `{ kind: 'session', sessionId, name }`
  *
  * `allowVarEvent` 为真时，剩余部分额外接受 `var:<合法变量名>`（运行期变量变更事件）。
+ * `eventRemainder` 为真时，非 `var:` 的剩余部分按事件名规则校验（额外允许 `-`）。
  *
  * @param {unknown} rawName
- * @param {{ allowVarEvent?: boolean }} [options]
+ * @param {{ allowVarEvent?: boolean, eventRemainder?: boolean }} [options]
  * @returns {{ kind: 'bare' | 'sys' | 'global' | 'session', sessionId: string | null, name: string, fullName: string }}
  */
 export function parseScopedName(rawName, options = {}) {
-  const { allowVarEvent = false } = options;
+  const { allowVarEvent = false, eventRemainder = false } = options;
+  const isValidRemainder = eventRemainder ? isValidEventRemainder : isValidVarName;
   if (typeof rawName !== 'string' || rawName.length === 0) {
     throw invalidInput('变量/事件名必须是非空字符串');
   }
   const slash = rawName.indexOf('/');
   if (slash === -1) {
-    if (!isValidVarName(rawName)) {
+    if (!isValidRemainder(rawName)) {
       throw invalidInput(`非法名字: ${rawName}`);
     }
     return { kind: 'bare', sessionId: null, name: rawName, fullName: rawName };
@@ -162,7 +175,7 @@ export function parseScopedName(rawName, options = {}) {
     if (!isValidVarName(name)) {
       throw invalidInput(`非法变量变更事件名: ${rawName}`);
     }
-  } else if (!isValidVarName(rest)) {
+  } else if (!isValidRemainder(rest)) {
     throw invalidInput(`非法名字: ${rawName}`);
   }
 
@@ -182,7 +195,7 @@ export function parseScopedName(rawName, options = {}) {
  * @returns {void}
  */
 export function validateEventFullName(name) {
-  const parsed = parseScopedName(name);
+  const parsed = parseScopedName(name, { eventRemainder: true });
   if (parsed.kind === 'bare') {
     throw invalidInput(`事件名必须带作用域前缀: ${String(name)}`);
   }
@@ -227,12 +240,12 @@ export function validateTriggerEventName(name) {
       }
       return;
     }
-    if (!isValidVarName(name)) {
+    if (!isValidEventRemainder(name)) {
       throw invalidInput(`非法触发事件名: ${name}`);
     }
     return;
   }
-  const parsed = parseScopedName(name, { allowVarEvent: true });
+  const parsed = parseScopedName(name, { allowVarEvent: true, eventRemainder: true });
   if (isVarEventFullName(name) && parsed.kind === 'sys') {
     throw invalidInput(`sys/ 变量为只读，不会产生变更事件: ${String(name)}`);
   }
@@ -265,7 +278,7 @@ export function expandTriggerEventName(sessionId, name) {
     }
     return `${scopeLabel(sessionId)}/${VAR_EVENT_MARKER}${varName}`;
   }
-  if (!isValidVarName(name)) {
+  if (!isValidEventRemainder(name)) {
     throw invalidInput(`非法触发事件名: ${name}`);
   }
   return `${scopeLabel(sessionId)}/${name}`;

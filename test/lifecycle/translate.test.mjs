@@ -42,6 +42,18 @@ test('B16 §14-1: 最小 spec 翻译成 canonical TaskConfig（默认值齐全�
   })
 })
 
+test('B16: 动作糖接受 type 作为 kind 别名（kind 优先）', () => {
+  const viaType = translate(
+    makeSpec({ actions: [{ type: 'sendPrompt', template: 'al' }] }),
+  )
+  assert.equal(viaType.actionConfig, 'sendPrompt("al")')
+
+  const both = translate(
+    makeSpec({ actions: [{ kind: 'sendEvent', type: 'sendPrompt', event: 'e1' }] }),
+  )
+  assert.equal(both.actionConfig, 'sendEvent("e1")')
+})
+
 test('B16 §14-2: 动作糖渲染成一个 action 源码（JSON 转义 + "; " 连接）', () => {
   const config = translate(
     makeSpec({
@@ -371,11 +383,11 @@ test('B16 §4: 非法 TaskSpec 形状/未知字段/未知动作糖 → invalid-i
 
 test('B16 事件名报错带字符集/作用域示例（模型可直接改对）', async () => {
   const error = await assertStoreError(
-    async () => translate(makeSpec({ trigger: { type: 'event', events: ['deploy-done'] } })),
+    async () => translate(makeSpec({ trigger: { type: 'event', events: ['deploy done'] } })),
     'invalid-input',
   )
-  assert.match(error.message, /deploy-done/)
-  assert.match(error.message, /不能含 "-"/)
+  assert.match(error.message, /deploy done/)
+  assert.match(error.message, /事件名可用/)
   assert.match(error.message, /deploy_done/)
   assert.match(error.message, /global\//)
 })

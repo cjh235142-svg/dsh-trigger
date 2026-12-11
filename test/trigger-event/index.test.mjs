@@ -111,7 +111,7 @@ test('B12 §10-14: manager.listenTask 对非法 event 配置只 log error，不�
   const task = makeTask({
     taskId: 'bad-1',
     triggerType: 'event',
-    triggerConfig: { kind: 'event', events: ['bare-name'] },
+    triggerConfig: { kind: 'event', events: ['bare name'] },
   });
 
   assert.doesNotThrow(() => manager.listenTask(task));

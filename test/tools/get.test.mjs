@@ -62,6 +62,9 @@ test('B18 §10-6: 无 taskId → 列表（排序/字段/total/hasMore）', async
         executedToday: 0,
         executedTotal: 2,
         lastActionTime: null,
+        actionConfig: null,
+        nextAt: null,
+        nextAtLocal: null,
       },
       {
         taskId: 't-b',
@@ -72,6 +75,9 @@ test('B18 §10-6: 无 taskId → 列表（排序/字段/total/hasMore）', async
         executedToday: 1,
         executedTotal: 3,
         lastActionTime: T0,
+        actionConfig: null,
+        nextAt: null,
+        nextAtLocal: null,
       },
       {
         taskId: 't-c',
@@ -82,6 +88,9 @@ test('B18 §10-6: 无 taskId → 列表（排序/字段/total/hasMore）', async
         executedToday: 0,
         executedTotal: 0,
         lastActionTime: null,
+        actionConfig: null,
+        nextAt: null,
+        nextAtLocal: null,
       },
       {
         taskId: 't-d',
@@ -92,15 +101,18 @@ test('B18 §10-6: 无 taskId → 列表（排序/字段/total/hasMore）', async
         executedToday: 0,
         executedTotal: 0,
         lastActionTime: null,
+        actionConfig: null,
+        nextAt: null,
+        nextAtLocal: null,
       },
     ],
     total: 4,
     hasMore: false,
   })
-  // 列表不返回表达式（省 token）。
+  // 列表返回 actionConfig 摘要与 nextAt，但不返回详情级字段（如 filterConfig/state）。
   for (const item of result.items) {
     assert.equal(Object.hasOwn(item, 'filterConfig'), false)
-    assert.equal(Object.hasOwn(item, 'actionConfig'), false)
+    assert.equal(Object.hasOwn(item, 'state'), false)
   }
 })
 
@@ -213,10 +225,10 @@ test('B18 §10-6: 详情带 nextAt/nextAtLocal（lifecycle.nextAt 原样；null 
   assert.match(result.nextAtLocal, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)
   assert.deepEqual(h.lifecycle.nextAtCalls, ['t-next'])
 
-  // 列表不额外计算 nextAt（保持轻量）。
+  // 列表对当前页每条任务计算 nextAt（只算当前页，不为整表计算）。
   h.lifecycle.nextAtCalls.length = 0
   await h.get('trigger_get').execute({}, makeExec())
-  assert.deepEqual(h.lifecycle.nextAtCalls, [])
+  assert.deepEqual(h.lifecycle.nextAtCalls, ['t-next'])
 })
 
 test('B18 §10-6: 详情缺省字段用 null 补齐（name/filter/action/delay/limit）', async () => {

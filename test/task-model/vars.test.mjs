@@ -309,6 +309,11 @@ test('B09 vars: validateTriggerEventName 接受裸名/裸 var:/完整名，拒�
     's1/x',
     'global/var:mood',
     's1/var:count',
+    // 事件名允许 `-`（变量名仍不允许）
+    'deploy-done',
+    'global/deploy-done',
+    's1/deploy-done',
+    'deploy-done.v2',
   ];
   for (const name of valid) {
     assert.equal(isTriggerEventName(name), true, `${name} 应合法`);
@@ -329,7 +334,8 @@ test('B09 vars: validateTriggerEventName 接受裸名/裸 var:/完整名，拒�
     '/x',
     'x/',
     'global/a..b',
-    'global/a-b',
+    'global/-a',
+    'a--b..c',
     42,
     null,
   ];

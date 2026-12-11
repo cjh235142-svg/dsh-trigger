@@ -33,6 +33,53 @@ test('B18 §10-2: trigger_create 原样组装 task.create（仅 trigger 字段�
   assert.deepEqual(h.lifecycle.ensureScopeCalls, [])
 })
 
+test('B18 §10-2: 创建结果补充 triggerConfig/nextAt/事件全名/无动作提醒', async () => {
+  const h = makeHarness()
+  h.inbox.setResponder(() => ({ task: { taskId: 't-e1', version: 1 } }))
+  h.taskStorage.seedTask({
+    taskId: 't-e1',
+    config: {
+      triggerType: 'event',
+      triggerConfig: { kind: 'event', events: ['deploy-done'] },
+      triggerEvents: ['deploy-done'],
+      actionConfig: null,
+    },
+  })
+  h.lifecycle.setNextAt(null)
+
+  const result = await h.get('trigger_create').execute(
+    { trigger: { type: 'event', events: ['deploy-done'] } },
+    makeExec(),
+  )
+
+  assert.equal(result.task.taskId, 't-e1')
+  assert.deepEqual(result.triggerConfig, { kind: 'event', events: ['deploy-done'] })
+  assert.deepEqual(result.resolvedTriggerEvents, [`${SESS}/deploy-done`])
+  assert.equal(result.deliveryHint, true)
+  assert.equal(result.nextAt, null)
+  assert.equal(result.nextAtLocal, null)
+  assert.match(result.warnings[0], /没有 actions/)
+})
+
+test('B18 §10-2: 有动作时不产生 warnings，nextAt 回显本地时间', async () => {
+  const h = makeHarness()
+  h.inbox.setResponder(() => ({ task: { taskId: 't-a1', version: 1 } }))
+  h.taskStorage.seedTask({
+    taskId: 't-a1',
+    config: { triggerType: 'cron', triggerConfig: { kind: 'cron', expression: '0 9 * * *' }, actionConfig: 'sendPrompt("hi")' },
+  })
+  h.lifecycle.setNextAt(1_797_000_000_000)
+
+  const result = await h.get('trigger_create').execute(
+    { trigger: { type: 'cron', expression: '0 9 * * *' }, actions: [{ kind: 'sendPrompt', template: 'hi' }] },
+    makeExec(),
+  )
+
+  assert.equal('warnings' in result, false)
+  assert.equal(result.nextAt, 1_797_000_000_000)
+  assert.match(result.nextAtLocal, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)
+})
+
 test('B18 §10-2: trigger_create 透传 deliveryHint（缺省不下发 = Host 默认开）', async () => {
   const h = makeHarness()
   h.inbox.setResponder(() => ({ task: { taskId: 't-1', version: 1 } }))

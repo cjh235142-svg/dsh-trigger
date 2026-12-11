@@ -7,8 +7,11 @@
  * - 宿主端口只提供 wire/delivery/host-bridge 需要的字段。
  */
 
-/** 测试默认存储根。 */
-export const DEFAULT_ROOT = '/tmp/dsh-trigger-entry-test'
+/**
+ * 测试默认存储根。按进程隔离：同一 storage root 只允许一个存活插件实例，
+ * 而 node --test 会并行跑多个测试文件（不同进程），共用固定路径会互相触发实例锁。
+ */
+export const DEFAULT_ROOT = `/tmp/dsh-trigger-entry-test-${process.pid}`
 
 /** 记录日志调用。 */
 export function makeLogger() {
