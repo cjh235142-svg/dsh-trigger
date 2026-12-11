@@ -335,7 +335,8 @@ export function createDefinitions(options) {
             items: { type: 'object', additionalProperties: true },
             description:
               '动作数组，按顺序执行；每个动作用 kind 区分：'
-              + '{"kind":"sendPrompt","template":"提醒正文"}（正文放 template，不是 prompt）／'
+              + '{"kind":"sendPrompt","template":"提醒正文"}（正文放 template，不是 prompt；template 支持 {{表达式}} 插值，'
+              + '如 {{promptPool("池名")}} 抽内容池、{{time.date}} 取日期；不写 {{}} 就按字面量发送）／'
               + '{"kind":"sendEvent","event":"事件名"}（会话任务只能发 <当前会话>/... 或无前缀裸名，裸名会自动补当前会话；'
               + '发 global/... 必须以 scope=global 建任务并授权）／'
               + '{"kind":"sentEventPool","pool":"池名","count":2}（count 可选）／'
