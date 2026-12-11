@@ -118,7 +118,7 @@
 - `get`：读 `shellWhitelist`/`webWhitelist`/`fakeIpCidrs`。
 - `add` / `remove`：**单条增删**（`field` + `entry`），幂等——加已存在/删不存在返回 `changed:false`，不写策略；成功返回更新后的三个数组 + `changed:true`。
 - `update`：**整体替换**提供的数组（未提供的字段保持不变），适合批量修改/重排；合法性与形状由安全模块校验。
-- 读写都需要用户授权。创建/修改探针遇到白名单错误时，优先 `add` 单条加入；需要整体调整时 `get` → `update`。
+- `get` 免授权；`update`/`add`/`remove` 需要用户授权。创建/修改探针遇到白名单错误时，优先 `add` 单条加入；需要整体调整时 `get` → `update`。
 
 ### `trigger_help`
 

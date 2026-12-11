@@ -7,7 +7,7 @@
  * 工具只做参数收集/校验、命令投递、结果组装；业务校验与副作用全在 B16/B15。
  */
 
-import { allowAll, askAll, currentSessionTask } from '../auth/rules.js'
+import { allowAll, currentSessionTask } from '../auth/rules.js'
 import {
   ACTIONS_HINT,
   ACTIONS_SHAPE,
@@ -337,6 +337,29 @@ function policyOf(policy) {
     shellWhitelist: [...policy.shellWhitelist],
     webWhitelist: [...policy.webWhitelist],
     fakeIpCidrs: [...policy.fakeIpCidrs],
+  }
+}
+
+/**
+ * trigger_security 的授权规则：`op=get`（只读白名单）免授权，其余写操作 ask。
+ *
+ * @returns {import('../contracts/index.js').ToolAuthRule}
+ */
+function securityRule() {
+  const opLabel = (args) => (typeof args?.op === 'string' && args.op !== '' ? args.op : '<未知>')
+  return {
+    evaluate({ args }) {
+      return args?.op === 'get' ? 'allow' : 'ask'
+    },
+    reason(args) {
+      return `dsh-trigger 需要用户授权：修改安全白名单（${opLabel(args)}）`
+    },
+    displayReason(args) {
+      return {
+        en: `dsh-trigger needs approval to modify the security whitelist (${opLabel(args)})`,
+        zh: `dsh-trigger 需要授权修改安全白名单（${opLabel(args)}）`,
+      }
+    },
   }
 }
 
@@ -865,7 +888,7 @@ export function createDefinitions(options) {
         name: 'trigger_security',
         description:
           '读/改安全白名单：shell 命令、web URL、fake-ip 段；' + PROBE_HINT + '。'
-          + 'op=add/remove 单条增删（field+entry，幂等）；op=update 整体替换指定数组。读写都需要授权。',
+          + 'op=add/remove 单条增删（field+entry，幂等）；op=update 整体替换指定数组。op=get 免授权，写操作需要用户授权。',
         parameters: {
           op: { type: 'string', enum: ['get', 'update', 'add', 'remove'], required: true, description: 'get/update/add/remove' },
           field: { type: 'string', enum: ['shellWhitelist', 'webWhitelist', 'fakeIpCidrs'], description: 'add/remove 的目标数组' },
@@ -908,7 +931,7 @@ export function createDefinitions(options) {
           return success(policyOf(security.getPolicy()))
         },
       }),
-      rule: askAll({ subject: '安全白名单' }),
+      rule: securityRule(),
     },
     {
       definition: defineTool({

@@ -140,12 +140,13 @@ test('B18 §10-11: trigger_pool 自定义规则（读 allow / 写 ask，文案�
   }
 })
 
-test('B18 §10-11: trigger_security 使用 askAll（任何操作都 ask，文案带安全白名单）', () => {
+test('B18 §10-11: trigger_security 的 get 免授权，写操作 ask（文案带安全白名单）', () => {
   const h = makeHarness()
   h.tools.register()
   const rule = h.authorizer.rules.get('trigger_security')
 
-  for (const args of [{}, { op: 'get' }, { op: 'update' }]) {
+  assert.equal(rule.evaluate({ args: { op: 'get' }, callerSessionId: 'sess-1' }), 'allow')
+  for (const args of [{}, { op: 'update' }, { op: 'add' }, { op: 'remove' }]) {
     assert.equal(rule.evaluate({ args, callerSessionId: 'sess-1' }), 'ask')
     assert.match(rule.reason(args), /安全白名单/)
     const display = rule.displayReason(args)
