@@ -88,7 +88,7 @@ npm run link-host-deps   # 把宿主包软链到本仓库 node_modules/@deepseek
 
 ## 使用
 
-### 模型工具（9 个）
+### 模型工具（10 个）
 
 | 工具 | 用途 |
 |---|---|
@@ -101,6 +101,7 @@ npm run link-host-deps   # 把宿主包软链到本仓库 node_modules/@deepseek
 | `trigger_var` | 变量 get / list / set |
 | `trigger_pool` | 内容池与条目的增删改查、加权预览 |
 | `trigger_security` | 查看/修改 shell 命令白名单、web URL 白名单、fake-ip 代理段 |
+| `trigger_simulate` | 模拟一次任务触发（dry-run）：不执行命令、不投递/不写状态，只写标记为模拟的记录 |
 
 示例：
 
@@ -155,7 +156,7 @@ flowchart LR
   end
 
   subgraph PLUGIN["dsh-trigger Host 插件"]
-    TOOLAPI["工具层<br/>9 个 trigger_*"]
+    TOOLAPI["工具层<br/>10 个 trigger_*"]
     UIAPI["Remote API<br/>全局页 / 会话面板"]
     INBOX["inbox<br/>全局串行 FIFO"]
     LIFECYCLE["lifecycle<br/>命令管线 / 启动恢复"]
@@ -243,7 +244,7 @@ src/
   action-exec/    动作执行（表达式求值、变量写入、投递）
   lifecycle/      创建/修改/删除命令管线、启动恢复、会话清理
   inbox/          串行消息队列
-  tools/          9 个 trigger_* 模型工具与授权规则
+  tools/          10 个 trigger_* 模型工具与授权规则
   ui-api/         Web 端 Remote API（全局页/会话面板数据）
   client/         Web 客户端（React，构建产物 lib/client.js）
 docs/             后端/前端详细设计文档

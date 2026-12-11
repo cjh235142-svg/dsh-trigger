@@ -18,6 +18,7 @@ import { createCalendarStore } from '../core/calendar-sync.js';
 import { systemClock } from '../core/clock.js';
 import { StoreError } from '../core/errors.js';
 import { createDispatcher } from '../dispatch/index.js';
+import { createSimulator } from '../simulation/index.js';
 import { createExpressionEngine } from '../expression/index.js';
 import { createInbox } from '../inbox/index.js';
 import { createLifecycle } from '../lifecycle/index.js';
@@ -475,6 +476,9 @@ export async function createRuntime(options = {}) {
     // B16 lifecycle 先于 B15 dispatcher 创建（构造顺序环），dispatcher 在下方赋值。
     /** @type {any} */
     let dispatcher;
+    // B21 模拟运行：同样先声明，lifecycle 命令通过闭包延迟调用。
+    /** @type {any} */
+    let simulation;
     const listHostSessions = createListHostSessions(host);
     const lifecycle = track(
       'lifecycle',
@@ -492,6 +496,7 @@ export async function createRuntime(options = {}) {
         hostEvents,
         listHostSessions,
         getDispatcher: () => dispatcher,
+        simulate: (request) => simulation.simulate(request),
       }),
     );
 
@@ -527,6 +532,23 @@ export async function createRuntime(options = {}) {
         maxRounds: config.maxRounds,
         onRecord: (record) =>
           changes.notify({ sessionId: record.sessionId ?? null, kind: 'records' }),
+      }),
+    );
+
+    // B21 模拟运行：复用 B15 dispatcher 工厂 + 只读端口（见 docs/backend/模拟运行设计.md）。
+    simulation = track(
+      'simulation',
+      createSimulator({
+        taskStorage,
+        stateStore,
+        runStore,
+        poolStore,
+        expressionEngine,
+        triggerManager,
+        clock,
+        timeZone: config.timeZone,
+        logger: moduleLogger,
+        maxRounds: config.maxRounds,
       }),
     );
 
@@ -672,6 +694,7 @@ export async function createRuntime(options = {}) {
       changes,
       lifecycle,
       dispatcher,
+      simulation,
       authorizer,
       uiApi,
       delivery,

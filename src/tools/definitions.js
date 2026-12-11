@@ -1,5 +1,5 @@
 /**
- * B18 9 个 `trigger_*` 工具定义（《工具层设计》§5）。
+ * B18 10 个 `trigger_*` 工具定义（《工具层设计》§5；`trigger_simulate` 见《模拟运行设计》）。
  *
  * 每个定义返回 `{ definition, rule }`：definition 交给宿主 `tools.register`，
  * rule 交给 B17 `authorizer.registerRule`（授权绑定见 §7）。
@@ -263,7 +263,7 @@ function policyOf(policy) {
 }
 
 /**
- * 创建 9 个工具定义。
+ * 创建 10 个工具定义。
  *
  * @param {object} options
  * @param {Function} options.defineTool 宿主 defineTool
@@ -748,6 +748,100 @@ export function createDefinitions(options) {
         },
       }),
       rule: askAll({ subject: '安全白名单' }),
+    },
+    {
+      definition: defineTool({
+        name: 'trigger_simulate',
+        description:
+          '模拟一次任务触发（dry-run）：假设指定的任务“它的触发器现在命中”，按真实链路跑一遍 filter/次数限制/动作/链式触发，但不执行命令、不投递提示词、不写真实状态与变量、不排真实定时器、不删任务，只把标记为模拟的执行记录写进运行记录，并返回链路摘要。用于“这条任务现在触发会发生什么”“改了变量/状态后会不会命中”“探针结果这样会不会触发”。根任务可以是停用的（available:false）；由它的动作产生的事件/变量会继续触发**其它已激活**任务。',
+        parameters: {
+          scope: { type: 'string', description: SCOPE_DESCRIPTION },
+          taskId: { type: 'string', required: true, description: '要模拟的任务 id' },
+          now: {
+            type: 'number',
+            description: '虚拟触发时刻（epoch ms）；缺省=当前时间，影响 time.* 与延时',
+          },
+          probe: {
+            type: 'object',
+            additionalProperties: true,
+            description:
+              'shell/web 任务：假装本轮探针的原始结果（shell: {ok,exitCode,stdout,stderr,...}；web: {ok,status,body,finalUrl,...}）。缺省=不评估探针条件、按直接命中模拟',
+          },
+          lastProbe: {
+            type: 'object',
+            additionalProperties: true,
+            description: '上一轮探针结果（用于 lastProbe.* 条件）；缺省 null',
+          },
+          vars: {
+            type: 'object',
+            additionalProperties: true,
+            description: '触发期变量覆盖（如 probe.stdout、自定义名）；自定义优先',
+          },
+          event: {
+            type: 'string',
+            description: 'event 任务：假装命中的事件名（必须是该任务配置的事件）；缺省取第一个',
+          },
+          variable: {
+            type: 'object',
+            additionalProperties: true,
+            description:
+              'variable 任务：假装发生变更的变量 {name, value}（value 必填，标量）；缺省取任务配置的变量名',
+          },
+          state: {
+            type: 'object',
+            additionalProperties: true,
+            description:
+              '根任务的状态覆盖（executedToday/executedTotal/lastActionTime/自定义字段），与真实状态合并、自定义优先',
+          },
+          variables: {
+            type: 'object',
+            additionalProperties: true,
+            description:
+              '存储变量覆盖：完整名（如 global/x、session/x）或裸名（按任务作用域）；与真实变量合并、自定义优先',
+          },
+          maxRounds: { type: 'integer', description: '链路轮次上限，缺省 64' },
+          maxDelayWakes: { type: 'integer', description: '虚拟延时唤醒次数上限，缺省 16' },
+          maxVirtualMs: { type: 'integer', description: '虚拟时钟最多前进毫秒数，缺省 7 天' },
+          includeRecords: {
+            type: 'boolean',
+            description: '返回值是否包含本次写入的记录，缺省 true',
+          },
+        },
+        output: JSON_OUTPUT,
+        async execute(args, exec) {
+          const callerSessionId = callerSessionIdOf(exec)
+          const sessionId = resolveScope(args, callerSessionId)
+          const taskId = requireString(args, 'taskId', 'taskId 必须是非空字符串')
+          /** @type {Record<string, unknown>} */
+          const params = {}
+          for (const key of [
+            'now',
+            'probe',
+            'lastProbe',
+            'vars',
+            'event',
+            'variable',
+            'state',
+            'variables',
+            'maxRounds',
+            'maxDelayWakes',
+            'maxVirtualMs',
+            'includeRecords',
+          ]) {
+            if (args[key] !== undefined) {
+              params[key] = args[key]
+            }
+          }
+          const result = await postCommand(inbox, {
+            kind: 'task.simulate',
+            sessionId,
+            taskId,
+            params,
+          })
+          return success(result)
+        },
+      }),
+      rule: taskRule(),
     },
   ]
 }

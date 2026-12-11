@@ -639,6 +639,58 @@ function createProbeTrigger(options) {
     },
 
     /**
+     * 模拟运行专用：给定探针结果与触发期变量，复用运行期条件求值判断“是否会命中”，
+     * 并返回归一化结果与合并后的 `probe.*` / `lastProbe.*` 变量。
+     *
+     * 只读：不执行探针、不进 onPoll、不 rearm、不读不写 B13 的 `states`。
+     *
+     * @param {{
+     *   task: import('../contracts/index.js').Task,
+     *   probe: unknown,
+     *   lastProbe?: unknown,
+     *   vars?: Map<string, import('../contracts/index.js').VarValue> | null,
+     *   now: number,
+     *   timeZone?: string,
+     * }} options
+     * @returns {{ fire: boolean, probe: import('../contracts/index.js').ProbeInfo,
+     *   vars: Map<string, import('../contracts/index.js').VarValue>, once: boolean }}
+     */
+    simulateProbe(options = {}) {
+      const task = options.task;
+      if (!isPlainObject(task)) {
+        throw invalidConfig(`${kind} 探针: simulateProbe 需要 task`);
+      }
+      const policy = parseBaseConfig(kind, task.config?.triggerConfig);
+      const normalized = normalizeProbe(kind, options.probe);
+      const baseVars = probeToVars(normalized, options.lastProbe ?? null);
+      /** @type {Map<string, import('../contracts/index.js').VarValue>} */
+      const merged = new Map(baseVars);
+      if (options.vars instanceof Map) {
+        for (const [name, value] of options.vars) {
+          merged.set(name, value);
+        }
+      }
+      const now = typeof options.now === 'number' && Number.isFinite(options.now)
+        ? options.now
+        : Date.now();
+      const ctxLogger = options.logger ?? {
+        debug() {},
+        info() {},
+        warn() {},
+        error() {},
+      };
+      const fire = isConditionMet(
+        { logger: ctxLogger, timeZone: options.timeZone },
+        task,
+        policy,
+        normalized,
+        merged,
+        now,
+      );
+      return { fire, probe: normalized, vars: merged, once: policy.once === true };
+    },
+
+    /**
      * @param {import('../contracts/index.js').Task} task
      * @returns {boolean}
      */

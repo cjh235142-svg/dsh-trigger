@@ -88,7 +88,7 @@ Storage: `~/.dsh/storages/dsh-trigger/` (per-scope task configs, per-day state /
 
 ## Usage
 
-### Model tools (9)
+### Model tools (10)
 
 | Tool | Purpose |
 |---|---|
@@ -101,6 +101,7 @@ Storage: `~/.dsh/storages/dsh-trigger/` (per-scope task configs, per-day state /
 | `trigger_var` | Variable get / list / set |
 | `trigger_pool` | Create/read/update/delete content pools and entries; weighted preview |
 | `trigger_security` | View/modify the shell command whitelist, web URL whitelist and fake-ip proxy ranges |
+| `trigger_simulate` | Simulate one trigger firing (dry-run): runs no command, delivers no prompt, writes no state; records are marked as simulated |
 
 Examples:
 

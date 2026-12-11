@@ -335,6 +335,7 @@ export function toTaskView(task) {
  *   timeZone: string | undefined,
  *   logger: import('../contracts/index.js').Logger,
  *   ensureScope: (sessionId: string | null) => Promise<import('../contracts/index.js').ConfigScope>,
+ *   simulate?: (request: { sessionId: string | null, taskId: string, params: object }) => Promise<object>,
  * }} options
  */
 export function createCommandPipeline(options) {
@@ -348,7 +349,12 @@ export function createCommandPipeline(options) {
     timeZone,
     logger,
     ensureScope,
+    simulate,
   } = options
+
+  if (simulate !== undefined && typeof simulate !== 'function') {
+    throw invalidInput('createCommandPipeline: simulate 必须是函数或省略')
+  }
 
   /**
    * @param {Readonly<Record<string, any>>} config
@@ -646,5 +652,29 @@ export function createCommandPipeline(options) {
     return { name: fullName, value }
   }
 
-  return { createTask, updateTask, deleteTask, deleteTaskCommand, setVar, prepare }
+  /**
+   * 模拟运行：只读（除 run-store 记录），由 B21 执行；本层只做作用域与参数校验。
+   *
+   * @param {import('../contracts/index.js').LifecycleCommand & Record<string, any>} command
+   * @returns {Promise<object>}
+   */
+  async function simulateTask(command) {
+    const sessionId = assertSessionId(command.sessionId)
+    const taskId = assertTaskId(command.taskId, 'task.simulate.taskId')
+    const params = command.params === undefined || command.params === null ? {} : command.params
+    if (!isPlainObject(params)) {
+      throw invalidInput('task.simulate.params 必须是 plain object')
+    }
+    if (typeof simulate !== 'function') {
+      throw invalidInput('task.simulate: 模拟运行未装配')
+    }
+    await ensureScope(sessionId)
+    try {
+      return await simulate({ sessionId, taskId, params })
+    } catch (error) {
+      throw toStoreError(error)
+    }
+  }
+
+  return { createTask, updateTask, deleteTask, deleteTaskCommand, setVar, simulateTask, prepare }
 }

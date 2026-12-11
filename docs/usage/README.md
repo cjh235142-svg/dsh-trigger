@@ -109,7 +109,7 @@ agent 会替你创建任务；涉及跨会话、白名单等敏感操作时会�
 | [作用域与变量](scopes-variables.md) | 想跨任务传状态、使用变量 |
 | [探针与安全](probes-security.md) | 定时检查命令/网址、白名单、为什么被拒 |
 | [内容池、执行记录与 Web 界面](pools-records-ui.md) | 随机文案、查执行结果、界面各页说明 |
-| [工具参考](tools-reference.md) | 给 agent/高级用户：9 个工具的参数 |
+| [工具参考](tools-reference.md) | 给 agent/高级用户：10 个工具的参数 |
 
 ## 先知道这些坑
 

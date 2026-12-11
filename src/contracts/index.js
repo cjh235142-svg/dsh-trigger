@@ -129,6 +129,7 @@ export function isOpt(value) {
  * | `task.delete` | `{ sessionId, taskId }` | `{ taskId, deleted: true }` |
  * | `var.set` | `{ sessionId, taskId?, name, value }` | `{ name, value }`（name 为完整名） |
  * | `session.cleanup` | `{ sessionId }` | `{ sessionId, removedTasks }`（**内部命令**，不暴露给工具） |
+ * | `task.simulate` | `{ sessionId, taskId, params }` | 模拟运行摘要（见 docs/backend/模拟运行设计.md） |
  *
  * `sessionId === null` 表示全局作用域；`var.set` 的 `value === null` 表示删除。
  * `session.cleanup` 由 B16 自己从宿主 `session/disposed` 事件投递，保证清理与分发/命令串行。

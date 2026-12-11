@@ -31,6 +31,7 @@ export const TOOL_NAMES = Object.freeze([
   'trigger_var',
   'trigger_pool',
   'trigger_security',
+  'trigger_simulate',
 ])
 
 /**

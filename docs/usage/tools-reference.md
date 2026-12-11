@@ -1,8 +1,8 @@
-# 工具参考（9 个 `trigger_*`）
+# 工具参考（10 个 `trigger_*`）
 
 > **一句话**：这是给 agent 或高级用户的工具参数速查；普通用户在 Web 界面点选即可，不需要直接调用工具。
 
-插件向宿主 `tools` 服务注册 9 个工具，参数原文以 `src/tools/definitions.js` 为准；本文是速查。
+插件向宿主 `tools` 服务注册 10 个工具，参数原文以 `src/tools/definitions.js` 为准；本文是速查。
 
 ## 通用约定
 
@@ -77,6 +77,17 @@
 - `entry_set`：不传 `id` 新建，传 `id` 更新；`weight` 缺省 1。
 - `preview`：试抽（`count` 缺省 1，范围 1~100）。
 - 查看（list/get/preview）免授权；写操作需要用户授权。
+
+### `trigger_simulate`
+
+模拟一次任务触发（dry-run）。参数：`taskId`（必填）、`scope?`、`now?`、`probe?`、`lastProbe?`、`vars?`、`event?`、`variable?`、`state?`、`variables?`、`maxRounds?`、`maxDelayWakes?`、`maxVirtualMs?`、`includeRecords?`。
+
+- 假设“该任务的触发器现在命中”，按真实链路跑 filter/次数限制/动作/链式触发；**不执行命令、不投递提示词、不写真实状态与变量、不排真实定时器、不删任务**。
+- 只把执行记录写进运行记录，并带 `detail.simulated=true` + `simulationId`；`trigger_record_list` 可查。
+- 根任务可以是停用的；由它的动作产生的事件/变量会继续触发**其它已激活**任务。
+- 探针类用 `probe` 给原始结果（shell: `{ok,exitCode,stdout,...}`；web: `{ok,status,body,...}`），内部照常求值探针条件；`vars` 可再覆盖 `probe.*`。
+- 执行期间占用 inbox 消费者，真实触发排队等待（与真实触发一致）。
+- 返回链路摘要：`fired / skippedReason / stats / tasks / prompts / events / changes / wouldDeleteTasks / truncated / warnings`。
 
 ### `trigger_security`
 

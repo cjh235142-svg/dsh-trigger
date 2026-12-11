@@ -116,6 +116,7 @@ function assertMethods(name, value, methods) {
  *   hostEvents?: { subscribe: (hostName: string, handler: (payload: object) => void) => unknown } | null,
  *   listHostSessions?: (() => string[] | Promise<string[]>) | null,
  *   getDispatcher?: (() => { handleTrigger: (message: object) => unknown }) | null,
+ *   simulate?: ((request: object) => Promise<object>) | null,
  * }} [options]
  * @returns {import('../contracts/index.js').Lifecycle}
  */
@@ -136,6 +137,7 @@ export function createLifecycle(options = {}) {
     hostEvents,
     listHostSessions,
     getDispatcher,
+    simulate,
   } = /** @type {Record<string, any>} */ (options)
 
   assertMethods('inbox', inbox, ['register'])
@@ -200,6 +202,9 @@ export function createLifecycle(options = {}) {
   ) {
     throw invalidInput('createLifecycle: getDispatcher 必须是函数或省略')
   }
+  if (simulate !== undefined && simulate !== null && typeof simulate !== 'function') {
+    throw invalidInput('createLifecycle: simulate 必须是函数或省略')
+  }
 
   const logger = normalizeLogger(options.logger)
 
@@ -243,6 +248,7 @@ export function createLifecycle(options = {}) {
     timeZone,
     logger,
     ensureScope,
+    simulate: simulate ?? undefined,
   })
 
   const sessionManager = createSessionManager({
@@ -311,6 +317,10 @@ export function createLifecycle(options = {}) {
           reason: 'var',
         })
         return result
+      }
+      case 'task.simulate': {
+        // 只读模拟：不产生任务变更事件，不写 bus。
+        return commands.simulateTask(command)
       }
       case 'session.cleanup': {
         // 内部命令：只允许 B16 从宿主事件经 inbox 投递，不暴露给工具层。
