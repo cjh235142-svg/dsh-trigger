@@ -266,10 +266,13 @@ test('B16 §4.6: 非法时区在 translate 里统一包 invalid-input', async ()
 })
 
 test('B16 §14-5: 显式 at 已过去 / DST 不存在 → invalid-input', async () => {
-  await assertStoreError(
+  const past = await assertStoreError(
     async () => translate(makeSpec({ trigger: { type: 'at', at: '2025-12-31T23:59:59' } })),
     'invalid-input',
   )
+  // 报错带当前本地时间，模型/用户可以直接重算；并提示 relativeMs 这个相对时间写法。
+  assert.match(past.message, /当前本地时间 \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/)
+  assert.match(past.message, /relativeMs/)
   await assertStoreError(
     async () =>
       translate(makeSpec({ trigger: { type: 'at', at: '2026-03-08T02:30:00' } }), {
@@ -364,6 +367,17 @@ test('B16 §4: 非法 TaskSpec 形状/未知字段/未知动作糖 → invalid-i
     async () => translate(makeSpec({ trigger: { type: 'event', events: ['bad name'] } })),
     'invalid-input',
   )
+})
+
+test('B16 事件名报错带字符集/作用域示例（模型可直接改对）', async () => {
+  const error = await assertStoreError(
+    async () => translate(makeSpec({ trigger: { type: 'event', events: ['deploy-done'] } })),
+    'invalid-input',
+  )
+  assert.match(error.message, /deploy-done/)
+  assert.match(error.message, /不能含 "-"/)
+  assert.match(error.message, /deploy_done/)
+  assert.match(error.message, /global\//)
 })
 
 test('B16 §4.1: deliveryHint 原样翻译；非法类型/缺省语义', () => {

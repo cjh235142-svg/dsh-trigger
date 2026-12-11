@@ -13,7 +13,7 @@
 
 import { ERROR_CODE } from '../contracts/index.js'
 import { StoreError } from '../core/errors.js'
-import { localTimeParts, localToEpoch, parseLocalDateTime } from '../core/time.js'
+import { epochToLocal, localTimeParts, localToEpoch, parseLocalDateTime } from '../core/time.js'
 import { normalizeDelayConfig, normalizeLimitConfig } from '../dispatch/index.js'
 import {
   isTriggerEventName,
@@ -133,7 +133,11 @@ function assertStringArray(value, label) {
 function assertTriggerEvents(events, label) {
   for (const [index, event] of events.entries()) {
     if (!isTriggerEventName(event)) {
-      throw invalidInput(`${label}[${index}] 不是合法触发事件名: ${event}`)
+      throw invalidInput(
+        `${label}[${index}] 不是合法触发事件名: ${event}`
+        + '（名字只能用字母/数字/下划线/点，且以字母或下划线开头，不能含 "-"；'
+        + '裸名=当前任务作用域，如 "deploy_done"；跨作用域写成 "global/<name>" 或 "<sessionId>/<name>"）',
+      )
     }
   }
   return events
@@ -196,8 +200,18 @@ function relativeToLocalAt({ now, relativeMs, timeZone }) {
  * @returns {string}
  */
 function assertAtInFuture({ localAt, now, timeZone }) {
+  let nowLocal = ''
+  try {
+    nowLocal = epochToLocal(now, timeZone)
+  } catch {
+    // 非法时区留给后续 localToEpoch 报错；这里只是补充信息。
+  }
+  const nowHint = nowLocal === '' ? '' : `当前本地时间 ${nowLocal}；`
   if (parseLocalDateTime(localAt) === null) {
-    throw invalidInput(`trigger.at 必须是合法的本地时间 YYYY-MM-DDTHH:mm:ss: ${String(localAt)}`)
+    throw invalidInput(
+      `trigger.at 必须是合法的本地时间 YYYY-MM-DDTHH:mm:ss: ${String(localAt)}`
+        + `（${nowHint}不知道日期时可用 trigger.relativeMs 表达相对时间）`,
+    )
   }
   let epoch
   try {
@@ -209,7 +223,10 @@ function assertAtInFuture({ localAt, now, timeZone }) {
     throw invalidInput(`trigger.at 在该时区不存在（DST 跳变）: ${localAt}`)
   }
   if (epoch <= now) {
-    throw invalidInput(`trigger.at 目标时间已过去: ${localAt}`)
+    throw invalidInput(
+      `trigger.at 目标时间已过去: ${localAt}（${nowHint}`
+        + '需要未来某个日历时间请重算，或改用 trigger.relativeMs）',
+    )
   }
   return localAt
 }
@@ -335,6 +352,26 @@ function renderAssignTarget(name, index) {
   return `\${${name}}`
 }
 
+/** 动作对象各 kind 的必填字段提示（错误文案共用）。 */
+const ACTION_KIND_HINTS = Object.freeze({
+  sendPrompt: '{kind:"sendPrompt", template:"正文"}（正文放 template，不是 prompt）',
+  sendEvent: '{kind:"sendEvent", event:"事件名"}',
+  sentEventPool: '{kind:"sentEventPool", pool:"池名", count?:2}',
+  setVar: '{kind:"setVar", name:"变量名", expression:"表达式"}',
+  expression: '{kind:"expression", source:"表达式源码"}',
+})
+
+/**
+ * 错误文案用的“实际收到什么”：键名列表，帮助模型对照正确字段。
+ *
+ * @param {Record<string, unknown>} action
+ * @returns {string}
+ */
+function receivedKeys(action) {
+  const keys = Object.keys(action)
+  return keys.length === 0 ? '对象为空' : `收到键：${keys.join(', ')}`
+}
+
 /**
  * @param {Record<string, unknown>} action
  * @param {{ sessionId: string | null, index: number }} options
@@ -342,45 +379,75 @@ function renderAssignTarget(name, index) {
  */
 function renderAction(action, { sessionId, index }) {
   if (!isPlainObject(action)) {
-    throw invalidInput(`actions[${index}] 必须是 plain object`)
+    throw invalidInput(
+      `actions[${index}] 必须是 plain object（收到：${Array.isArray(action) ? 'array' : typeof action}）`,
+    )
   }
   switch (action.kind) {
     case 'sendPrompt': {
       if (sessionId === null) {
         throw invalidInput('全局任务不支持 sendPrompt（没有可交付的会话）')
       }
-      const template = assertNonEmptyString(action.template, `actions[${index}].template`)
-      return `sendPrompt(${JSON.stringify(template)})`
+      if (typeof action.template !== 'string' || action.template.length === 0) {
+        throw invalidInput(
+          `actions[${index}].template 必须是非空字符串；sendPrompt 的提醒正文放在 template 字段（不是 prompt）。正确形状：${ACTION_KIND_HINTS.sendPrompt}；${receivedKeys(action)}`,
+        )
+      }
+      return `sendPrompt(${JSON.stringify(action.template)})`
     }
     case 'sendEvent': {
-      const event = assertNonEmptyString(action.event, `actions[${index}].event`)
-      return `sendEvent(${JSON.stringify(event)})`
+      if (typeof action.event !== 'string' || action.event.length === 0) {
+        throw invalidInput(
+          `actions[${index}].event 必须是非空字符串；正确形状：${ACTION_KIND_HINTS.sendEvent}；${receivedKeys(action)}`,
+        )
+      }
+      return `sendEvent(${JSON.stringify(action.event)})`
     }
     case 'sentEventPool': {
-      const pool = assertNonEmptyString(action.pool, `actions[${index}].pool`)
+      if (typeof action.pool !== 'string' || action.pool.length === 0) {
+        throw invalidInput(
+          `actions[${index}].pool 必须是非空字符串；正确形状：${ACTION_KIND_HINTS.sentEventPool}；${receivedKeys(action)}`,
+        )
+      }
       if (action.count === undefined || action.count === null) {
-        return `sentEventPool(${JSON.stringify(pool)})`
+        return `sentEventPool(${JSON.stringify(action.pool)})`
       }
       if (!Number.isSafeInteger(action.count)) {
-        throw invalidInput(`actions[${index}].count 必须是整数`)
+        throw invalidInput(
+          `actions[${index}].count 必须是整数（可选）；正确形状：${ACTION_KIND_HINTS.sentEventPool}；${receivedKeys(action)}`,
+        )
       }
-      return `sentEventPool(${JSON.stringify(pool)}, ${action.count})`
+      return `sentEventPool(${JSON.stringify(action.pool)}, ${action.count})`
     }
     case 'setVar': {
-      const name = assertNonEmptyString(action.name, `actions[${index}].name`)
-      if (typeof action.expression !== 'string') {
-        throw invalidInput(`actions[${index}].expression 必须是字符串`)
+      if (typeof action.name !== 'string' || action.name.length === 0) {
+        throw invalidInput(
+          `actions[${index}].name 必须是非空字符串；正确形状：${ACTION_KIND_HINTS.setVar}；${receivedKeys(action)}`,
+        )
       }
-      return `${renderAssignTarget(name, index)} = ${action.expression}`
+      if (typeof action.expression !== 'string' || action.expression.length === 0) {
+        throw invalidInput(
+          `actions[${index}].expression 必须是非空字符串；正确形状：${ACTION_KIND_HINTS.setVar}；${receivedKeys(action)}`,
+        )
+      }
+      return `${renderAssignTarget(action.name, index)} = ${action.expression}`
     }
     case 'expression': {
       if (typeof action.source !== 'string' || action.source.length === 0) {
-        throw invalidInput(`actions[${index}].source 必须是非空字符串`)
+        throw invalidInput(
+          `actions[${index}].source 必须是非空字符串；正确形状：${ACTION_KIND_HINTS.expression}；${receivedKeys(action)}`,
+        )
       }
       return action.source
     }
-    default:
-      throw invalidInput(`actions[${index}] 未知动作糖 kind: ${String(action.kind)}`)
+    default: {
+      const kinds = Object.entries(ACTION_KIND_HINTS)
+        .map(([kind, shape]) => `${kind} ${shape}`)
+        .join('；')
+      throw invalidInput(
+        `actions[${index}] 的 kind 无效（收到 ${String(action.kind)}）。可用 kind：${kinds}。注意：trigger 用 type 字段，actions 用 kind 字段；${receivedKeys(action)}`,
+      )
+    }
   }
 }
 

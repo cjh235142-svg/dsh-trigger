@@ -18,6 +18,7 @@ import { StoreError } from '../core/errors.js';
 import { TriggerCoreError } from '../trigger-core/errors.js';
 import { clampTimeout } from '../security/limits.js';
 import { compile, evaluate } from '../expression/index.js';
+import { describeExpressionError } from '../expression/errors.js';
 import { resolveTimeSnapshot } from '../core/snapshot.js';
 import { SLOT } from '../contracts/index.js';
 import { buildTriggerMessage, scheduleGuarded } from '../trigger-core/index.js';
@@ -602,8 +603,11 @@ function createProbeTrigger(options) {
         try {
           expression.compile(policy.condition, { mode: 'filter' });
         } catch (error) {
+          const detail = describeExpressionError(error, policy.condition);
           throw invalidConfig(
-            `条件编译失败（${/** @type {Error} */ (error).message}）`,
+            detail === null
+              ? `条件编译失败（${/** @type {Error} */ (error).message}）`
+              : `condition 条件表达式错误：${detail}`,
             error,
           );
         }

@@ -155,15 +155,27 @@ export function commandsOf(inbox) {
   return inbox.posts.map((message) => message.command)
 }
 
-/** fake lifecycle：记录 ensureScope 与直接 handleCommand 调用。 */
+/** fake lifecycle：记录 ensureScope / nextAt / handleCommand 调用。 */
 export function makeLifecycle() {
   /** @type {(string | null)[]} */
   const ensureScopeCalls = []
   /** @type {object[]} */
   const commands = []
+  /** @type {string[]} */
+  const nextAtCalls = []
+  /** @type {number | null} */
+  let nextAtValue = null
   return {
     ensureScopeCalls,
     commands,
+    nextAtCalls,
+    setNextAt(value) {
+      nextAtValue = value
+    },
+    nextAt(taskId) {
+      nextAtCalls.push(taskId)
+      return nextAtValue
+    },
     async ensureScope(sessionId) {
       ensureScopeCalls.push(sessionId)
     },

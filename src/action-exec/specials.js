@@ -92,7 +92,11 @@ export function assertEventSendPermission(sessionId, fullName) {
     throw invalidInput(`sys/ 事件只读，禁止发送: ${fullName}`);
   }
   if (sessionId !== null && prefix !== sessionId) {
-    throw invalidInput(`会话任务只能发送自己会话的事件: ${fullName}`);
+    throw invalidInput(
+      `会话任务只能发送自己会话的事件: ${fullName}（当前任务作用域是会话 ${sessionId}；`
+        + '要发 global/ 事件请用 scope=global 创建任务并完成授权；'
+        + '或改用裸名事件（自动补当前会话）',
+    );
   }
 }
 

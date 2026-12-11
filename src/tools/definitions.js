@@ -244,6 +244,7 @@ function detailOf(task) {
     actionConfig: config.actionConfig ?? null,
     delayConfig: config.delayConfig ?? null,
     limitConfig: config.limitConfig ?? null,
+    deliveryHint: config.deliveryHint ?? true,
     state: task.state ?? null,
   }
 }
@@ -294,27 +295,72 @@ export function createDefinitions(options) {
             additionalProperties: true,
             required: true,
             description:
-              '触发器规格（必填）。type=at 时用 at（YYYY-MM-DDTHH:mm:ss 本地时间）或 relativeMs（正整数毫秒）二选一；after 用 delayMs；periodic/shell/web 用 intervalMs（periodic 可加 random 分布：{kind:"uniform",minMs,maxMs} / {kind:"normal",meanMs,stddevMs} / {kind:"exponential",meanMs}）；cron 用 expression；event 用 events；variable 用 name。',
+              '触发器规格（必填，字段名是 type）。各类型字段：'
+              + 'at → at（"YYYY-MM-DDTHH:mm:ss" 按运行时本地时区解析，必须晚于当前时间；触发后任务自动删除）或 relativeMs（正整数毫秒，二选一；不知道当前日期时用它表达相对时间）；'
+              + 'after → delayMs（会话级单等待槽，通常改用 trigger_delay；直接建 after 与 trigger_delay 共享该槽）；'
+              + 'periodic → intervalMs（必填；从创建时刻起算间隔，不按整点对齐；可加 jitterMs 或 random 分布：{kind:"uniform",minMs,maxMs} / {kind:"normal",meanMs,stddevMs} / {kind:"exponential",meanMs}）；'
+              + 'cron → expression（5 段：分 时 日 月 周，周 0/7=周日、1=周一；支持 *、数字、范围 a-b、列表 a,b、步长 /n，如 "30 9 * * 1-5" 表示工作日 09:30）；'
+              + 'shell → command（必填；直接执行「程序 + 参数」，不经 shell，不支持管道 |、重定向、&& 等 shell 语法；须已在 shell 白名单）、intervalMs?、cwd?、timeoutMs?、condition?、once?、burst?；'
+              + 'web → url（必填；须已在 web 白名单）、intervalMs?、timeoutMs?、maxBytes?、condition?、once?；'
+              + 'event → events（监听名只写在这里；裸名如 ["deploy_done"] 表示当前会话，跨作用域写 ["global/deploy_done"] 或 ["<sessionId>/deploy_done"]，名字不能含 "-"）；'
+              + 'variable → name（变量名，裸名=当前会话）。'
+              + 'condition 是探针条件表达式（省略时等价 probe.ok==true）：可用 probe.*/lastProbe.*（ok/stdout/stderr/exitCode/status/body/finalUrl 等）与 time.*；语法见 filter 参数说明。'
+              + '注意：这里是 type，下面的 actions 数组里用 kind。',
           },
           name: { type: 'string', description: '任务显示名' },
           events: {
             type: 'array',
             items: { type: 'string' },
-            description: '监听事件名（裸名=任务作用域；带前缀=显式跨作用域）',
+            description:
+              '给非 event 型触发器额外监听的事件（与时间/探针触发并存）；type=event 时请改用 trigger.events，'
+              + '此顶层 events 在该类型下不生效。名字只能用字母/数字/下划线/点，以字母或下划线开头，不能含 "-"；'
+              + '裸名（如 "deploy_done"）= 当前任务作用域，跨作用域写 "global/deploy_done" 或 "<sessionId>/deploy_done"，'
+              + '变量变更事件写 "var:<变量名>"。注意：名称本身是标识符，需求里的 "deploy-done" 应写成 "deploy_done"。',
           },
-          filter: { type: 'string', description: '过滤表达式源码；缺省不过滤' },
+          filter: {
+            type: 'string',
+            description:
+              '过滤表达式（可选；缺省不过滤）：结果为 true 才执行动作。'
+              + '语言是插件自带的轻量表达式，不是 JavaScript：支持 && || !、比较、算术、括号、字符串/数字/布尔/null；'
+              + '变量字段：probe.*/lastProbe.*（探针）、state.executedToday/executedTotal、以及任务变量；'
+              + '内置函数：len lower upper trim contains startsWith endsWith number string isNone abs min max'
+              + '（number(x) 只接受数字或纯十进制字符串，多段文本返回 None；判空用 isNone(x)）；'
+              + '不支持 obj.method()、数组下标 [i]、模板字符串。'
+              + '变量型任务里，变更后的新值可直接用变量名引用（如 filter: "number(counter) == 3"）；'
+              + '例：probe.exitCode == 0 && contains(probe.stdout, "load average")；number(probe.stdout) > 4',
+          },
           actions: {
             type: 'array',
             items: { type: 'object', additionalProperties: true },
-            description: '动作数组，按顺序执行：发送提示词(sendPrompt)/发送事件(sendEvent)/从事件池抽取(sentEventPool)/写变量(setVar)/自定义表达式(expression)',
+            description:
+              '动作数组，按顺序执行；每个动作用 kind 区分：'
+              + '{"kind":"sendPrompt","template":"提醒正文"}（正文放 template，不是 prompt）／'
+              + '{"kind":"sendEvent","event":"事件名"}（会话任务只能发 <当前会话>/... 或无前缀裸名，会自动补当前会话；'
+              + '发 global/... 必须以 scope=global 建任务并授权）／'
+              + '{"kind":"sentEventPool","pool":"池名","count":2}（count 可选）／'
+              + '{"kind":"setVar","name":"变量名","expression":"counter + 1"}／'
+              + '{"kind":"expression","source":"任意动作表达式源码"}。'
+              + '例：actions:[{"kind":"sendPrompt","template":"该提交工时了"}]。'
+              + 'setVar 的 expression 与 expression 的 source 用同一套表达式语言（语法见 filter 参数说明）。',
           },
-          delayMs: { type: 'integer', description: '任务级触发后延时（毫秒）' },
-          maxPerDay: { type: 'integer', description: '每日执行次数上限' },
-          maxTotal: { type: 'integer', description: '总执行次数上限' },
+          delayMs: {
+            type: 'integer',
+            description:
+              '任务级延时（毫秒）：触发命中且通过 filter 后先等这么久再执行 actions；'
+              + '等待期间同一任务再次触发会被丢弃（不重复排期、不写记录）',
+          },
+          maxPerDay: {
+            type: 'integer',
+            description: '每日执行次数上限（只统计真正执行动作的 executed；skipped/delayed 不占额度）',
+          },
+          maxTotal: {
+            type: 'integer',
+            description: '总执行次数上限（只统计真正执行动作的 executed；skipped/delayed 不占额度）',
+          },
           available: { type: 'boolean', description: '是否启用；缺省 true' },
           deliveryHint: {
             type: 'boolean',
-            description: '投递时加“[TRIGGER DELIVERY]”围栏提示 agent 这是触发器消息；缺省 true，false = 原文投递',
+            description: '投递时是否加“[TRIGGER DELIVERY]”围栏提示 agent 这是触发器消息；缺省 true（模型收到 围栏 + 正文）。设为 false 时模型只收到模板原文，逐字一致。',
           },
         },
         output: JSON_OUTPUT,
@@ -331,7 +377,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_delay',
         description:
-          '给 agent 自己的异步等待原语：N 毫秒后给本会话投递一条提示词，把自己唤醒后继续（等构建/下载/审批完成、稍后复查状态等）。需要等待一段时间时不要用 shell sleep——长时间 sleep 会先撞工具超时并转后台，醒来后上下文已经续不上；用本工具等，到点会以一条消息把你叫回来。等价于一条 after 触发 + sendPrompt 动作；每个会话最多一条（单等待槽，避免堆积；第二次创建会被拒绝并给出现有 taskId），触发后自动删除，重启后重新计时（相对语义）。需要绝对时间、多条定时、过滤条件或其它动作，用 trigger_create。',
+          '给 agent 自己的异步等待原语：N 毫秒后给本会话投递一条提示词，把自己唤醒后继续（等构建/下载/审批完成、稍后复查状态等）。需要等待一段时间时不要用 shell sleep——长时间 sleep 会先撞工具超时并转后台，醒来后上下文已经续不上；用本工具等，到点会以一条消息把你叫回来。等价于一条 after 触发 + sendPrompt 动作；每个会话最多一条（单等待槽，避免堆积；第二次创建会被拒绝并给出现有 taskId），触发后自动删除，重启后重新计时（相对语义）。返回 {ok:true, task, fireAtHint}，task.taskId 可用 trigger_get / trigger_record_list 查询；它创建的就是 after 任务，和手工 trigger_create 的 after 共享同一会话等待槽。需要绝对时间、多条定时、过滤条件或其它动作，用 trigger_create。',
         parameters: {
           delayMs: {
             type: 'integer',
@@ -359,7 +405,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_update',
         description:
-          '修改一条已有任务：触发方式、过滤条件、动作、启停等。全量替换语义：内部先读出当前任务，用 patch 覆盖指定字段后整体校验保存；只需提供要改的字段，提供 trigger 时需给出该触发方式的完整配置。探针任务在 shell 命令/web URL 变化或从停用改为启用时会重新检查白名单/沙箱，不满足会被拒绝；只改名/停用/改过滤不受白名单影响。',
+          '修改一条已有任务：触发方式、过滤条件、动作、启停等。全量替换语义：内部先读出当前任务，用 patch 覆盖指定字段后整体校验保存；只需提供要改的字段，提供 trigger 时需给出该触发方式的完整配置（字段名同 trigger_create）。改 actions 时同样用 kind + 各 kind 字段（sendPrompt 的正文是 template）；探针任务在 shell 命令/web URL 变化或从停用改为启用时会重新检查白名单/沙箱，不满足会被拒绝；只改名/停用/改过滤不受白名单影响。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', required: true, description: '任务 id' },
@@ -416,7 +462,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_get',
         description:
-          '查看任务，确认是否存在、配置是否正确、下次何时触发：省略 taskId 返回任务列表（可按是否启用、触发类型过滤并分页）；提供 taskId 返回单条详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、运行状态与下次触发时间）。',
+          '查看任务，确认是否存在、配置是否正确：省略 taskId 返回任务列表（可按是否启用、触发类型过滤并分页）；提供 taskId 返回单条详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、执行计数 state、下次触发时间 nextAt/nextAtLocal）。nextAt 为 null 表示当前没有排期：事件/变量型任务、一次性任务已触发、或任务停用。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', description: '任务 id；省略=列表，提供=详情' },
@@ -436,7 +482,12 @@ export function createDefinitions(options) {
             if (task === undefined) {
               throw notFound(`任务不存在: ${taskId}`)
             }
-            return detailOf(task)
+            const nextAt = lifecycle.nextAt(taskId)
+            return {
+              ...detailOf(task),
+              nextAt,
+              nextAtLocal: nextAt === null ? null : epochToLocal(nextAt, undefined),
+            }
           }
 
           const availableOnly = optionalBoolean(
@@ -540,7 +591,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_var',
         description:
-          '读写本插件自带的变量（不是系统环境变量）：任务可以在 filter/条件里读变量、在动作里用 setVar 写，用来做计数、开关、保存最近一次结果等小型状态。作用域分当前会话/全局/指定会话，跨作用域读写需要用户授权。op=get 读单个（不存在返回 null）、op=list 列出可见变量（默认合并全局）、op=set 写入（value=null 删除）。注意：手动 set 不会触发 variable 触发器，变量触发只发生在任务动作链内。',
+          '读写本插件自带的变量（不是系统环境变量）：任务可以在 filter/条件里读变量、在动作里用 setVar 写，用来做计数、开关、保存最近一次结果等小型状态。作用域分当前会话/全局/指定会话，跨作用域读写需要用户授权。op=get 读单个（不存在返回 null）、op=list 列出可见变量（默认合并全局）、op=set 写入（value=null 删除）。注意：手动 set 不会触发 variable 触发器（变量触发只发生在任务动作链内）；要验证变量型任务，用 trigger_simulate 的 variable 参数。',
         parameters: {
           op: {
             type: 'string',
@@ -765,7 +816,7 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_simulate',
         description:
-          '模拟一次任务触发（dry-run）：假设指定的任务“它的触发器现在命中”，按真实链路跑一遍 filter/次数限制/动作/链式触发，但不执行命令、不投递提示词、不写真实状态与变量、不排真实定时器、不删任务，只把标记为模拟的执行记录（顶层 simulated:true，trigger_record_list 可按来源筛选）写进运行记录，并返回链路摘要。用于“这条任务现在触发会发生什么”“改了变量/状态后会不会命中”“探针结果这样会不会触发”。根任务可以是停用的（available:false）；由它的动作产生的事件/变量会继续触发**其它已激活**任务。',
+          '模拟一次任务触发（dry-run）：假设指定的任务“它的触发器现在命中”，按真实链路跑一遍 filter/次数限制/动作/链式触发，但不执行命令、不投递提示词、不写真实状态与变量、不排真实定时器、不删任务，只把标记为模拟的执行记录（顶层 simulated:true，trigger_record_list 可按来源筛选）写进运行记录，并返回链路摘要。用于“这条任务现在触发会发生什么”“改了变量/状态后会不会命中”“探针结果这样会不会触发”。根任务可以是停用的（available:false）；由它的动作产生的事件/变量会继续触发**其它已激活**任务。摘要里 fired=false 时看 skippedReason 与 stats；stats.errors>0 时看 records[].detail.error（含 code/message，如表达式求值失败）。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           taskId: { type: 'string', required: true, description: '要模拟的任务 id' },
@@ -797,7 +848,8 @@ export function createDefinitions(options) {
             type: 'object',
             additionalProperties: true,
             description:
-              'variable 任务：假装发生变更的变量 {name, value}（value 必填，标量）；缺省取任务配置的变量名',
+              'variable 任务：假装发生变更的变量 {name, value}（value 必填，标量）；缺省取任务配置的变量名。'
+              + '该值会注入 filter/动作的求值上下文（变更后用变量名读取新值），可用于验证变量型任务的过滤条件',
           },
           state: {
             type: 'object',

@@ -102,15 +102,13 @@ test('B16 §14-6: 各类校验失败零残留（B04/B09/B10 均无变化）', as
       name: 'filter 编译失败',
       harness: () => makeHarness(),
       spec: atSpec({ filter: 'x ==' }),
-      code: undefined,
-      errorName: 'ExpressionError',
+      code: 'invalid-input',
     },
     {
       name: 'action 编译失败',
       harness: () => makeHarness(),
       spec: atSpec({ actions: [{ kind: 'expression', source: 'bogus(' }] }),
-      code: undefined,
-      errorName: 'ExpressionError',
+      code: 'invalid-input',
     },
     {
       name: 'AST 越权（写只读任务字段）',
@@ -160,6 +158,24 @@ test('B16 §14-6: 各类校验失败零残留（B04/B09/B10 均无变化）', as
     assert.equal(h.taskStorage.getTaskById('task-a'), undefined, `${item.name}: 不应进内存`)
     assert.deepEqual(h.triggerCalls.listened, [], `${item.name}: 不应排期`)
   }
+})
+
+test('B16: 表达式语法错误 → invalid-input 带位置/指针/函数提示（模型可据此改对）', async () => {
+  const h = makeHarness()
+  const error = await assertStoreError(
+    () =>
+      h.lifecycle.handleCommand({
+        kind: 'task.create',
+        sessionId: 'sess-1',
+        spec: atSpec({ filter: 'probe.stdout.split(",")[0] > 4' }),
+      }),
+    'invalid-input',
+  )
+  assert.match(error.message, /filter 表达式错误/)
+  assert.match(error.message, /位置 \d+/)
+  assert.match(error.message, /\^/)
+  assert.match(error.message, /内置函数|可用函数/)
+  assert.match(error.message, /不支持 obj\.method/)
 })
 
 test('B16 §3.2: 重复 taskId → invalid-input（不重复落盘）', async () => {

@@ -195,8 +195,28 @@ test('B18 §10-6: 有 taskId → 详情（字段齐全、表达式原样）', as
     actionConfig: 'sendPrompt("hi"); x = 1',
     delayConfig: { delayMs: 5000 },
     limitConfig: { maxPerDay: 2, maxTotal: 100 },
+    deliveryHint: true,
     state: { executedToday: 1, executedTotal: 3, lastActionTime: T0 },
+    nextAt: null,
+    nextAtLocal: null,
   })
+})
+
+test('B18 §10-6: 详情带 nextAt/nextAtLocal（lifecycle.nextAt 原样；null 不回显本地时间）', async () => {
+  const h = makeHarness()
+  h.taskStorage.seedTask({ taskId: 't-next', sessionId: SESS, version: 1 })
+  h.lifecycle.setNextAt(T0 + 3_600_000)
+
+  const result = await h.get('trigger_get').execute({ taskId: 't-next' }, makeExec())
+
+  assert.equal(result.nextAt, T0 + 3_600_000)
+  assert.match(result.nextAtLocal, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)
+  assert.deepEqual(h.lifecycle.nextAtCalls, ['t-next'])
+
+  // 列表不额外计算 nextAt（保持轻量）。
+  h.lifecycle.nextAtCalls.length = 0
+  await h.get('trigger_get').execute({}, makeExec())
+  assert.deepEqual(h.lifecycle.nextAtCalls, [])
 })
 
 test('B18 §10-6: 详情缺省字段用 null 补齐（name/filter/action/delay/limit）', async () => {

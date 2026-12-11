@@ -17,7 +17,20 @@
 
 创建一个任务。参数：`trigger`（必填）、`scope?`、`name?`、`events?`、`filter?`、`actions?`、`delayMs?`、`maxPerDay?`、`maxTotal?`、`available?`、`deliveryHint?`。
 
-- `trigger` 结构见 [触发器类型](triggers.md)。
+- `trigger` 结构见 [触发器类型](triggers.md)；触发器对象字段名是 `type`，各类型字段：
+  - `at`：`at`（`YYYY-MM-DDTHH:mm:ss`，按运行时本地时区解析、必须晚于当前时间）或 `relativeMs` 二选一；一次性，触发后任务自动删除。报错会带当前本地时间。
+  - `after`：`delayMs`；会话级单等待槽，与 `trigger_delay` 共享。
+  - `periodic`：`intervalMs` 必填（创建时刻起算），可加 `jitterMs` 或 `random` 分布。
+  - `cron`：`expression`，5 段（分 时 日 月 周；周 0/7=周日、1=周一；支持 `*`、数字、范围、列表、步长）。
+  - `shell`：`command`（直接执行程序+参数，**不经 shell**，不支持管道/重定向/`&&`）、`intervalMs?`、`cwd?`、`timeoutMs?`、`condition?`、`once?`、`burst?`。
+  - `web`：`url`、`intervalMs?`、`timeoutMs?`、`maxBytes?`、`condition?`、`once?`。
+  - `event`：`events`（监听名只写这里；裸名=当前任务作用域，跨作用域写 `global/<name>` 或 `<sessionId>/<name>`，名字只能字母/数字/下划线/点、不能含 `-`）。
+  - `variable`：`name`（变量名；变更后的新值在 filter/动作里用变量名读取）。
+- `condition` 是探针条件表达式（省略时等价 `probe.ok == true`），可用 `probe.*`/`lastProbe.*`（`ok/stdout/stderr/exitCode/status/body/finalUrl` 等）与 `time.*`。
+- `filter` 是插件自带的轻量表达式（不是 JS）：`&& || !`、比较、算术、括号；内置函数 `len/lower/upper/trim/contains/startsWith/endsWith/number/string/isNone/abs/min/max`；不支持 `obj.method()`、数组下标 `[i]`、模板字符串。编译错误会返回位置、源码指针与函数提示。
+- `actions` 每项用 `kind` 区分：`sendPrompt`（必填 `template`，正文放 template 不是 prompt）、`sendEvent`（必填 `event`；会话任务只能发本会话事件，发 `global/` 需全局任务并授权）、`sentEventPool`（必填 `pool`，可选 `count`）、`setVar`（必填 `name` + `expression`）、`expression`（必填 `source`）。非法的 `kind`/缺字段会返回带“可用 kind + 正确形状 + 收到的键”的 `invalid-input`。
+- `maxPerDay`/`maxTotal` 只统计真正执行动作的 `executed`，`skipped`/`delayed` 不占额度。
+- `deliveryHint` 缺省 `true`（模型收到围栏 + 正文）；要正文逐字一致设为 `false`。
 - 创建**启用状态**的 shell/web 探针会先做可运行性预检；`available:false` 草稿不预检。
 - 全局任务不能 `sendPrompt`。
 - 返回 `{ ok:true, task: TaskView }`。
@@ -34,13 +47,13 @@
 - **设计定位**：给 **agent 自己**的异步等待原语——需要等一段时间再继续（构建/下载/审批/稍后复查）时用它，**替代 shell `sleep` 长等**（长 sleep 会撞工具超时、转后台，醒来上下文接不上）。
 - 排期 clamp 1 秒 ~ 365 天；**每个会话最多一条** `after` 任务（单等待槽，第二次创建会被拒绝并给出现有 `taskId`）。
 - 触发后任务自动删除；重启后重新计时。
-- 返回 `{ ok:true, task, fireAtHint }`。
+- 返回 `{ ok:true, task, fireAtHint }`；`task.taskId` 可用 `trigger_get`/`trigger_record_list` 查。
 
 ### `trigger_update`
 
 修改任务（全量替换语义：内部读取当前任务 → 用 `patch` 覆盖 → 重建完整 spec 提交）。参数：`taskId`（必填）、`patch`（必填，至少一个字段）、`scope?`。
 
-- `patch` 可改：`available`/`name`/`events`/`filter`/`actions`/`delayMs`/`maxPerDay`/`maxTotal`/`deliveryHint`/`trigger`（`trigger` 需给该类型的完整配置）。
+- `patch` 可改：`available`/`name`/`events`/`filter`/`actions`/`delayMs`/`maxPerDay`/`maxTotal`/`deliveryHint`/`trigger`（`trigger` 需给该类型的完整配置；`actions` 字段规则同 `trigger_create`，`sendPrompt` 正文仍是 `template`）。
 - 探针任务在 **shell 命令 / web URL 变化**或**从停用改启用**时重新预检；只改名/停用/改过滤不预检。
 - 修改后 `version+1`，在途触发会被丢弃。
 - 返回 `{ ok:true, task }`。
@@ -54,7 +67,7 @@
 查询任务。参数：`taskId?`、`scope?`、`availableOnly?`、`triggerType?`、`limit?`（默认 50，范围 1~200）、`offset?`。
 
 - 省略 `taskId`：列表（按 taskId 排序；可按是否启用、触发类型过滤）。
-- 提供 `taskId`：详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、运行状态与**下次触发时间**）。
+- 提供 `taskId`：详情（触发方式与配置、过滤/动作表达式原文、启停状态、版本号、`state` 执行计数、`nextAt`/`nextAtLocal` 下次触发时间）。`nextAt:null` 表示当前没有排期（事件/变量型、一次性已触发、或任务停用）。
 - 返回 `{ ok:true, items, total, hasMore }` 或 `{ ok:true, task }`；详情不存在 → `not-found`。
 
 ### `trigger_record_list`
@@ -67,7 +80,7 @@
 
 - `get`：读单个（不存在 `value:null`）。
 - `list`：列可见变量（名字带作用域前缀）；缺省合并 global（需授权），`includeGlobal:false` 只列当前会话（免授权）。
-- `set`：写变量（`name`+`value` 必填；`value:null` 删除）；值只允许标量。
+- `set`：写变量（`name`+`value` 必填；`value:null` 删除）；值只允许标量。手动 `set` 不会触发 variable 触发器；验证变量型任务用 `trigger_simulate` 的 `variable` 参数。
 - 手动 `set` **不会**触发 `variable` 触发器（变量事件只在任务动作链内产生）。
 
 ### `trigger_pool`
@@ -86,8 +99,9 @@
 - 只把执行记录写进运行记录：记录**顶层带 `simulated: true`**，`detail` 里另有 `simulationId`/`simulationAt`；`trigger_record_list` 可按 `simulated` 筛选，GUI 记录页显示「模拟」徽标。
 - 根任务可以是停用的；由它的动作产生的事件/变量会继续触发**其它已激活**任务。
 - 探针类用 `probe` 给原始结果（shell: `{ok,exitCode,stdout,...}`；web: `{ok,status,body,...}`），内部照常求值探针条件；`vars` 可再覆盖 `probe.*`。
+- 变量型任务用 `variable: {name, value}` 模拟变更；该值会注入 filter/动作的求值上下文（用变量名读新值）。
 - 执行期间占用 inbox 消费者，真实触发排队等待（与真实触发一致）。
-- 返回链路摘要：`fired / skippedReason / stats / tasks / prompts / events / changes / wouldDeleteTasks / truncated / warnings`。
+- 返回链路摘要：`fired / skippedReason / stats / tasks / prompts / events / changes / wouldDeleteTasks / truncated / warnings / records`。`stats.errors > 0` 时看 `records[].detail.error` 的 `code/message`（如表达式求值失败）。
 
 ### `trigger_security`
 

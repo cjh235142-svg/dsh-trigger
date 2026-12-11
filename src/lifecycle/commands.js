@@ -13,6 +13,7 @@ import { newTaskId } from '../core/id.js'
 import { validateActionAst } from '../action-exec/index.js'
 import { TriggerCoreError } from '../trigger-core/index.js'
 import { normalizeTaskConfig } from '../task-model/index.js'
+import { describeExpressionError } from '../expression/errors.js'
 import { translateTaskSpec } from './translate.js'
 
 /**
@@ -130,6 +131,31 @@ function assertPlainSpec(value, label) {
 }
 
 /**
+ * 编译表达式并把引擎错误翻成带位置/指针/语法提示的 `invalid-input`。
+ *
+ * 表达式不是 JavaScript：不支持 `obj.method()`、`a[i]`、模板字符串等。
+ * 模型只看得到错误文案，因此这里把 position 和出错的源码片段一起返回，
+ * 并补一句可用函数，避免"unexpected character"式黑盒。
+ *
+ * @param {{ compile: (source: string, options?: object) => object }} engine
+ * @param {string} source
+ * @param {'filter' | 'action'} mode
+ * @param {string} label
+ * @returns {object}
+ */
+function compileExpression(engine, source, mode, label) {
+  try {
+    return engine.compile(source, { mode })
+  } catch (error) {
+    const detail = describeExpressionError(error, source)
+    if (detail !== null) {
+      throw invalidInput(`${label} 表达式错误：${detail}`, { cause: error })
+    }
+    throw error
+  }
+}
+
+/**
  * 校验并编译一份 canonical TaskConfig（create/update 与启动 prepare 共用）。
  *
  * @param {Readonly<Record<string, any>>} config
@@ -158,10 +184,10 @@ export function prepareTaskConfig(config, options) {
   const filter =
     filterSource === null
       ? null
-      : expressionEngine.compile(filterSource, { mode: 'filter' })
+      : compileExpression(expressionEngine, filterSource, 'filter', 'filter')
   let action = null
   if (actionSource !== null) {
-    action = expressionEngine.compile(actionSource, { mode: 'action' })
+    action = compileExpression(expressionEngine, actionSource, 'action', 'action')
     validateActionAst(action, { sessionId, taskStorage })
   }
   return { filter, action }
@@ -259,7 +285,8 @@ function runnableErrorMessage(config, issue, mode) {
     ? '；另：bwrap 沙箱当前也不可用，需要一并恢复。'
     : ''
   return `${prefix}：${reason}。请先把它加入 ${target}${example}：${uiHint}；`
-    + `${toolHint}，然后重试。${sandboxNote}`
+    + `${toolHint}，然后重试。若当前只想保存配置、不启用，可用 available:false 建停用草稿`
+    + `（草稿不预检、不会执行，启用时才校验）；若本会话没有审批通道，请让用户在 Web 端处理。${sandboxNote}`
 }
 
 /**

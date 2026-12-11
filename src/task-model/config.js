@@ -173,9 +173,12 @@ export function validateTaskConfig(config) {
     try {
       validateTriggerEventName(event);
     } catch (error) {
-      throw invalidInput(`task config.triggerEvents[${index}] 不是合法触发事件名`, {
-        cause: error,
-      });
+      const detail = error instanceof Error && error.message !== '' ? `（${error.message}）` : '';
+      throw invalidInput(
+        `task config.triggerEvents[${index}] 不是合法触发事件名: ${String(event)}${detail}；`
+          + '名字只能用字母/数字/下划线/点且以字母或下划线开头，不能含 "-"',
+        { cause: error },
+      );
     }
   }
 
