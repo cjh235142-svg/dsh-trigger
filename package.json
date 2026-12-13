@@ -1,11 +1,11 @@
 {
   "name": "dsh-trigger-task",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Task-style trigger engine plugin for DeepSeek Harness (DSH): cron/interval/event/variable/probe triggers, filters, action chains, variables, pools, run records and a Web UI.",
   "type": "module",
   "engines": {
     "node": ">=24.9.0",
-    "dsh": ">=0.2.2-rc.1 <0.3.0"
+    "dsh": ">=0.2.2-rc.1 <0.4.0"
   },
   "scripts": {
     "link-host-deps": "node scripts/link-host-deps.mjs",
@@ -64,10 +64,10 @@
     "probe"
   ],
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.1.0",
-    "@deepseek-ai/dsh-home-paths": "^0.2.2-rc.1",
-    "@deepseek-ai/dsh-llm": "^0.2.2-rc.1",
-    "@deepseek-ai/dsh-tools": "^0.2.2-rc.1",
-    "@deepseek-ai/dsh-typert-protocol": "^0.2.2-rc.1"
+    "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/dsh-home-paths": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "^0.3.0-rc.1"
   }
 }

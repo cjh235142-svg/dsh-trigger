@@ -2,8 +2,8 @@
 
 本文记录 **dsh-trigger 插件版本 ↔ DeepSeek Harness（DSH）版本**的兼容关系，以及升级/复验方法。
 
-- 最后核对：**2026-12-11**（本机 web profile，`link:` 安装）
-- 插件版本：`0.2.2`（npm 包名：`dsh-trigger-task`；入口 id：`dsh-trigger-task`）
+- 最后核对：**2026-12-13**（0.3.0-rc.1 宿主包兼容性核查；本机生产仍为 0.2.2-rc.1）
+- 插件版本：`0.3.1`（npm 包名：`dsh-trigger-task`；入口 id：`dsh-trigger-task`）
 - 本文只覆盖 Host 插件；浏览器端 bundle 的入口装饰在 DSH Web 版本变化时可能受影响，见下方"残余风险"。
 
 ## 兼容矩阵
@@ -12,6 +12,7 @@
 |---|---|---|
 | `0.2.2-rc.1` | ✅ **已验证**（当前基线） | 插件开发与实机运行基线；全量测试 1984/1984；本机 dsh-web 正在此版本上运行插件 |
 | `0.2.2-rc.5` | ✅ 预期兼容（未单独实机跑） | 同 0.2.2 线：`node >=24.9.0`；宿主依赖（cordis ~4.1.0 / schemastery ~3.19.0）与 rc.1 同大版本。升级后重跑 `npm run link-host-deps` + 重载插件即可 |
+| `0.3.0-rc.1` | ✅ 宿主包层面已验证（2026-12-13） | `engines.dsh` 改为 `>=0.2.2-rc.1 <0.4.0`；宿主包指向 0.3.0-rc.1 后全量测试 **2041/2041**、`npm run check` 通过；未在该版本跑真实 `dsh web`（集成阶段统一验证） |
 | `0.2.3-alpha.4` | ⚠️ **插件 API 层兼容**，整机升级有前置条件 | 见下方"0.2.3-alpha 检查结果"；需 Node ≥24.22.3，未做 alpha 下浏览器 UI E2E |
 | 其他 `0.2.x`（0.2.0/0.2.1） | ❓ 未验证 | 未测试；按 0.2.2 线的宿主 API 推测大概率可用，使用前请自行跑测试/冒烟 |
 | 旧插件时代（dsh-trigger 0.6.2） | ❌ 数据不兼容 | 0.1.0 是重写版：旧 `~/.dsh/storages/trigger.json` 不迁移；旧版 skill/工具形态也不同 |
@@ -49,6 +50,24 @@
 2. 升级后必须重跑 `npm run link-host-deps`（link 插件按真实路径解析宿主包）。
 3. 插件 `package.json` 声明 `@deepseek-ai/schemastery: ^3.19.0`，alpha 宿主是 `3.20.0-alpha.3`（pre-release 不满足该 range）。link 安装 + link-host-deps 时用的是宿主那份，实测正常；若改为普通 npm 安装，建议同步提升该声明。
 4. **残余风险**：未在 alpha 的真实 `dsh web` 中做浏览器 UI E2E（入口装饰/chip/面板），alpha 仍可能继续变更。
+
+## 0.3.0-rc.1 检查结果（2026-12-13）
+
+**背景**：0.3.0 的版本闸门用 `includePrerelease` 语义比较 `engines.dsh`，旧的 `>=0.2.2-rc.1 <0.3.0`
+会"意外"放行 `0.3.0-rc.1`，但正式版 `0.3.0` 会被拦；因此 0.3.1 把上界放宽到 `<0.4.0`。
+
+**方法**：在 scratch 里把本仓库 `node_modules/@deepseek-ai/*` 临时指向 `@deepseek-ai/dsh@0.3.0-rc.1`
+安装内的宿主包（schemastery 3.20.0 / cordis 4.2.0 / dsh-home-paths·dsh-llm·dsh-tools·dsh-typert-protocol 0.3.0-rc.1），
+`import('./src/entry/index.js')` 冒烟后跑全量测试，结束后软链已还原；未改运行中的 dsh-web。
+
+**结论**：`2041/2041` 通过（0 失败 0 跳过）、`npm run check` 通过。0.3.0 删掉的符号一个都没用到：
+`defineTool`、`dshHomePath`、`createUserMessage`、`RemoteError`/`TypertRemoteService` 在 0.3.0 根导出仍在；
+`ctx.clock`/`ctx.timer`（cordis-plugin-timer 1.3.0）不变；`ctx.tools.register(tool)` 在 0.3.0 已删除第二参数
+`options`，本插件只传一个参数（`src/tools/index.js`），无需改动。服务键 `agents`/`sessions`/`tools`/`typert`
+与 `tools/pre-execute` 授权瀑布仍在。
+
+**残余风险**：没有在 0.3.0-rc.1 上跑真实 `dsh web` + 浏览器 UI E2E（入口装饰/chip/面板）；
+0.3.0 的系统提示按来源增量更新可能影响提示组装顺序（本插件不注册系统提示段，理论上不受影响）。
 
 ## 操作系统兼容（Windows）
 

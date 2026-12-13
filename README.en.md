@@ -50,7 +50,7 @@ Other concepts:
 
 ## Installation and enabling
 
-**npm package: `dsh-trigger-task`** (project name dsh-trigger; the Cordis entry id is `dsh-trigger-task` as well, to avoid the existing `dsh-trigger` package/entry on npm). Requires DSH `>=0.2.2-rc.1 <0.3.0` and Node.js `>=24.9.0`.
+**npm package: `dsh-trigger-task`** (project name dsh-trigger; the Cordis entry id is `dsh-trigger-task` as well, to avoid the existing `dsh-trigger` package/entry on npm). Requires DSH `>=0.2.2-rc.1 <0.4.0` and Node.js `>=24.9.0`.
 
 ### Install from npm (recommended)
 

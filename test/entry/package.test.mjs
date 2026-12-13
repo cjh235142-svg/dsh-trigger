@@ -48,7 +48,7 @@ test('§9: npm 发布元数据（名称/公开访问/兼容范围/宿主 peer）
   assert.equal(pkg.name, 'dsh-trigger-task')
   assert.equal(pkg.private, undefined)
   assert.deepEqual(pkg.publishConfig, { access: 'public' })
-  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.1 <0.3.0')
+  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.1 <0.4.0')
   for (const name of [
     '@deepseek-ai/cordis',
     '@deepseek-ai/dsh-home-paths',

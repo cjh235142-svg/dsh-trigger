@@ -50,7 +50,7 @@ DeepSeek Harness（DSH）的**任务式触发器** Host 插件：在后台按时
 
 ## 安装与启用
 
-**npm 包名：`dsh-trigger-task`**（项目名 dsh-trigger；Cordis 入口 id 也是 `dsh-trigger-task`，用于避开 npm 上已存在的 `dsh-trigger` 包/入口）。要求 DSH `>=0.2.2-rc.1 <0.3.0`、Node.js `>=24.9.0`。
+**npm 包名：`dsh-trigger-task`**（项目名 dsh-trigger；Cordis 入口 id 也是 `dsh-trigger-task`，用于避开 npm 上已存在的 `dsh-trigger` 包/入口）。要求 DSH `>=0.2.2-rc.1 <0.4.0`、Node.js `>=24.9.0`。
 
 ### 从 npm 安装（推荐）
 
