@@ -766,6 +766,10 @@ export function createDispatchHarness(options = {}) {
       counts.filters += 1;
       return rawActionExecutor.runFilter(compiled, contextOptions);
     },
+    evaluateFilter(compiled, contextOptions) {
+      counts.filters += 1;
+      return rawActionExecutor.evaluateFilter(compiled, contextOptions);
+    },
     runAction(compiled, contextOptions) {
       counts.runs.push(contextOptions?.task?.taskId);
       const result = rawActionExecutor.runAction(compiled, contextOptions);
