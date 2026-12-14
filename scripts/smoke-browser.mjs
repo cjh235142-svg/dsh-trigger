@@ -21,8 +21,8 @@
  *      released. A second pass without the optional UI packages checks the
  *      documented degradation path.
  *   C. Render with `react-dom/client` inside jsdom (effects included):
- *      - ManagerPage: all six tabs (dashboard/tasks/records/variables/pools/
- *        security);
+ *      - ManagerPage: all seven tabs (calendar/tasks/sessions/records/
+ *        variables/pools/security);
  *      - Dashboard: ready / empty / loading / error;
  *      - TaskForm: all eight trigger-kind branches;
  *      - Records / Variables / Pools / Security: loading, empty and error
@@ -624,7 +624,7 @@ async function main() {
     ...overrides,
   })
 
-    /* ---- ManagerPage: six global tabs (P9) ---- */
+    /* ---- ManagerPage: seven global tabs (P9 + 0.3.3 sessions) ---- */
     {
       const remote = B.createFakeRemote()
       const store = B.createTriggerStore({ remote, now: () => B.FIXED_NOW, visibility: null })
@@ -649,7 +649,7 @@ async function main() {
       try {
         hasText(handle.container, t('manager.title'), 'manager title')
         const tabs = [...handle.container.querySelectorAll('[role="tab"]')]
-        check(tabs.length === 6, `six manager tabs (got ${tabs.length})`)
+        check(tabs.length === 7, `seven manager tabs (got ${tabs.length})`)
         check(handle.container.querySelector('.dsh-trigger-calendar-page') !== null, 'default tab is the calendar page')
         hasText(handle.container, t('scope.globalFixed'), 'fixed global scope chip')
         check(handle.container.querySelector('.dsh-trigger-scope-btn') === null, 'scope switch buttons are gone')
@@ -657,6 +657,7 @@ async function main() {
 
         const expectations = [
           ['tabs.tasks', '.dsh-trigger-tasks', 'Morning report'],
+          ['tabs.sessions', '.dsh-trigger-sessions-tab', t('sessions.unknown')],
           ['tabs.records', '.dsh-trigger-records', 'Morning report'],
           ['tabs.variables', '.dsh-trigger-variables', 'counter'],
           ['tabs.pools', '.dsh-trigger-pools', 'snippets'],
@@ -682,7 +683,7 @@ async function main() {
         store.isActive(),
         'ManagerPage unmount leaves the plugin-owned store running (decorations stay live)',
       )
-      log('PASS  C1 ManagerPage: 6 tabs (dashboard/tasks/records/variables/pools/security)')
+      log('PASS  C1 ManagerPage: 7 tabs (calendar/tasks/sessions/records/variables/pools/security)')
     }
 
     /* ---- CalendarPage: ready / empty / loading / error (P9) ---- */
