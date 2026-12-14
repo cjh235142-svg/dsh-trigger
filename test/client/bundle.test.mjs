@@ -269,6 +269,30 @@ test('apply starts the store without mounting the manager page (P8 P1)', async (
   }
 })
 
+test('apply exposes archived-session lookup from the optional workspaces service', async () => {
+  const { ctx, state } = createFakeCtx({
+    services: {
+      workspaces: {
+        list: {
+          getSnapshot: () => ({ archivedSessionIds: ['session-archived'] }),
+        },
+      },
+    },
+  })
+  const { exports } = loadClientBundle()
+
+  const dispose = await exports.apply(ctx)
+  try {
+    const main = state.definitions.find((definition) => definition.name === 'main')
+    assert.ok(main, 'main seat definition captured')
+    const injected = main.inject()
+    assert.equal(injected.isSessionArchived('session-archived'), true)
+    assert.equal(injected.isSessionArchived('session-live'), false)
+  } finally {
+    await dispose()
+  }
+})
+
 test('apply with optional UI packages registers every decoration', async () => {
   const { ctx, state } = createFakeCtx({
     services: {
