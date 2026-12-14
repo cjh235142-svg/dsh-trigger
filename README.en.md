@@ -6,7 +6,7 @@ A **task-style trigger engine** Host plugin for DeepSeek Harness (DSH): run acti
 
 > "Send prompt (reminder)" targets the **task's own session**: the session's agent receives it as a user message and processes it, and the user also sees it in the Web chat UI. It is not an email/phone/system push — for outside notifications, pair it with a mail/Talk bridge or call the relevant tool from the action.
 
-Current version **0.1.0** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
+Current version **0.3.2** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
 
 > The built-in `schedule_*` tools can only send a prompt to a session at a given time. This project is a full background automation engine: multiple trigger types + filters + action chains + variables/pools + probes.
 
@@ -51,6 +51,13 @@ Other concepts:
 ## Installation and enabling
 
 **npm package: `dsh-trigger-task`** (project name dsh-trigger; the Cordis entry id is `dsh-trigger-task` as well, to avoid the existing `dsh-trigger` package/entry on npm). Requires DSH `>=0.2.2-rc.1 <0.4.0` and Node.js `>=24.9.0`.
+
+> ⚠️ **Update dsh-trigger to 0.3.2 or newer BEFORE upgrading DSH.**
+> On DSH 0.3.0, versions 0.3.1 and earlier mistake the host's "currently loaded sessions" for all sessions,
+> and automatically **delete every session-scoped trigger task** on startup and session unload
+> (the whole `sessions/<id>/` directory; `global` tasks are unaffected). There is no auto-recovery.
+> Always upgrade the plugin first, then DSH. If DSH is already upgraded, upgrade the plugin before continuing
+> and restore `~/.dsh/storages/dsh-trigger/` from a pre-upgrade backup. See [version compatibility](docs/COMPATIBILITY.md).
 
 ### Install from npm (recommended)
 
