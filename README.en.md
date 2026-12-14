@@ -6,7 +6,7 @@ A **task-style trigger engine** Host plugin for DeepSeek Harness (DSH): run acti
 
 > "Send prompt (reminder)" targets the **task's own session**: the session's agent receives it as a user message and processes it, and the user also sees it in the Web chat UI. It is not an email/phone/system push — for outside notifications, pair it with a mail/Talk bridge or call the relevant tool from the action.
 
-Current version **0.3.4** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
+Current version **0.3.5** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
 
 > The built-in `schedule_*` tools can only send a prompt to a session at a given time. This project is a full background automation engine: multiple trigger types + filters + action chains + variables/pools + probes.
 

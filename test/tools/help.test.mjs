@@ -9,6 +9,7 @@ import {
   HELP_DOC_TOPICS,
   HELP_TOPIC_IDS,
   getHelpContent,
+  normalizeHelpText,
 } from '../../src/tools/help/index.js'
 import { FUNCTION_SIGNATURES } from '../../src/tools/help/signatures.js'
 import { BUILTIN_SIGNATURES } from '../../src/expression/functions.js'
@@ -47,6 +48,14 @@ test('help：体积预算（单篇 ≤5200，总量 ≤27000）', () => {
   }
   assert.ok(total <= 27_000, `help 总量超过预算：${total}`)
   assert.equal(getHelpContent('all').length < 28_000, true)
+})
+
+test('help：CRLF 归一化，Windows checkout 不增加体积预算', () => {
+  assert.equal(normalizeHelpText('# a\r\n\r\nb\r\n'), '# a\n\nb\n')
+  assert.equal(normalizeHelpText('no newline'), 'no newline')
+  assert.equal(normalizeHelpText(''), '')
+  // The normalized length is what the budgets above measure.
+  assert.equal(normalizeHelpText('x\r\n'.repeat(100)).length, 200)
 })
 
 test('help：函数签名表与三张真实签名表一致', () => {

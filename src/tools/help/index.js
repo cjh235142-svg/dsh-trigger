@@ -50,6 +50,21 @@ const TOPIC_FILES = Object.freeze({
 const cache = new Map()
 
 /**
+ * Normalize line endings before budgeting/rendering.
+ *
+ * A Windows checkout (core.autocrlf) turns every `\n` into `\r\n`, which made
+ * the same documents report ~790 extra characters and pushed the total help
+ * budget over 27,000 in `npm test`. The served text must be identical on every
+ * platform, so normalize to LF at the single read point.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+export function normalizeHelpText(text) {
+  return typeof text === 'string' ? text.replace(/\r\n/g, '\n') : text
+}
+
+/**
  * 读入单个主题正文（带缓存）。
  *
  * @param {string} topic
@@ -61,7 +76,7 @@ function loadTopic(topic) {
     return cached
   }
   const file = TOPIC_FILES[topic]
-  const text = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8')
+  const text = normalizeHelpText(readFileSync(new URL(`./${file}`, import.meta.url), 'utf8'))
   const rendered = topic === 'expressions'
     ? text.replace('<!-- SIGNATURES -->', renderSignatures())
     : text
