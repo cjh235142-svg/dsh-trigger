@@ -6,7 +6,7 @@ A **task-style trigger engine** Host plugin for DeepSeek Harness (DSH): run acti
 
 > "Send prompt (reminder)" targets the **task's own session**: the session's agent receives it as a user message and processes it, and the user also sees it in the Web chat UI. It is not an email/phone/system push — for outside notifications, pair it with a mail/Talk bridge or call the relevant tool from the action.
 
-Current version **0.3.2** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
+Current version **0.3.3** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
 
 > The built-in `schedule_*` tools can only send a prompt to a session at a given time. This project is a full background automation engine: multiple trigger types + filters + action chains + variables/pools + probes.
 
@@ -144,7 +144,7 @@ Examples:
 
 ### Web UI
 
-- **Global page** (dsh-trigger icon in the sidebar): calendar summary, trigger list, run records, variables, pools, security (whitelists).
+- **Global page** (dsh-trigger icon in the sidebar): calendar summary, trigger list, sessions (sessions with enabled triggers; click to open that session's trigger page), run records, variables, pools, security (whitelists).
 - **Session panel** (⏱ chip in the session header / calendar icon left of the input box): that session's calendar summary, trigger list, variables, run records.
 - Create/edit tasks in in-place dialogs; deleting tasks, writing pools, writing security whitelists, and cross-session/global changes require confirmation.
 - Pages **do not auto-refresh**: data is loaded on first entry, after a successful UI write, or when you press refresh manually. Changes made by model tools / background execution require a manual refresh.

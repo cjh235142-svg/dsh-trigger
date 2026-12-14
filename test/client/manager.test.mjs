@@ -2,7 +2,7 @@
  * P9-B5 manager page — tab definitions, navigation consumption and the pure
  * mount policy (design §2.1/§3/§4.6/§7).
  *
- * The global page is fixed to the global scope: six tabs with Calendar first,
+ * The global page is fixed to the global scope: seven tabs with Calendar first,
  * no scope switch, no dashboard tab, and a mount pass that hides session
  * panels, starts/refreshes the reader and consumes the requested tab.
  */
@@ -63,11 +63,11 @@ function makeStore(order = []) {
   }
 }
 
-test('the global page exposes exactly six tabs with calendar first', () => {
-  assert.equal(TABS.length, 6)
+test('the global page exposes exactly seven tabs with calendar first', () => {
+  assert.equal(TABS.length, 7)
   assert.deepEqual(
     TABS.map((tab) => tab.key),
-    ['calendar', 'tasks', 'records', 'variables', 'pools', 'security'],
+    ['calendar', 'tasks', 'sessions', 'records', 'variables', 'pools', 'security'],
   )
   assert.equal(TABS[0].key, DEFAULT_TAB)
   assert.equal(DEFAULT_TAB, 'calendar')

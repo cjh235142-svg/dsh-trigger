@@ -443,6 +443,9 @@ export const STYLE_TEXT = `
 .dsh-trigger-table th { color: var(--dsw-alias-label-tertiary, #8a9099); font-weight: 500; font-size: 11px; }
 .dsh-trigger-table tbody tr:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.03)); }
 .dsh-trigger-table tbody tr[tabindex]:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #4d6bfe); outline-offset: -2px; }
+.dsh-trigger-sessions-tab { display: flex; flex-direction: column; gap: 8px; }
+.dsh-trigger-session-cell { display: inline-flex; align-items: baseline; gap: 6px; }
+.dsh-trigger-session-name { font-weight: 500; }
 
 .dsh-trigger-placeholder {
   display: flex;

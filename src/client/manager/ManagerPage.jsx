@@ -6,7 +6,8 @@
  * dialog; the calendar tab is the shared inline `CalendarPage` and the config
  * dialog opens in place.
  *
- * Tabs: calendar (default) / tasks / records / variables / pools / security.
+ * Tabs: calendar (default) / tasks / sessions / records / variables / pools /
+ * security.
  * Mount policy lives in `mount.js` (pure, tested): hide the plugin's session
  * panels, start/refresh the reader store and consume the tab requested by the
  * navigation service.
@@ -23,6 +24,7 @@ import { CalendarPage } from '../calendar/CalendarPage.jsx'
 import { PoolsTab } from '../pools/PoolsTab.jsx'
 import { RecordsTab } from '../records/RecordsTab.jsx'
 import { SecurityTab } from '../security/SecurityTab.jsx'
+import { SessionsTab } from './SessionsTab.jsx'
 import { TriggerConfigDialog } from '../tasks/TriggerConfigDialog.jsx'
 import { TasksTab } from '../tasks/TasksTab.jsx'
 import { VariablesTab } from '../variables/VariablesTab.jsx'
@@ -46,8 +48,10 @@ const NULL_SNAPSHOT = () => null
  *     subscribe?: (listener: () => void) => () => void,
  *     getSnapshot?: () => unknown,
  *     hideSessionPanels?: () => unknown,
+ *     openSessionPanel?: (sessionId: string, options?: { page?: string }) => unknown,
  *   } | undefined,
  *   onHideSessionPanels?: (() => unknown) | undefined,
+ *   getSessionLabel?: ((sessionId: string) => string | null | undefined) | undefined,
  *   openConfig?: ((target: { mode?: string, taskId?: string | null, scope?: string, sessionId?: string | null }) => void) | undefined,
  * }} props
  */
@@ -59,6 +63,7 @@ export function ManagerPage({
   localeService = undefined,
   pageNav = undefined,
   onHideSessionPanels = undefined,
+  getSessionLabel = undefined,
   openConfig = undefined,
 }) {
   const snapshot = useCatalog(store)
@@ -166,6 +171,17 @@ export function ManagerPage({
           sessionId={null}
           onCreateTask={requestCreate}
           openTaskDetail={requestConfig}
+        />
+      )
+    }
+    if (tab === 'sessions') {
+      return (
+        <SessionsTab
+          snapshot={snapshot}
+          t={t}
+          locale={resolvedLocale}
+          pageNav={pageNav}
+          getSessionLabel={getSessionLabel}
         />
       )
     }

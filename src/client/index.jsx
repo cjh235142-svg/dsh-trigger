@@ -340,6 +340,7 @@ export async function apply(ctx) {
             t,
             localeService: child.locale,
             pageNav: nav,
+            getSessionLabel: (sessionId) => resolveSessionLabel(child, sessionId),
             onHideSessionPanels: () => nav.hideSessionPanels(),
           }),
         }, ManagerPage)),

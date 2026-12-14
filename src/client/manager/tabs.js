@@ -1,8 +1,9 @@
 /**
  * P9 manager-page tab definitions (pure data; no React).
  *
- * Design §2.1: the global page is **fixed to the global scope** and its six
- * tabs are Calendar (default), Tasks, Records, Variables, Pools and Security.
+ * Design §2.1: the global page is **fixed to the global scope** and its seven
+ * tabs are Calendar (default), Tasks, Sessions, Records, Variables, Pools and
+ * Security.
  * The old "dashboard" tab and the session/global scope switch are gone.
  *
  * @module dsh-trigger/client/manager/tabs
@@ -12,6 +13,7 @@
 export const TABS = Object.freeze([
   Object.freeze({ key: 'calendar', labelKey: 'tabs.calendar' }),
   Object.freeze({ key: 'tasks', labelKey: 'tabs.tasks' }),
+  Object.freeze({ key: 'sessions', labelKey: 'tabs.sessions' }),
   Object.freeze({ key: 'records', labelKey: 'tabs.records' }),
   Object.freeze({ key: 'variables', labelKey: 'tabs.variables' }),
   Object.freeze({ key: 'pools', labelKey: 'tabs.pools' }),
