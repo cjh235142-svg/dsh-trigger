@@ -9,6 +9,9 @@
 import { ERROR_CODE, OPT } from '../contracts/index.js'
 import { StoreError } from '../core/errors.js'
 
+/** 0.3.0 语义下停用（见 subscribe 注释）。 */
+const AUTO_CLEANUP_ON_DISPOSE = false
+
 /**
  * @param {string} message
  * @returns {StoreError}
@@ -120,8 +123,18 @@ export function createSessionManager(options) {
     }
   }
 
-  /** 订阅宿主会话删除事件（幂等）。 */
+  /**
+   * 订阅宿主会话删除事件（幂等）。
+   *
+   * ⚠ 2026-12-14：DSH 0.3.0 的 `session/disposed` 在会话「卸载」时也会触发（payload 带 `session.id`），
+   * 据此删 trigger 配置会把正常会话的数据删掉。先停用自动清理，等宿主提供明确的"会话已删除"信号。
+   * 手动 `session.cleanup` 命令仍然可用。
+   */
   function subscribe() {
+    if (!AUTO_CLEANUP_ON_DISPOSE) {
+      logger?.info?.('lifecycle: session/disposed 自动清理已停用（0.3.0 语义差异）')
+      return
+    }
     if (closed || unsubscribe !== null) {
       return
     }

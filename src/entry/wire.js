@@ -501,7 +501,16 @@ export async function createRuntime(options = {}) {
     // B21 模拟运行：同样先声明，lifecycle 命令通过闭包延迟调用。
     /** @type {any} */
     let simulation;
-    const listHostSessions = createListHostSessions(host);
+    // ⚠ 2026-12-14 事故：DSH 0.3.0 的 `host.sessions.list()` 只返回「当前已装载」的会话，
+    // 启动时是空数组；拿它当"宿主全量会话"做孤儿清理，会把所有会话的 trigger 配置删光
+    // （升级重启后 sessions/* 全部消失）。真正的全量会话 API 还没有，先停用启动清理。
+    // 手动 `session.cleanup` 命令仍然可用。
+    let listHostSessions = null;
+    try {
+      createListHostSessions(host);
+    } catch {
+      // host 形状不满足也不影响插件主体（清理已停用，这里只做形状探测）。
+    }
     const lifecycle = track(
       'lifecycle',
       modules.createLifecycle({

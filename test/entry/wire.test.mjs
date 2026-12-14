@@ -134,7 +134,8 @@ test('§12-5: 依赖注入正确（stores/taskStorage/executor/manager/lifecycle
   assert.equal(options.createLifecycle.getDispatcher(), f.fakes.dispatcher)
   options.createLifecycle.cancelDelay('task-1')
   assert.equal(f.log.at(-1), 'dispatcher.cancelDelay:task-1')
-  assert.deepEqual(await options.createLifecycle.listHostSessions(), ['sess-1'])
+  // 2026-12-14：启动期孤儿清理停用（0.3.0 的 sessions.list 只含已装载会话），这里恒为 null。
+  assert.equal(options.createLifecycle.listHostSessions, null)
   assert.equal(options.createLifecycle.hostEvents, options.createEventTriggers.hostEvents)
 
   // dispatcher ← inbox.post / lifecycle.deleteTask / delivery

@@ -95,37 +95,41 @@ test('B16 §3.2 / §7: 公开 handleCommand 拒绝 session.cleanup（内部命�
   assert.ok(h.taskStorage.getTaskById('t1'))
 })
 
-test('B16 §14-19/§7: 宿主 session/disposed → 投递 session.cleanup 命令并清理', async () => {
+test('B16 §14-19/§7（2026-12-14 修订）: 自动清理停用 → session/disposed 不再删会话数据', async () => {
+  // 事故：DSH 0.3.0 的 session/disposed 在“会话卸载”时也会触发（payload 带 session.id），
+  // 据此删 trigger 配置会把正常会话的数据删掉。自动清理已停用，等宿主提供明确的删除信号。
   const h = makeHarness()
   await h.lifecycle.start()
   await createTask(h, 'sess-1', 't1')
 
-  assert.equal(h.hostEvents.count('session/disposed'), 1)
+  assert.equal(h.hostEvents.count('session/disposed'), 0)
   h.hostEvents.emit('session/disposed', { sessionId: 'sess-1' })
   await h.inbox.flush()
 
-  assert.equal(h.taskStorage.getList('sess-1'), undefined)
-  assert.deepEqual(h.triggerCalls.removed, ['t1'])
-  assert.deepEqual(h.delayCancels, ['t1'])
-  assert.deepEqual(h.configStore.deletedSessions, ['sess-1'])
+  assert.ok(h.taskStorage.getTaskById('t1'), '任务保留')
+  assert.deepEqual(h.triggerCalls.removed, [])
+  assert.deepEqual(h.delayCancels, [])
+  assert.deepEqual(h.configStore.deletedSessions, [])
+  assert.match(h.logger.text('info'), /自动清理已停用/)
 })
 
-test('B16 §7: session/disposed 缺 sessionId 只 warn，不投递命令', async () => {
+test('B16 §7（2026-12-14 修订）: 自动清理停用后，无效 session/disposed 不再进入清理路径', async () => {
   const h = makeHarness()
   await h.lifecycle.start()
 
+  // 没有订阅，任何 payload 都不会投递 session.cleanup，也不应抛错。
   h.hostEvents.emit('session/disposed', {})
   h.hostEvents.emit('session/disposed', null)
   await h.inbox.flush()
 
   assert.deepEqual(h.configStore.deletedSessions, [])
-  assert.match(h.logger.text('warn'), /缺少合法 sessionId/)
 })
 
 test('B16 §14-21: close() 退订 hostEvents，之后命令被拒绝（不抛给 inbox）', async () => {
   const h = makeHarness()
   await h.lifecycle.start()
-  assert.equal(h.hostEvents.count('session/disposed'), 1)
+  // 自动清理停用后不再订阅宿主事件。
+  assert.equal(h.hostEvents.count('session/disposed'), 0)
 
   await h.lifecycle.close()
   assert.equal(h.hostEvents.count('session/disposed'), 0)
