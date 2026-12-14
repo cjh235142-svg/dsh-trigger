@@ -32,10 +32,14 @@ export function timeOf(value) {
  * last), then by active count and session id so the order is deterministic.
  * Malformed rows are skipped rather than breaking the whole tab.
  *
+ * Archived sessions (workspace-level `archivedSessionIds`) are skipped when
+ * `isArchived` is supplied; a throwing predicate never hides a session.
+ *
  * @param {{ bySessionId?: unknown } | null | undefined} sessionsSnapshot
+ * @param {((sessionId: string) => boolean) | undefined} [isArchived]
  * @returns {Array<{ sessionId: string, active: number, total: number, nextAt: number | null }>}
  */
-export function collectActiveSessions(sessionsSnapshot) {
+export function collectActiveSessions(sessionsSnapshot, isArchived = undefined) {
   /** @type {Map<string, { sessionId: string, active: number, total: number, nextAt: number | null }>} */
   const byId = new Map()
   const pool = sessionsSnapshot?.bySessionId
@@ -44,6 +48,13 @@ export function collectActiveSessions(sessionsSnapshot) {
     if (raw === null || typeof raw !== 'object') continue
     const sessionId = /** @type {{ sessionId?: unknown }} */ (raw).sessionId
     if (typeof sessionId !== 'string' || sessionId === '') continue
+    if (typeof isArchived === 'function') {
+      try {
+        if (isArchived(sessionId)) continue
+      } catch {
+        // A broken workspace store must not hide a real session.
+      }
+    }
     const active = countOf(/** @type {{ active?: unknown }} */ (raw).active)
     if (active <= 0) continue
     byId.set(sessionId, {

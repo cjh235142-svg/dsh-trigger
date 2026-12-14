@@ -2,8 +2,8 @@
 
 本文记录 **dsh-trigger 插件版本 ↔ DeepSeek Harness（DSH）版本**的兼容关系，以及升级/复验方法。
 
-- 最后核对：**2026-12-14**（0.3.3 全量测试通过；0.3.2 已在 **DSH 0.3.0-rc.1** 实机运行）
-- 插件版本：`0.3.3`（npm 包名：`dsh-trigger-task`；入口 id：`dsh-trigger-task`）
+- 最后核对：**2026-12-14**（0.3.4 全量测试通过；0.3.2 已在 **DSH 0.3.0-rc.1** 实机运行）
+- 插件版本：`0.3.4`（npm 包名：`dsh-trigger-task`；入口 id：`dsh-trigger-task`）
 - 本文只覆盖 Host 插件；浏览器端 bundle 的入口装饰在 DSH Web 版本变化时可能受影响，见下方"残余风险"。
 
 > ⚠️ **升级顺序是硬性要求：先把 dsh-trigger 升级到 ≥0.3.2，再升级 DSH。**
@@ -16,7 +16,7 @@
 |---|---|---|
 | `0.2.2-rc.1` | ✅ **已验证**（开发基线） | 插件开发基线；全量测试 1984/1984。旧版自动清理逻辑在此线上未出问题，但升级到 0.3.0 前仍须先升级插件 |
 | `0.2.2-rc.5` | ✅ 预期兼容（未单独实机跑） | 同 0.2.2 线：`node >=24.9.0`；宿主依赖（cordis ~4.1.0 / schemastery ~3.19.0）与 rc.1 同大版本。升级后重跑 `npm run link-host-deps` + 重载插件即可 |
-| `0.3.0-rc.1` | ✅ **生产已验证（2026-12-14）**，插件必须 ≥0.3.2 | `engines.dsh` = `>=0.2.2-rc.1 <0.4.0`；全量测试 **2048/2048**、`npm run check` 通过；已在 `dsh-web`（0.3.0-rc.1）实机运行。**插件 0.3.1 及更早会清理会话任务，升级前务必先升级插件并备份** |
+| `0.3.0-rc.1` | ✅ **生产已验证（2026-12-14）**，插件必须 ≥0.3.2 | `engines.dsh` = `>=0.2.2-rc.1 <0.4.0`；全量测试 **2049/2049**、`npm run check` 通过；已在 `dsh-web`（0.3.0-rc.1）实机运行。**插件 0.3.1 及更早会清理会话任务，升级前务必先升级插件并备份** |
 | `0.2.3-alpha.4` | ⚠️ **插件 API 层兼容**，整机升级有前置条件 | 见下方"0.2.3-alpha 检查结果"；需 Node ≥24.22.3，未做 alpha 下浏览器 UI E2E |
 | 其他 `0.2.x`（0.2.0/0.2.1） | ❓ 未验证 | 未测试；按 0.2.2 线的宿主 API 推测大概率可用，使用前请自行跑测试/冒烟 |
 | 旧插件时代（dsh-trigger 0.6.2） | ❌ 数据不兼容 | 0.1.0 是重写版：旧 `~/.dsh/storages/trigger.json` 不迁移；旧版 skill/工具形态也不同 |
@@ -64,7 +64,7 @@
 安装内的宿主包（schemastery 3.20.0 / cordis 4.2.0 / dsh-home-paths·dsh-llm·dsh-tools·dsh-typert-protocol 0.3.0-rc.1），
 `import('./src/entry/index.js')` 冒烟后跑全量测试，结束后软链已还原；未改运行中的 dsh-web。
 
-**结论**：`2048/2048` 通过（0 失败 0 跳过）、`npm run check` 通过（0.3.3 增加会话 tab 后复核）。0.3.0 删掉的符号一个都没用到：
+**结论**：`2049/2049` 通过（0 失败 0 跳过）、`npm run check` 通过（0.3.4 增加会话 tab 归档过滤后复核）。0.3.0 删掉的符号一个都没用到：
 `defineTool`、`dshHomePath`、`createUserMessage`、`RemoteError`/`TypertRemoteService` 在 0.3.0 根导出仍在；
 `ctx.clock`/`ctx.timer`（cordis-plugin-timer 1.3.0）不变；`ctx.tools.register(tool)` 在 0.3.0 已删除第二参数
 `options`，本插件只传一个参数（`src/tools/index.js`），无需改动。服务键 `agents`/`sessions`/`tools`/`typert`

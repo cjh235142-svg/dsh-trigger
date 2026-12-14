@@ -52,6 +52,7 @@ const NULL_SNAPSHOT = () => null
  *   } | undefined,
  *   onHideSessionPanels?: (() => unknown) | undefined,
  *   getSessionLabel?: ((sessionId: string) => string | null | undefined) | undefined,
+ *   isSessionArchived?: ((sessionId: string) => boolean) | undefined,
  *   openConfig?: ((target: { mode?: string, taskId?: string | null, scope?: string, sessionId?: string | null }) => void) | undefined,
  * }} props
  */
@@ -64,6 +65,7 @@ export function ManagerPage({
   pageNav = undefined,
   onHideSessionPanels = undefined,
   getSessionLabel = undefined,
+  isSessionArchived = undefined,
   openConfig = undefined,
 }) {
   const snapshot = useCatalog(store)
@@ -182,6 +184,7 @@ export function ManagerPage({
           locale={resolvedLocale}
           pageNav={pageNav}
           getSessionLabel={getSessionLabel}
+          isSessionArchived={isSessionArchived}
         />
       )
     }

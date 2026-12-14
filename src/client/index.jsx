@@ -207,6 +207,27 @@ export async function apply(ctx) {
       }
       const hasConversation = services.uiConversation !== null
       const hasSessions = services.sessions !== null
+      // Workspace-level archive state is optional: a host without the
+      // `workspaces` service keeps showing every session in the sessions tab.
+      // `ctx.inject` waits for the service instead of gating plugin activation.
+      let isSessionArchived = () => false
+      try {
+        const workspaceFiber = child.inject(['workspaces'], (workspaceCtx) => {
+          isSessionArchived = (sessionId) => {
+            try {
+              const workspaces = workspaceCtx.workspaces ?? workspaceCtx.get?.('workspaces')
+              const snapshot = workspaces?.list?.getSnapshot?.()
+              const ids = snapshot?.archivedSessionIds
+              return Array.isArray(ids) && ids.includes(sessionId)
+            } catch {
+              return false
+            }
+          }
+        })
+        keep(disposers, () => workspaceFiber?.dispose?.())
+      } catch {
+        // Optional dependency: activation must not fail on an older host.
+      }
       // P9 navigation: global keyed panel + per-session right-sidebar panel.
       const nav = createTriggerNav({
         layout: services.layout,
@@ -341,6 +362,7 @@ export async function apply(ctx) {
             localeService: child.locale,
             pageNav: nav,
             getSessionLabel: (sessionId) => resolveSessionLabel(child, sessionId),
+            isSessionArchived: (sessionId) => isSessionArchived(sessionId),
             onHideSessionPanels: () => nav.hideSessionPanels(),
           }),
         }, ManagerPage)),

@@ -137,6 +137,7 @@ function createFakeCtx(options = {}) {
   const remoteStub = createRemoteStub()
   const state = {
     injected: [],
+    injectCalls: [],
     seats: [],
     definitions: [],
     tabs: [],
@@ -205,7 +206,10 @@ function createFakeCtx(options = {}) {
       return () => {}
     },
     inject(names, callback) {
-      state.injected = names
+      state.injectCalls.push(names)
+      // Keep the top-level dependency list for the activation assertion; the
+      // plugin also performs an optional nested `workspaces` inject.
+      if (names.length > 1) state.injected = names
       const child = makeChild(ctx)
       callback(child)
       return { dispose: async () => {} }

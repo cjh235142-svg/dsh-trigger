@@ -67,7 +67,7 @@ test('the global page exposes exactly seven tabs with calendar first', () => {
   assert.equal(TABS.length, 7)
   assert.deepEqual(
     TABS.map((tab) => tab.key),
-    ['calendar', 'tasks', 'sessions', 'records', 'variables', 'pools', 'security'],
+    ['calendar', 'tasks', 'records', 'variables', 'sessions', 'pools', 'security'],
   )
   assert.equal(TABS[0].key, DEFAULT_TAB)
   assert.equal(DEFAULT_TAB, 'calendar')

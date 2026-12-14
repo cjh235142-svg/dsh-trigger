@@ -64,6 +64,22 @@ test('collectActiveSessions drops malformed rows and tolerates missing data', ()
   assert.deepEqual(collectActiveSessions({ bySessionId: 'oops' }), [])
 })
 
+test('collectActiveSessions hides archived sessions without hiding others', () => {
+  const sessions = snapshot([
+    { sessionId: 'archived', active: 2, total: 2, nextAt: 1000 },
+    { sessionId: 'kept', active: 1, total: 1, nextAt: 2000 },
+  ])
+  assert.deepEqual(
+    collectActiveSessions(sessions, (sessionId) => sessionId === 'archived').map((row) => row.sessionId),
+    ['kept'],
+  )
+  // A throwing predicate degrades to "not archived" rather than dropping rows.
+  assert.deepEqual(
+    collectActiveSessions(sessions, () => { throw new Error('workspace store broke') }).map((row) => row.sessionId),
+    ['archived', 'kept'],
+  )
+})
+
 test('countOf/timeOf clamp malformed numeric fields', () => {
   assert.equal(countOf(3), 3)
   assert.equal(countOf(-1), 0)

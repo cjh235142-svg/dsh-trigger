@@ -20,10 +20,18 @@ import { collectActiveSessions, openSessionPage, sessionLabel } from './sessions
  *   locale: 'zh' | 'en',
  *   pageNav?: any,
  *   getSessionLabel?: ((sessionId: string) => string | null | undefined) | undefined,
+ *   isSessionArchived?: ((sessionId: string) => boolean) | undefined,
  * }} props
  */
-export function SessionsTab({ snapshot, t, locale, pageNav = undefined, getSessionLabel = undefined }) {
-  const rows = collectActiveSessions(snapshot?.sessions)
+export function SessionsTab({
+  snapshot,
+  t,
+  locale,
+  pageNav = undefined,
+  getSessionLabel = undefined,
+  isSessionArchived = undefined,
+}) {
+  const rows = collectActiveSessions(snapshot?.sessions, isSessionArchived)
 
   if (rows.length === 0) {
     return (
