@@ -9,6 +9,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { createLifecycle } from '../../src/lifecycle/index.js'
+import { createKeywordTrigger } from '../../src/trigger-keyword/index.js'
 import { assertStoreError, makeHarness, makeSpec } from './helpers.mjs'
 
 /**
@@ -51,6 +52,54 @@ test('B16 §14-13: inbox 注册 command handler；成功走 cb(null,result)，�
       return true
     },
   )
+})
+
+test('keyword：创建任务 → 宿主 session/event → inbox → dispatcher', async () => {
+  const hostEvents = {
+    handlers: new Map(),
+    subscribe(name, handler) {
+      this.handlers.set(name, handler)
+      return () => this.handlers.delete(name)
+    },
+    emit(name, payload) {
+      this.handlers.get(name)?.(payload)
+    },
+  }
+  let inbox
+  const h = makeHarness({
+    hostEvents,
+    sendTrigger: (message) => inbox.post(message),
+    registerTriggers: (manager) => {
+      manager.register(createKeywordTrigger({ hostEvents }))
+    },
+  })
+  inbox = h.inbox
+
+  const created = await h.lifecycle.handleCommand({
+    kind: 'task.create',
+    sessionId: 'sess-1',
+    spec: makeSpec({
+      trigger: { type: 'keyword', keywords: ['部署完成'], source: 'both' },
+    }),
+  })
+
+  hostEvents.emit('session/event', {
+    sessionId: 'sess-1',
+    session: { id: 'sess-1' },
+    event: {
+      type: 'user/message',
+      data: {
+        role: 'user',
+        content: [{ type: 'text', text: '部署完成' }],
+        source: { kind: 'user' },
+      },
+    },
+  })
+  await h.inbox.flush()
+
+  assert.equal(h.dispatcherCalls.length, 1)
+  assert.equal(h.dispatcherCalls[0].taskId, created.task.taskId)
+  assert.equal(h.dispatcherCalls[0].sessionId, 'sess-1')
 })
 
 test('B16 §8: inbox trigger handler 把消息转给 getDispatcher().handleTrigger', async () => {

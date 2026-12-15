@@ -39,6 +39,7 @@ import { createTools } from '../tools/index.js';
 import { createTriggerManager } from '../trigger-core/index.js';
 import { createUiApi } from '../ui-api/index.js';
 import { createEventTriggers } from '../trigger-event/index.js';
+import { createKeywordTrigger } from '../trigger-keyword/index.js';
 import { createProbeTriggers } from '../trigger-probe/index.js';
 import { createTimeTriggers } from '../trigger-time/index.js';
 import { createChangeNotifier } from './changes.js';
@@ -68,6 +69,7 @@ const DEFAULT_MODULES = Object.freeze({
   createTriggerManager,
   createTimeTriggers,
   createEventTriggers,
+  createKeywordTrigger,
   createProbeTriggers,
   createInbox,
   createKeyStore,
@@ -480,6 +482,9 @@ export async function createRuntime(options = {}) {
     for (const trigger of modules.createEventTriggers({ hostEvents, logger: moduleLogger })) {
       triggerManager.register(trigger);
     }
+    triggerManager.register(
+      modules.createKeywordTrigger({ hostEvents, logger: moduleLogger }),
+    );
     for (const trigger of modules.createProbeTriggers({
       security,
       expression: expressionEngine,

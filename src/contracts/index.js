@@ -585,7 +585,7 @@ export function isOpt(value) {
  * @typedef {object} DeliveryMeta
  * @property {string} [taskId] 触发任务
  * @property {string} [taskName] 任务显示名（config.name，可缺省）
- * @property {string} [triggerType] at/after/periodic/cron/event/variable/shell/web
+ * @property {string} [triggerType] at/after/periodic/cron/event/variable/keyword/shell/web
  * @property {number} [firedAt] 触发时刻（epoch ms）
  * @property {boolean} [isDelayWake] true = 任务级 delay 唤醒
  */

@@ -6,7 +6,7 @@ A **task-style trigger engine** Host plugin for DeepSeek Harness (DSH): run acti
 
 > "Send prompt (reminder)" targets the **task's own session**: the session's agent receives it as a user message and processes it, and the user also sees it in the Web chat UI. It is not an email/phone/system push — for outside notifications, pair it with a mail/Talk bridge or call the relevant tool from the action.
 
-Current version **0.3.6** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
+Current version **0.3.7** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
 
 > The built-in `schedule_*` tools can only send a prompt to a session at a given time. This project is a full background automation engine: multiple trigger types + filters + action chains + variables/pools + probes.
 
@@ -29,6 +29,7 @@ A **task** = trigger (`trigger`) + optional filter expression (`filter`) + optio
 | `cron` | 5-field cron (local time zone, no seconds) |
 | `event` | Listen to event names (bare name = task's session scope; explicit cross-scope prefixes allowed) |
 | `variable` | Listen to variable changes (only triggered by writes inside a task action chain) |
+| `keyword` | Trigger when literal keywords appear in visible user/agent text; reasoning is ignored; session tasks only |
 | `shell` | Poll a shell command (read-only bwrap sandbox + command whitelist; **not available on Windows**, see below) |
 | `web` | Poll an http(s) URL (public GET + URL whitelist + SSRF protection) |
 
@@ -100,7 +101,7 @@ Storage: `~/.dsh/storages/dsh-trigger/` (per-scope task configs, per-day state /
 
 | Tool | Purpose |
 |---|---|
-| `trigger_create` | Create a task (time / event / variable / probe trigger) |
+| `trigger_create` | Create a task (time / event / variable / keyword / probe trigger) |
 | `trigger_delay` | Session-scoped one-shot delayed wake-up (at most one per session; an async wait primitive for the agent, replacing a long shell `sleep`) |
 | `trigger_update` | Modify a task (full-replacement semantics; send only the fields to change) |
 | `trigger_delete` | Delete a task (`taskId` may be an array for batch delete in one scope) |
@@ -109,7 +110,7 @@ Storage: `~/.dsh/storages/dsh-trigger/` (per-scope task configs, per-day state /
 | `trigger_var` | Variable get / list / set |
 | `trigger_pool` | Create/read/update/delete content pools and entries; weighted preview |
 | `trigger_security` | View/modify the shell command whitelist, web URL whitelist and fake-ip proxy ranges (single-entry add/remove or full replace) |
-| `trigger_help` | Fetch an on-demand topic manual (13 topics + `all`); not resident in context |
+| `trigger_help` | Fetch an on-demand topic manual (14 topics + `all`); not resident in context |
 | `trigger_simulate` | Simulate one trigger firing (dry-run): runs no command, delivers no prompt, writes no state; records are marked as simulated (top-level `simulated:true`, shown with a "Sim" badge) |
 
 Examples:
@@ -134,6 +135,11 @@ Examples:
 // Wait for an event / variable change
 { "trigger": { "type": "event", "events": ["mail.received"] } }
 { "trigger": { "type": "variable", "name": "mood" }, "filter": "mood == \"calm\"" }
+
+// Trigger when the user or agent says a keyword (visible text, not reasoning)
+{ "trigger": { "type": "keyword", "keywords": ["deploy complete", "DEPLOY_OK"],
+               "source": "both" },
+  "actions": [{ "kind": "sendPrompt", "prompt": "Deploy keyword detected; continue." }] }
 
 // Every 2 hours, send a random line from a prompt pool
 {
@@ -247,6 +253,7 @@ src/
   trigger-core/   Trigger manager and shared scheduling helpers
   trigger-time/   Time triggers (at/after/periodic/cron)
   trigger-event/  Event/variable triggers
+  trigger-keyword/ Session-text keyword trigger
   trigger-probe/  shell/web probe triggers (polling, conditions, normalization)
   security/       bwrap sandbox, command/URL whitelists, SSRF, policy storage
   dispatch/       Dispatch engine (filter → delay → actions → record)

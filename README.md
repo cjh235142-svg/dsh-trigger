@@ -6,7 +6,7 @@ DeepSeek Harness（DSH）的**任务式触发器** Host 插件：在后台按时
 
 > "发提示词（提醒）"的投递目标是**任务所属会话**：会话里的 agent 会收到一条 user 消息并当作新输入处理，用户在 Web 聊天界面也能看到；它不是邮箱/手机/系统推送（需要外部通知请配合邮件/Talk 桥或让动作调用相应工具）。
 
-当前版本 **0.3.6**（重写版）。与旧 0.6.2 不兼容：旧 `~/.dsh/storages/trigger.json` 不会被迁移。
+当前版本 **0.3.7**（重写版）。与旧 0.6.2 不兼容：旧 `~/.dsh/storages/trigger.json` 不会被迁移。
 
 > 内置的 `schedule_*` 只能"到点给会话发一条提示词"。本项目是完整的后台自动化引擎：多种触发方式 + 过滤 + 动作链 + 变量/池 + 探针。
 
@@ -29,6 +29,7 @@ DeepSeek Harness（DSH）的**任务式触发器** Host 插件：在后台按时
 | `cron` | 5 字段 cron（本地时区，不支持秒） |
 | `event` | 监听事件名（裸名=任务会话作用域，可显式跨作用域） |
 | `variable` | 监听变量变化（只在任务动作链写入时触发） |
+| `keyword` | 用户或 agent 的**正文**出现字面关键词时触发；不匹配思考（reasoning），只支持会话任务 |
 | `shell` | 轮询 shell 命令（bwrap 只读沙箱 + 命令白名单；**Windows 不支持**，见下） |
 | `web` | 轮询 http(s) URL（公网 GET + URL 白名单 + SSRF 防护） |
 
@@ -99,7 +100,7 @@ npm run link-host-deps   # 把宿主包软链到本仓库 node_modules/@deepseek
 
 | 工具 | 用途 |
 |---|---|
-| `trigger_create` | 创建任务（时间/事件/变量/探针触发） |
+| `trigger_create` | 创建任务（时间/事件/变量/关键词/探针触发） |
 | `trigger_delay` | 会话级一次性延迟唤醒（每会话最多一条；给 agent 自用的异步等待，替代 shell `sleep`） |
 | `trigger_update` | 修改任务（全量替换语义，只传要改的字段） |
 | `trigger_delete` | 删除任务（`taskId` 可传数组批量删除，同一作用域） |
@@ -108,7 +109,7 @@ npm run link-host-deps   # 把宿主包软链到本仓库 node_modules/@deepseek
 | `trigger_var` | 变量 get / list / set |
 | `trigger_pool` | 内容池与条目的增删改查、加权预览 |
 | `trigger_security` | 查看/修改 shell 命令白名单、web URL 白名单、fake-ip 代理段（支持单条 add/remove 与整体替换） |
-| `trigger_help` | 按主题取使用手册（13 个主题 + `all`）；不占常驻上下文，写配置不确定时按需查阅 |
+| `trigger_help` | 按主题取使用手册（14 个主题 + `all`）；不占常驻上下文，写配置不确定时按需查阅 |
 | `trigger_simulate` | 模拟一次任务触发（dry-run）：不执行命令、不投递/不写状态，只写标记为模拟的记录（顶层 `simulated:true`，记录页显示「模拟」徽标） |
 
 示例：
@@ -133,6 +134,11 @@ npm run link-host-deps   # 把宿主包软链到本仓库 node_modules/@deepseek
 // 等事件/变量变化
 { "trigger": { "type": "event", "events": ["mail.received"] } }
 { "trigger": { "type": "variable", "name": "mood" }, "filter": "mood == \"calm\"" }
+
+// 用户或 agent 说出关键词（正文，不含思考）
+{ "trigger": { "type": "keyword", "keywords": ["部署完成", "DEPLOY_OK"],
+               "source": "both" },
+  "actions": [{ "kind": "sendPrompt", "prompt": "检测到部署完成，继续下一步。" }] }
 
 // 每 2 小时随机抽一条提示词池文案
 {
@@ -246,6 +252,7 @@ src/
   trigger-core/   触发器管理器与公共调度 helper
   trigger-time/   时间类触发器（at/after/periodic/cron）
   trigger-event/  事件/变量触发器
+  trigger-keyword/ 会话正文关键词触发器
   trigger-probe/  shell/web 探针触发器（轮询、条件、归一化）
   security/       bwrap 沙箱、命令/URL 白名单、SSRF、策略存储
   dispatch/       分发引擎（过滤→延时→动作→记录）

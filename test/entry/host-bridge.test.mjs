@@ -70,6 +70,29 @@ test('§12-3: 其它宿主事件 payload 原样转发', () => {
   assert.equal(seen[0], payload)
 })
 
+test('§12-3: session/event 双参数 → { sessionId, session, event }', () => {
+  const b = makeBridgeHost()
+  const events = createHostEvents(b.host)
+  const seen = []
+  events.subscribe('session/event', (payload) => seen.push(payload))
+
+  const session = { id: 'sess-3' }
+  const event = { type: 'user/message', data: { role: 'user' } }
+  b.calls[0].handler(session, event)
+  assert.deepEqual(seen, [{ sessionId: 'sess-3', session, event }])
+})
+
+test('§12-3: session/event 缺 session.id/event 时 log 并丢弃', () => {
+  const b = makeBridgeHost()
+  const events = createHostEvents(b.host)
+  const seen = []
+  events.subscribe('session/event', (payload) => seen.push(payload))
+
+  assert.doesNotThrow(() => b.calls[0].handler({}, {}))
+  assert.deepEqual(seen, [])
+  assert.ok(b.warnings().length >= 1)
+})
+
 test('§12-3: disposer 原样转发；重复调用安全', () => {
   let disposed = 0
   const b = makeBridgeHost({ off: () => { disposed += 1 } })

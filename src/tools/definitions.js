@@ -387,9 +387,10 @@ export function createDefinitions(options) {
       definition: defineTool({
         name: 'trigger_create',
         description:
-          '创建自动化任务：触发条件命中后执行动作（发提示词/事件、写变量、抽池文案）。支持 8 种触发器。'
+          '创建自动化任务：触发条件命中后执行动作（发提示词/事件、写变量、抽池文案）。支持 9 种触发器。'
           + '返回 task 及 triggerConfig/deliveryHint/resolvedTriggerEvents/nextAt；无 actions 时含 warnings。'
-          + '选型：定点 at、间隔 periodic、延时 after、日历 cron、事件 event、变量 variable、命令 shell、网址 web。',
+          + '选型：定点 at、间隔 periodic、延时 after、日历 cron、事件 event、变量 variable、'
+          + '关键词 keyword、命令 shell、网址 web。',
         parameters: {
           scope: { type: 'string', description: SCOPE_DESCRIPTION },
           trigger: {
@@ -397,9 +398,10 @@ export function createDefinitions(options) {
             additionalProperties: true,
             required: true,
             description:
-              'type：at|after|periodic|cron|event|variable|shell|web。'
+              'type：at|after|periodic|cron|event|variable|keyword|shell|web。'
               + '必填：at→at|relative（如 "2026-01-02 09:00"、"30m"）；after→delayMs；periodic→intervalMs；'
-              + 'cron→expression；event→events；variable→name；shell→command；web→url。'
+              + 'cron→expression；event→events；variable→name；'
+              + 'keyword→keywords/source/caseSensitive（只做字面包含，仅会话任务）；shell→command；web→url。'
               + PROBE_HINT + '。字段/示例见 trigger_help("<type>")。',
           },
           name: { type: 'string', description: '任务显示名（可省）' },
@@ -938,7 +940,7 @@ export function createDefinitions(options) {
         name: 'trigger_help',
         description:
           '按主题取使用手册（不占常驻上下文；写配置不确定时先查一篇）。'
-          + 'at=定时；after=稍后；periodic=间隔；cron=日历；event=事件；variable=变量变更；'
+          + 'at=定时；after=稍后；periodic=间隔；cron=日历；event=事件；variable=变量变更；keyword=关键词；'
           + 'shell=命令探针；web=URL 探针；expressions=表达式/函数；actions=动作/池；'
           + 'simulate=模拟；scopes=作用域/变量/事件；records=记录/排错；all=全部。',
         parameters: {
@@ -981,6 +983,7 @@ export function createDefinitions(options) {
           vars: { type: 'object', additionalProperties: true, description: '触发期变量覆盖' },
           event: { type: 'string', description: '假装命中的事件名' },
           variable: { type: 'object', additionalProperties: true, description: '假装变更的变量 {name,value}' },
+          text: { type: 'string', description: 'keyword 触发器：假装出现的正文，用于字面匹配' },
           state: { type: 'object', additionalProperties: true, description: '任务状态覆盖' },
           variables: { type: 'object', additionalProperties: true, description: '存储变量覆盖' },
           maxRounds: { type: 'integer', description: '轮次上限（默认 64）' },
@@ -1002,6 +1005,7 @@ export function createDefinitions(options) {
             'vars',
             'event',
             'variable',
+            'text',
             'state',
             'variables',
             'maxRounds',

@@ -1,5 +1,5 @@
 /**
- * Trigger-kind-specific form fields (eight branches, contract §3.6).
+ * Trigger-kind-specific form fields (nine branches, contract §3.6).
  *
  * The component is controlled: `form.triggerType` selects the branch and every
  * value lives in `form.trigger` so `buildSpec`/`validateForm` remain the only
@@ -29,6 +29,13 @@ const RANDOM_KINDS = Object.freeze([
   Object.freeze({ value: 'uniform', labelKey: 'summary.randomKind.uniform' }),
   Object.freeze({ value: 'normal', labelKey: 'summary.randomKind.normal' }),
   Object.freeze({ value: 'exponential', labelKey: 'summary.randomKind.exponential' }),
+])
+
+/** @type {ReadonlyArray<{ value: string, labelKey: string }>} */
+const KEYWORD_SOURCES = Object.freeze([
+  Object.freeze({ value: 'both', labelKey: 'keywordSource.both' }),
+  Object.freeze({ value: 'user', labelKey: 'keywordSource.user' }),
+  Object.freeze({ value: 'assistant', labelKey: 'keywordSource.assistant' }),
 ])
 
 /**
@@ -68,6 +75,10 @@ export function TriggerFields({
     label: t(`triggerType.${option}`),
   }))
   const randomOptions = RANDOM_KINDS.map((option) => ({
+    value: option.value,
+    label: t(option.labelKey),
+  }))
+  const keywordSourceOptions = KEYWORD_SOURCES.map((option) => ({
     value: option.value,
     label: t(option.labelKey),
   }))
@@ -323,6 +334,46 @@ export function TriggerFields({
             onChange={(event) => setTrigger('name', event.target.value)}
           />
         </Field>
+      ) : null}
+
+      {type === 'keyword' ? (
+        <>
+          <Field
+            label={t('field.keywords')}
+            htmlFor={`${uid}-keywords`}
+            hint={t('field.keywordsHint')}
+            required
+            error={errorOf('trigger.keywords')}
+          >
+            <Textarea
+              id={`${uid}-keywords`}
+              rows={4}
+              placeholder={t('field.keywordsPlaceholder')}
+              value={trigger.keywordsText ?? ''}
+              onChange={(event) => setTrigger('keywordsText', event.target.value)}
+            />
+          </Field>
+          <Field
+            label={t('field.keywordSource')}
+            htmlFor={`${uid}-keyword-source`}
+            error={errorOf('trigger.keywordSource')}
+          >
+            <Select
+              id={`${uid}-keyword-source`}
+              value={trigger.keywordSource ?? 'both'}
+              options={keywordSourceOptions}
+              onChange={(event) => setTrigger('keywordSource', event.target.value)}
+            />
+          </Field>
+          <div className="dsh-trigger-field">
+            <Checkbox
+              label={t('field.caseSensitive')}
+              checked={trigger.caseSensitive === true}
+              onChange={(checked) => setTrigger('caseSensitive', checked)}
+            />
+          </div>
+          <p className="dsh-trigger-field-hint">{t('form.keywordHint')}</p>
+        </>
       ) : null}
 
       {type === 'shell' || type === 'web' ? (

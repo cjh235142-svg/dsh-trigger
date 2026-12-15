@@ -1,6 +1,6 @@
 # 触发器类型
 
-> **一句话**：触发器决定任务"什么时候执行"。不确定用哪种？——固定时间用 `at`/`cron`，隔一段时间用 `periodic`，过一会儿用 `after`，事情发生用 `event`，变量变了用 `variable`，盯命令/网址用 `shell`/`web` 探针。
+> **一句话**：触发器决定任务"什么时候执行"。不确定用哪种？——固定时间用 `at`/`cron`，隔一段时间用 `periodic`，过一会儿用 `after`，事情发生用 `event`，变量变了用 `variable`，用户/agent 提到某个词用 `keyword`，盯命令/网址用 `shell`/`web` 探针。
 >
 > **使用者可以只看"什么时候用"和示例**；字段细节和边界情况留给需要精确配置时查。
 
@@ -113,6 +113,27 @@
 - **触发条件**：只由任务动作链里的 `setVar` 产生（删除变量 `setVar(null)` 同样产生事件）。手动 `trigger_var set` 或 Web 变量页改值**不会触发**。
 - 跨作用域监听变量请用显式 `event`：`{ "type":"event", "events":["global/var:buildDone"] }`。
 - 变量名规则见 [作用域与变量](scopes-variables.md)。
+
+## `keyword`
+
+```jsonc
+{ "type": "keyword", "keywords": ["部署完成", "DEPLOY_OK"] }
+{ "type": "keyword", "keywords": ["deploy complete"], "source": "assistant",
+  "caseSensitive": true }
+```
+
+| 字段 | 说明 |
+|---|---|
+| `keywords` | 必填，1–32 个字面关键词；单个 ≤128 字符；首尾空白会被去掉 |
+| `source` | `user` / `assistant` / `both`，缺省 `both` |
+| `caseSensitive` | 缺省 `false`，即大小写不敏感 |
+
+- 只匹配**正文** `text` 块：不匹配 `reasoning`（思考）、工具参数、工具结果、system/developer 消息。
+- 用户消息只认真实用户输入（`source.kind="user"`）；触发器自己投递的 `[TRIGGER DELIVERY]`、运行期上下文、日程消息都不算。
+- 同一任务在一次真实用户输入后最多触发一次；触发后到下一条用户消息前，agent 正文不再触发，避免复述关键词自激。
+- `session/event` 是提交后通知：用户消息在进入 step 时、agent 消息在 step 提交时；不是逐 token。
+- 只支持会话任务；全局任务不能创建 `keyword`。不支持正则（避免 ReDoS）；需要事件监听请用 `event`。
+- `nextAt` 恒为 `null`；模拟可用 `trigger_simulate` 的 `params.text` 验证匹配。
 
 ## `shell` / `web`（探针）
 

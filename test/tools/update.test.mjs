@@ -80,7 +80,7 @@ test('B18 §10-4: deliveryHint 只在任务显式配置过时回读；patch 可�
   assert.equal(commandsOf(h.inbox)[1].spec.deliveryHint, true)
 })
 
-test('B18 §10-4: canonical → spec 还原（at/event/variable/shell + 缺省 null 字段）', async () => {
+test('B18 §10-4: canonical → spec 还原（at/event/variable/keyword/shell + 缺省 null 字段）', async () => {
   const h = makeHarness()
   const tool = h.get('trigger_update')
 
@@ -140,6 +140,28 @@ test('B18 §10-4: canonical → spec 还原（at/event/variable/shell + 缺省 n
   assert.equal(commandsOf(h.inbox)[2].spec.maxTotal, 9)
 
   h.taskStorage.seedTask({
+    taskId: 't-keyword',
+    sessionId: SESS,
+    config: {
+      triggerType: 'keyword',
+      triggerConfig: {
+        kind: 'keyword',
+        keywords: ['部署完成'],
+        source: 'assistant',
+        caseSensitive: true,
+      },
+    },
+  })
+  await tool.execute({ taskId: 't-keyword', patch: { maxTotal: 3 } }, makeExec())
+  assert.deepEqual(commandsOf(h.inbox)[3].spec.trigger, {
+    type: 'keyword',
+    keywords: ['部署完成'],
+    source: 'assistant',
+    caseSensitive: true,
+  })
+  assert.equal(commandsOf(h.inbox)[3].spec.maxTotal, 3)
+
+  h.taskStorage.seedTask({
     taskId: 't-shell',
     sessionId: SESS,
     config: {
@@ -148,7 +170,7 @@ test('B18 §10-4: canonical → spec 还原（at/event/variable/shell + 缺省 n
     },
   })
   await tool.execute({ taskId: 't-shell', patch: { delayMs: 1000 } }, makeExec())
-  assert.deepEqual(commandsOf(h.inbox)[3].spec.trigger, {
+  assert.deepEqual(commandsOf(h.inbox)[4].spec.trigger, {
     type: 'shell',
     command: 'uptime',
     intervalMs: 60_000,

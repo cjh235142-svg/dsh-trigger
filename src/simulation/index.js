@@ -97,6 +97,9 @@ function normalizeParams(params) {
   if (params.event !== undefined && (typeof params.event !== 'string' || params.event.length === 0)) {
     throw invalidInput('trigger_simulate: event 必须是非空字符串')
   }
+  if (params.text !== undefined && typeof params.text !== 'string') {
+    throw invalidInput('trigger_simulate: text 必须是字符串')
+  }
   if (params.variable !== undefined) {
     if (!isPlainObject(params.variable)) {
       throw invalidInput('trigger_simulate: variable 必须是 {name, value} 对象')

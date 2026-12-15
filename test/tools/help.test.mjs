@@ -26,8 +26,8 @@ import {
 } from '../../src/tools/description-snippets.js'
 import { assertStoreError, makeExec, makeHarness, SESS } from './helpers.mjs'
 
-test('help：13 个文档主题 + all，均有非空 markdown；未知主题返回 undefined', () => {
-  assert.equal(HELP_DOC_TOPICS.length, 13)
+test('help：14 个文档主题 + all，均有非空 markdown；未知主题返回 undefined', () => {
+  assert.equal(HELP_DOC_TOPICS.length, 14)
   assert.deepEqual([...HELP_TOPIC_IDS].slice(-1), ['all'])
   for (const topic of HELP_DOC_TOPICS) {
     const content = getHelpContent(topic)
@@ -39,15 +39,15 @@ test('help：13 个文档主题 + all，均有非空 markdown；未知主题返�
   assert.ok(getHelpContent('all').length > getHelpContent('at').length)
 })
 
-test('help：体积预算（单篇 ≤5200，总量 ≤27000）', () => {
+test('help：体积预算（单篇 ≤5200，总量 ≤28000）', () => {
   let total = 0
   for (const topic of HELP_DOC_TOPICS) {
     const size = getHelpContent(topic).length
     total += size
     assert.ok(size <= 5200, `${topic} 超过单篇预算：${size}`)
   }
-  assert.ok(total <= 27_000, `help 总量超过预算：${total}`)
-  assert.equal(getHelpContent('all').length < 28_000, true)
+  assert.ok(total <= 28_000, `help 总量超过预算：${total}`)
+  assert.equal(getHelpContent('all').length < 29_000, true)
 })
 
 test('help：CRLF 归一化，Windows checkout 不增加体积预算', () => {

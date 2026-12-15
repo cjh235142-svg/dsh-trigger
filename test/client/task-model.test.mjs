@@ -132,7 +132,7 @@ test('formFromDetail tolerates a missing detail and missing optional fields', ()
   assert.equal(sparse.available, true)
 })
 
-test('formFromDetail reverses all eight trigger types', () => {
+test('formFromDetail reverses all nine trigger types', () => {
   const at = formFromDetail(detail({ triggerType: 'at', triggerConfig: { kind: 'at', at: '2026-12-01T09:30:00' } }))
   assert.equal(at.triggerType, 'at')
   assert.equal(at.atMode, 'absolute')
@@ -180,6 +180,19 @@ test('formFromDetail reverses all eight trigger types', () => {
     triggerConfig: { kind: 'variable', name: 'flag' },
   }))
   assert.equal(variable.trigger.name, 'flag')
+
+  const keyword = formFromDetail(detail({
+    triggerType: 'keyword',
+    triggerConfig: {
+      kind: 'keyword',
+      keywords: ['部署完成', 'DEPLOY_OK'],
+      source: 'assistant',
+      caseSensitive: true,
+    },
+  }))
+  assert.equal(keyword.trigger.keywordsText, '部署完成\nDEPLOY_OK')
+  assert.equal(keyword.trigger.keywordSource, 'assistant')
+  assert.equal(keyword.trigger.caseSensitive, true)
 
   const shell = formFromDetail(detail({
     triggerType: 'shell',
@@ -255,7 +268,7 @@ test('emptyForm exposes a usable default and explicit scope', () => {
 
 /* ------------------------------------------------------------- buildSpec */
 
-test('buildSpec builds a valid TriggerSpec for all eight trigger types', () => {
+test('buildSpec builds a valid TriggerSpec for all nine trigger types', () => {
   assert.deepEqual(
     buildSpec(makeForm('at', { at: '2026-12-01T09:30' }, { atMode: 'absolute' })).trigger,
     { type: 'at', at: '2026-12-01T09:30:00' },
@@ -297,6 +310,19 @@ test('buildSpec builds a valid TriggerSpec for all eight trigger types', () => {
   assert.deepEqual(
     buildSpec(makeForm('variable', { name: ' flag ' })).trigger,
     { type: 'variable', name: 'flag' },
+  )
+  assert.deepEqual(
+    buildSpec(makeForm('keyword', {
+      keywordsText: ' 部署完成 \n\n DEPLOY_OK ',
+      keywordSource: 'assistant',
+      caseSensitive: true,
+    })).trigger,
+    {
+      type: 'keyword',
+      keywords: ['部署完成', 'DEPLOY_OK'],
+      source: 'assistant',
+      caseSensitive: true,
+    },
   )
   assert.deepEqual(
     buildSpec(makeForm('shell', {
@@ -522,6 +548,7 @@ test('validateForm accepts a valid form of every trigger type', () => {
     makeValidForm('cron', { expression: '0 9 * * *' }),
     makeValidForm('event', { eventsText: 'evt.one' }),
     makeValidForm('variable', { name: 'flag' }),
+    makeValidForm('keyword', { keywordsText: '部署完成\nDEPLOY_OK' }),
     makeValidForm('shell', { command: 'ls', intervalMs: '60000' }),
     makeValidForm('web', { url: 'https://example.com', intervalMs: '60000' }),
   ]
@@ -557,7 +584,7 @@ test('validateForm reports trigger type/at errors', () => {
   }
 })
 
-test('validateForm reports interval/jitter/random/cron/event/variable errors', () => {
+test('validateForm reports interval/jitter/random/cron/event/variable/keyword errors', () => {
   assert.deepEqual(
     validateForm(makeValidForm('after', { delayMs: '0' })).errors,
     { 'trigger.delayMs': 'validation.range' },
@@ -604,6 +631,31 @@ test('validateForm reports interval/jitter/random/cron/event/variable errors', (
   assert.deepEqual(
     validateForm(makeValidForm('variable', { name: '1bad' })).errors,
     { 'trigger.name': 'validation.varName' },
+  )
+  assert.deepEqual(
+    validateForm(makeValidForm('keyword', { keywordsText: '\n  \n' })).errors,
+    { 'trigger.keywords': 'validation.keywords' },
+  )
+  assert.deepEqual(
+    validateForm(makeValidForm('keyword', {
+      keywordsText: Array.from({ length: 33 }, (_, index) => `k${index}`).join('\n'),
+    })).errors,
+    { 'trigger.keywords': 'validation.keywordsCount' },
+  )
+  assert.deepEqual(
+    validateForm(makeValidForm('keyword', { keywordsText: 'x'.repeat(129) })).errors,
+    { 'trigger.keywords': 'validation.keywordLength' },
+  )
+  assert.deepEqual(
+    validateForm(makeValidForm('keyword', {
+      keywordsText: 'ok',
+      keywordSource: 'nobody',
+    })).errors,
+    { 'trigger.keywordSource': 'validation.keywordSource' },
+  )
+  assert.deepEqual(
+    validateForm(makeValidForm('keyword', { keywordsText: 'ok' }, { scope: 'global' })).errors,
+    { triggerType: 'validation.keywordGlobal' },
   )
 })
 
@@ -768,7 +820,7 @@ test('filterSortTasks tolerates a non-array input', () => {
 
 /* ------------------------------------------------------------- summaries */
 
-test('triggerSummary returns an i18n key per trigger type (eight types)', () => {
+test('triggerSummary returns an i18n key per trigger type (nine types)', () => {
   const cases = [
     ['at', { kind: 'at', at: '2026-12-01T09:30:00' }, 'summary.at'],
     ['after', { kind: 'after', delayMs: 5000 }, 'summary.after'],
@@ -781,6 +833,7 @@ test('triggerSummary returns an i18n key per trigger type (eight types)', () => 
     ['cron', { kind: 'cron', expression: '0 9 * * *' }, 'summary.cron'],
     ['event', { kind: 'event', events: ['evt.a', 'evt.b'] }, 'summary.event'],
     ['variable', { kind: 'variable', name: 'flag' }, 'summary.variable'],
+    ['keyword', { kind: 'keyword', keywords: ['部署完成'], source: 'both' }, 'summary.keyword'],
     ['shell', { kind: 'shell', command: 'echo hi', intervalMs: 60000 }, 'summary.shell'],
     ['web', { kind: 'web', url: 'https://example.com', intervalMs: 60000 }, 'summary.web'],
   ]
@@ -867,7 +920,7 @@ test('confirmTarget localizes global and session targets', () => {
 /* --------------------------------------------------------- action edits */
 
 test('the trigger/action kind tables match the contract', () => {
-  assert.deepEqual([...TRIGGER_TYPES], ['at', 'after', 'periodic', 'cron', 'event', 'variable', 'shell', 'web'])
+  assert.deepEqual([...TRIGGER_TYPES], ['at', 'after', 'periodic', 'cron', 'event', 'variable', 'keyword', 'shell', 'web'])
   assert.deepEqual([...ACTION_KINDS], ['sendPrompt', 'sendEvent', 'sentEventPool', 'setVar', 'expression'])
 })
 

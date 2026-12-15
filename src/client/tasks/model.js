@@ -2,7 +2,7 @@
  * P4 task form model — pure conversions between `TaskDetailView`, the local
  * `FormState`, `TaskSpec` (create) and `TaskPatch` (update).
  *
- * Everything here is framework-free and side-effect-free so the nine trigger
+ * Everything here is framework-free and side-effect-free so the trigger
  * kinds and five action kinds can be unit-tested without React or a DOM. The
  * shapes follow `docs/frontend/前后端接口契约.md` §3.6 exactly; unknown or
  * UI-only fields never reach the Remote call.
@@ -33,6 +33,9 @@ const MIN_TASK_DELAY_MS = 1000
 const MIN_RELATIVE_MS = 1
 const MAX_INTERVAL_MS = 24 * 60 * 60 * 1000
 const MAX_AFTER_MS = 365 * 24 * 60 * 60 * 1000
+// 与 src/trigger-keyword/config.js 的 KEYWORD_MAX_COUNT/KEYWORD_MAX_LENGTH 保持一致。
+const KEYWORD_MAX_COUNT = 32
+const KEYWORD_MAX_LENGTH = 128
 
 /** Trigger kinds accepted by the frozen contract (§3.6). */
 export const TRIGGER_TYPES = Object.freeze([
@@ -42,6 +45,7 @@ export const TRIGGER_TYPES = Object.freeze([
   'cron',
   'event',
   'variable',
+  'keyword',
   'shell',
   'web',
 ])
@@ -455,6 +459,9 @@ function emptyTrigger() {
     expression: '',
     eventsText: '',
     name: '',
+    keywordsText: '',
+    keywordSource: 'both',
+    caseSensitive: false,
     command: '',
     cwd: '',
     url: '',
@@ -560,6 +567,18 @@ export function formFromDetail(detail) {
     case 'variable':
       trigger.name = typeof config.name === 'string' ? config.name : ''
       break
+    case 'keyword': {
+      const keywords = Array.isArray(config.keywords) ? config.keywords : []
+      trigger.keywordsText = keywords
+        .filter((keyword) => typeof keyword === 'string')
+        .join('\n')
+      trigger.keywordSource =
+        config.source === 'user' || config.source === 'assistant' || config.source === 'both'
+          ? config.source
+          : 'both'
+      trigger.caseSensitive = config.caseSensitive === true
+      break
+    }
     case 'shell':
     case 'web': {
       trigger.command = typeof config.command === 'string' ? config.command : ''
@@ -696,6 +715,15 @@ function buildTrigger(form) {
       return { type: 'event', events: lines(trigger.eventsText) }
     case 'variable':
       return { type: 'variable', name: text(trigger.name) }
+    case 'keyword':
+      return {
+        type: 'keyword',
+        keywords: lines(trigger.keywordsText),
+        source: trigger.keywordSource === 'user' || trigger.keywordSource === 'assistant'
+          ? trigger.keywordSource
+          : 'both',
+        caseSensitive: trigger.caseSensitive === true,
+      }
     case 'shell':
     case 'web': {
       /** @type {Record<string, any>} */
@@ -808,7 +836,7 @@ const DIRTY_FORM_FIELDS = Object.freeze([
   'maxTotal',
 ])
 
-/** Trigger fields compared by `isFormDirty` (covers all nine branches). */
+/** Trigger fields compared by `isFormDirty` (covers all trigger branches). */
 const DIRTY_TRIGGER_FIELDS = Object.freeze([
   'at',
   'relativeMs',
@@ -818,6 +846,9 @@ const DIRTY_TRIGGER_FIELDS = Object.freeze([
   'expression',
   'eventsText',
   'name',
+  'keywordsText',
+  'keywordSource',
+  'caseSensitive',
   'command',
   'cwd',
   'url',
@@ -964,6 +995,9 @@ export function validateForm(form) {
   const errors = {}
 
   if (!TRIGGER_TYPES.includes(source.triggerType)) fail(errors, 'triggerType', 'validation.triggerType')
+  if (source.scope === 'global' && source.triggerType === 'keyword') {
+    fail(errors, 'triggerType', 'validation.keywordGlobal')
+  }
   if (source.filter !== undefined && source.filter !== null && typeof source.filter !== 'string') {
     fail(errors, 'filter', 'validation.filter')
   }
@@ -1057,6 +1091,25 @@ export function validateForm(form) {
     case 'variable':
       if (!isValidVarName(text(trigger.name))) fail(errors, 'trigger.name', 'validation.varName')
       break
+    case 'keyword': {
+      const keywords = lines(trigger.keywordsText)
+      if (keywords.length === 0) {
+        fail(errors, 'trigger.keywords', 'validation.keywords')
+      } else if (keywords.length > KEYWORD_MAX_COUNT) {
+        fail(errors, 'trigger.keywords', 'validation.keywordsCount')
+      } else if (keywords.some((keyword) => keyword.length > KEYWORD_MAX_LENGTH)) {
+        fail(errors, 'trigger.keywords', 'validation.keywordLength')
+      }
+      if (
+        trigger.keywordSource !== undefined
+        && trigger.keywordSource !== 'both'
+        && trigger.keywordSource !== 'user'
+        && trigger.keywordSource !== 'assistant'
+      ) {
+        fail(errors, 'trigger.keywordSource', 'validation.keywordSource')
+      }
+      break
+    }
     case 'shell':
       if (text(trigger.command) === '') fail(errors, 'trigger.command', 'validation.command')
       validateProbe(trigger, errors, 'shell')
@@ -1283,6 +1336,14 @@ export function triggerSummary(detail, t) {
     }
     case 'variable':
       return translate('summary.variable', { name: typeof config.name === 'string' ? config.name : '' })
+    case 'keyword': {
+      const keywords = Array.isArray(config.keywords)
+        ? config.keywords.filter((keyword) => typeof keyword === 'string')
+        : []
+      return translate('summary.keyword', {
+        keywords: truncate(keywords.join(', '), SUMMARY_LIMIT),
+      })
+    }
     case 'shell':
       return translate('summary.shell', { command: truncate(String(config.command ?? ''), SUMMARY_LIMIT) })
     case 'web':

@@ -26,6 +26,7 @@
   - `web`：`url`、`intervalMs?`、`timeoutMs?`、`maxBytes?`、`condition?`、`once?`。
   - `event`：`events`（监听名只写这里；裸名=当前任务作用域，跨作用域写 `global/<name>` 或 `<sessionId>/<name>`；名字只能用字母/数字/下划线/点，不能含 `-`）。
   - `variable`：`name`（变量名；变更后的新值在 filter/动作里用变量名读取）。
+  - `keyword`：`keywords`（1–32 个字面关键词）、`source?`（`user`/`assistant`/`both`，缺省 `both`）、`caseSensitive?`；只匹配用户/agent 正文的 `text` 块，不匹配 `reasoning`；只支持会话任务。
 - `condition` 是探针条件表达式（省略时等价 `probe.ok == true`），可用 `probe.*`/`lastProbe.*`（`ok/stdout/stderr/exitCode/status/body/finalUrl` 等）与 `time.*`。
 - `filter` 是插件自带的简易**过程式**表达式（不是 JS/无面向对象）：`&& || !`、比较、算术、括号、三元 `cond ? a : b`；内置函数含 `len/lower/upper/trim/contains/startsWith/endsWith/number/string/isNone/abs/min/max/substring/part/count/before/after/between/toNumber/match/replace/isNumber/isString/isBoolean/default`；**不支持 `obj.method()` 方法调用/链式求值、数组下标 `[i]`、模板字符串**。创建期会静态检查语法、未知函数、参数个数与字面量参数类型；编译错误带位置、源码指针与函数提示。
 - `actions` 每项用 `kind` 区分：`sendPrompt`（必填 `prompt`；旧名 `template` 兼容）、`sendEvent`（必填 `event`；会话任务只能发本会话事件，发 `global/` 需全局任务并授权）、`sentEventPool`（必填 `pool`，可选 `count`）、`setVar`（必填 `name` + `expression`）、`expression`（必填 `source`）。非法的 `kind`/缺字段会返回带“可用 kind + 正确形状 + 收到的键”的 `invalid-input`。
@@ -143,5 +144,5 @@
 ## 与内置 `schedule_*` 的区别
 
 - `schedule_*` 只能"到点给会话发一条提示词"。
-- `trigger_*` 支持 8 种触发方式、过滤、动作链、变量、内容池、执行记录与 Web 管理页。
+- `trigger_*` 支持 9 种触发方式（`at/after/periodic/cron/event/variable/keyword/shell/web`）、过滤、动作链、变量、内容池、执行记录与 Web 管理页。
 - 定时提醒两种都能做；需要事件/变量/探针触发或动作链时用 `trigger_create`。

@@ -2,7 +2,7 @@
  * B19 宿主适配器（《入口装配设计》§7）。
  *
  * 只把宿主能力收敛成内部约定：
- * - 宿主事件 payload → `{ sessionId, ... }`；
+ * - 宿主事件 payload → `{ sessionId, ... }`（多参数事件 `session/event` 用参数数组适配）；
  * - `ctx.sessions.list()` → 会话 id 数组；
  * - `ctx.on('tools/pre-execute', handler)` → disposer。
  *
@@ -88,6 +88,18 @@ function subscribeHostEvent(host, event, handler, logger) {
  * @returns {unknown}
  */
 export function adaptHostPayload(hostName, payload) {
+  if (hostName === 'session/event') {
+    const session = Array.isArray(payload) ? payload[0] : null;
+    const event = Array.isArray(payload) ? payload[1] : undefined;
+    const sessionId = isPlainObject(session) ? session.id : undefined;
+    if (typeof sessionId !== 'string' || sessionId.length === 0) {
+      throw new StoreError('invalid-input', 'host-bridge: session/event 缺少 session.id');
+    }
+    if (event === undefined || event === null) {
+      throw new StoreError('invalid-input', 'host-bridge: session/event 缺少 event');
+    }
+    return { sessionId, session, event };
+  }
   if (hostName === 'session/disposed') {
     const sessionId = isPlainObject(payload) ? payload.id : undefined;
     if (typeof sessionId !== 'string' || sessionId.length === 0) {
@@ -130,7 +142,10 @@ export function createHostEvents(host) {
     return subscribeHostEvent(
       resolved,
       hostName,
-      (payload) => {
+      (...args) => {
+        // Cordis 事件可能传多个参数：session/event 是 (session, event)；
+        // 单参数事件保持原 payload，避免改变既有适配器的形状。
+        const payload = args.length === 1 ? args[0] : args;
         let adapted;
         try {
           adapted = adaptHostPayload(hostName, payload);

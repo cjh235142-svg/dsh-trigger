@@ -13,6 +13,7 @@
 | `vars` | 触发期变量覆盖（如 `probe.stdout`），自定义优先 |
 | `event` | `event` 任务：假装命中的事件名（必须是该任务配置的事件） |
 | `variable` | `variable` 任务：假装变更的变量 `{name, value}`；该值会注入 filter/动作上下文 |
+| `text` | `keyword` 任务：假装出现的正文，用于字面匹配；不给则按“直接命中”模拟 |
 | `state` | 根任务状态覆盖（`executedToday`/`executedTotal`/`lastActionTime` 等） |
 | `variables` | 存储变量覆盖（完整名如 `global/x` 或裸名） |
 | `maxRounds` / `maxDelayWakes` / `maxVirtualMs` | 链式轮次上限（64）、虚拟延时唤醒上限（16）、虚拟时钟上限（7 天） |
@@ -53,6 +54,9 @@
 
 // 验证变量任务
 { "taskId": "t-2", "variable": { "name": "buildStatus", "value": "done" } }
+
+// 验证关键词任务（不命中 → skippedReason:"keyword"）
+{ "taskId": "t-3", "text": "这里部署完成，继续" }
 ```
 
 ## 常见坑

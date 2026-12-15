@@ -284,6 +284,7 @@ export function makeFakeModules(overrides = {}) {
   ]
   /** @type {Record<string, any>[]} */
   const eventTriggers = [{ __type: 'event' }, { __type: 'variable' }]
+  const keywordTrigger = { __type: 'keyword' }
   /** @type {Record<string, any>[]} */
   const probeTriggers = [{ __type: 'shell' }, { __type: 'web' }]
 
@@ -358,6 +359,11 @@ export function makeFakeModules(overrides = {}) {
       factoryOptions.createEventTriggers = options
       return eventTriggers
     },
+    createKeywordTrigger(options) {
+      log.push('createKeywordTrigger')
+      factoryOptions.createKeywordTrigger = options
+      return keywordTrigger
+    },
     createProbeTriggers(options) {
       log.push('createProbeTriggers')
       factoryOptions.createProbeTriggers = options
@@ -401,6 +407,7 @@ export function makeFakeModules(overrides = {}) {
     changeListeners,
     timeTriggers,
     eventTriggers,
+    keywordTrigger,
     probeTriggers,
   }
 }

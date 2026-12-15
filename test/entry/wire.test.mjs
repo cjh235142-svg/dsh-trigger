@@ -38,6 +38,8 @@ const WIRE_ORDER = [
   'createEventTriggers',
   'triggerManager.register',
   'triggerManager.register',
+  'createKeywordTrigger',
+  'triggerManager.register',
   'createProbeTriggers',
   'triggerManager.register',
   'triggerManager.register',
@@ -57,7 +59,7 @@ test('§12-5: 按 §5 顺序装配并注册三组触发器，start 后注册工�
 
   assert.equal(runtime.enabled, true)
   assert.deepEqual(f.log, WIRE_ORDER)
-  assert.equal(f.registeredTriggers.length, 9)
+  assert.equal(f.registeredTriggers.length, 10)
   assert.deepEqual(
     f.registeredTriggers.map((trigger) => trigger.__type),
     [
@@ -68,6 +70,7 @@ test('§12-5: 按 §5 顺序装配并注册三组触发器，start 后注册工�
       'time-5',
       'event',
       'variable',
+      'keyword',
       'shell',
       'web',
     ],
@@ -118,6 +121,8 @@ test('§12-5: 依赖注入正确（stores/taskStorage/executor/manager/lifecycle
   // 触发器子类注入
   assert.equal(options.createEventTriggers.hostEvents.subscribe instanceof Function, true)
   assert.equal(typeof options.createEventTriggers.logger.warn, 'function')
+  assert.equal(options.createKeywordTrigger.hostEvents, options.createEventTriggers.hostEvents)
+  assert.equal(typeof options.createKeywordTrigger.logger.warn, 'function')
   assert.equal(options.createProbeTriggers.security, f.fakes.security)
   assert.equal(options.createProbeTriggers.expression, f.fakes.expressionEngine)
   assert.deepEqual(options.createProbeTriggers.resolveTimeSnapshot(123), { timestamp: 123 })

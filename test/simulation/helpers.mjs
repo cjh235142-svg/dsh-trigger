@@ -10,6 +10,7 @@ import { createEvalFunctions } from '../../src/action-exec/index.js'
 import { createExpressionEngine } from '../../src/expression/index.js'
 import { createSimulator } from '../../src/simulation/index.js'
 import { createEventTriggers } from '../../src/trigger-event/index.js'
+import { createKeywordTrigger } from '../../src/trigger-keyword/index.js'
 import { createProbeTriggers } from '../../src/trigger-probe/index.js'
 
 export const NOW = 1_700_000_000_000
@@ -194,6 +195,7 @@ export function makeHarness(options) {
   })
 
   const eventTriggers = createEventTriggers({ logger })
+  const keywordTrigger = createKeywordTrigger({ logger })
 
   const extraTriggers = options.extraTriggers ?? {}
 
@@ -211,6 +213,9 @@ export function makeHarness(options) {
       )
       if (eventTrigger !== undefined) {
         return eventTrigger
+      }
+      if (keywordTrigger.getSupportTriggerType().includes(triggerType)) {
+        return keywordTrigger
       }
       return { isSingleShot: () => triggerType === 'at' }
     },

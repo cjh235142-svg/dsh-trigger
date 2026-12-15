@@ -2,7 +2,7 @@
  * B16 TaskSpec → TaskConfig 语法糖翻译（纯函数）。
  *
  * 只做“友好形式 → canonical 配置”的一次性翻译（《生命周期设计》§4）：
- * - trigger 8 种类型的形状转发（配置规则仍由 B11-B13 的 validateConfig 决定）；
+ * - trigger 9 种类型的形状转发（配置规则仍由 B11-B13/B12b 的 validateConfig 决定）；
  * - 动作糖渲染成一个 action 表达式源码；
  * - 事件/变量名创建期不补作用域前缀（裸名 = 任务作用域，索引/执行期展开）；
  * - `at` 的多种输入（绝对时间/时区后缀/unix 秒/相对时间）在接口层解析后统一存成本地 wall-clock；
@@ -26,6 +26,7 @@ import {
   isValidVarName,
   validateEventFullName,
 } from '../task-model/index.js'
+import { normalizeKeywordConfig } from '../trigger-keyword/config.js'
 
 /** TaskSpec 允许的顶层字段（严格 allowlist）。 */
 const SPEC_FIELDS = new Set([
@@ -56,10 +57,11 @@ const TRIGGER_ALLOWED_FIELDS = Object.freeze({
   at: ['at', 'relative', 'relativeMs'],
   event: ['events'],
   variable: ['name'],
+  keyword: ['keywords', 'source', 'caseSensitive'],
   ...TRIGGER_FIELDS,
 })
 
-/** 支持的 triggerType（B16 只认识这 8 种；具体是否注册由 B10 判定）。 */
+/** 支持的 triggerType（B16 只认识这 9 种；具体是否注册由 B10 判定）。 */
 const TRIGGER_TYPES = new Set([
   'at',
   'after',
@@ -67,6 +69,7 @@ const TRIGGER_TYPES = new Set([
   'cron',
   'event',
   'variable',
+  'keyword',
   'shell',
   'web',
 ])
@@ -176,7 +179,7 @@ function pickFields(source, fields) {
  *   timeZone: string | undefined,
  * }} options
  */
-function translateTrigger(trigger, { events, now, timeZone }) {
+function translateTrigger(trigger, { sessionId, events, now, timeZone }) {
   const type = trigger.type
   if (typeof type !== 'string' || type.length === 0) {
     throw invalidInput('trigger.type 必须是非空字符串')
@@ -288,6 +291,31 @@ function translateTrigger(trigger, { events, now, timeZone }) {
       triggerType: 'variable',
       triggerConfig: { kind: 'variable', name },
       triggerEvents: [`var:${name}`],
+    }
+  }
+
+  if (type === 'keyword') {
+    if (sessionId === null) {
+      throw invalidInput('keyword 触发器只支持会话任务：请先绑定会话，再创建关键词任务')
+    }
+    let config
+    try {
+      config = normalizeKeywordConfig({
+        kind: 'keyword',
+        keywords: trigger.keywords,
+        ...(trigger.source === undefined ? {} : { source: trigger.source }),
+        ...(trigger.caseSensitive === undefined ? {} : { caseSensitive: trigger.caseSensitive }),
+      })
+    } catch (error) {
+      throw invalidInput(
+        error instanceof Error && error.message !== '' ? error.message : 'keyword 触发器配置非法',
+        { cause: error },
+      )
+    }
+    return {
+      triggerType: 'keyword',
+      triggerConfig: config,
+      triggerEvents: events,
     }
   }
 
@@ -553,6 +581,7 @@ export function translateTaskSpec(spec, options) {
 
   const now = clock.now()
   const trigger = translateTrigger(spec.trigger, {
+    sessionId,
     events: translateEvents(spec.events),
     now,
     timeZone,

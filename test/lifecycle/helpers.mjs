@@ -15,7 +15,7 @@ import { createLifecycle } from '../../src/lifecycle/index.js'
 /** 固定基准时刻：2026-01-01T00:00:00Z。 */
 export const T0 = Date.UTC(2026, 0, 1, 0, 0, 0)
 
-/** 除 shell/web 外的 8 种内置触发类型（B16 只做形状转发）。 */
+/** 内置触发类型（测试用；B16 只做形状转发）。 */
 export const ALL_TRIGGER_TYPES = Object.freeze([
   'at',
   'after',
@@ -24,6 +24,7 @@ export const ALL_TRIGGER_TYPES = Object.freeze([
   'cron',
   'event',
   'variable',
+  'keyword',
   'shell',
   'web',
 ])
@@ -391,6 +392,7 @@ export function makeHostEvents() {
  *   triggerTypes?: readonly string[],
  *   validateTriggerConfig?: (config: object) => void,
  *   registerTriggers?: (manager: object) => void,
+ *   sendTrigger?: (message: object) => void,
  *   triggerManager?: object,
  *   hostEvents?: object | null,
  *   listHostSessions?: () => string[] | Promise<string[]>,
@@ -427,7 +429,7 @@ export function makeHarness(options = {}) {
       taskStorage,
       clock,
       logger: logger.logger,
-      sendTrigger: () => {},
+      sendTrigger: options.sendTrigger ?? (() => {}),
       ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
     })
   if (options.triggerManager === undefined) {

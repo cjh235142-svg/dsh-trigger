@@ -416,3 +416,33 @@ test('B21 类型无关：模拟器只依赖 trigger.simulateTrigger 钩子，不
   assert.equal(h.records[0].result, 'executed')
   assert.equal(report.warnings.includes('custom-hook'), true)
 })
+
+test('B21 keyword：params.text 命中才执行；未命中 skipped(keyword)', async () => {
+  const h = makeHarness({ tasks: [] })
+  h.tasks.set(
+    't1',
+    makeTask(
+      {
+        taskId: 't1',
+        triggerType: 'keyword',
+        triggerConfig: { kind: 'keyword', keywords: ['部署完成'], source: 'both' },
+        action: 'sendPrompt("keyword hit")',
+      },
+      h.expressionEngine,
+    ),
+  )
+
+  const hit = await simulate(h, { text: '这里部署完成，继续' })
+  assert.equal(hit.fired, true)
+  assert.equal(h.records.at(-1).result, 'executed')
+
+  const miss = await simulate(h, { text: '没有命中' })
+  assert.equal(miss.fired, false)
+  assert.equal(miss.skippedReason, 'keyword')
+  assert.equal(h.records.at(-1).result, 'skipped')
+
+  // 未提供 text：按直接命中模拟，并给出 warning。
+  const direct = await simulate(h, {})
+  assert.equal(direct.fired, true)
+  assert.equal(direct.warnings.some((warning) => warning.includes('未提供 text')), true)
+})

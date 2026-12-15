@@ -153,7 +153,33 @@ test('B16 §14-3 / §4.2: variable 类型派生裸 var:<name>（不补作用域�
   assert.deepEqual(config.triggerEvents, ['var:mood'])
 })
 
-test('B16 §14-4: 8 种 trigger 翻译成对应 triggerConfig', () => {
+test('B16 §14-4: keyword 类型归一化并拒绝全局任务', async () => {
+  const config = translate(makeSpec({
+    trigger: {
+      type: 'keyword',
+      keywords: [' 部署完成 ', 'DEPLOY_OK'],
+      source: 'assistant',
+      caseSensitive: true,
+    },
+  }))
+  assert.equal(config.triggerType, 'keyword')
+  assert.deepEqual(config.triggerConfig, {
+    kind: 'keyword',
+    keywords: ['部署完成', 'DEPLOY_OK'],
+    source: 'assistant',
+    caseSensitive: true,
+  })
+  assert.deepEqual(config.triggerEvents, [])
+
+  await assertStoreError(
+    async () => translate(makeSpec({
+      trigger: { type: 'keyword', keywords: ['x'] },
+    }), { sessionId: null }),
+    'invalid-input',
+  )
+})
+
+test('B16 §14-4: 9 种 trigger 翻译成对应 triggerConfig', () => {
   const at = localAt(120_000)
   const cases = [
     [{ type: 'at', at }, 'at', { kind: 'at', at }],
@@ -177,6 +203,11 @@ test('B16 §14-4: 8 种 trigger 翻译成对应 triggerConfig', () => {
       },
     ],
     [{ type: 'cron', expression: '0 9 * * *' }, 'cron', { kind: 'cron', expression: '0 9 * * *' }],
+    [
+      { type: 'keyword', keywords: ['部署完成'], source: 'both', caseSensitive: false },
+      'keyword',
+      { kind: 'keyword', keywords: ['部署完成'], source: 'both', caseSensitive: false },
+    ],
     [
       {
         type: 'shell',
