@@ -98,7 +98,8 @@ export function createActionExecutor(options = {}) {
     throw invalidInput('createActionExecutor: options 必须是对象');
   }
 
-  const { taskStorage, poolStore, expressionEngine, clock } = /** @type {Record<string, any>} */ (options);
+  const { taskStorage, keyStore, poolStore, expressionEngine, clock } =
+    /** @type {Record<string, any>} */ (options);
 
   if (
     taskStorage === null
@@ -113,6 +114,18 @@ export function createActionExecutor(options = {}) {
   }
   if (poolStore === null || typeof poolStore !== 'object' || !isFunction(poolStore.draw)) {
     throw invalidInput('createActionExecutor: poolStore.draw 必须是函数');
+  }
+  if (
+    keyStore !== undefined
+    && keyStore !== null
+    && (
+      typeof keyStore !== 'object'
+      || !isFunction(keyStore.get)
+      || !isFunction(keyStore.hasScope)
+      || !isFunction(keyStore.getScope)
+    )
+  ) {
+    throw invalidInput('createActionExecutor: keyStore.get/hasScope/getScope 必须是函数');
   }
   if (
     expressionEngine === null
@@ -195,6 +208,7 @@ export function createActionExecutor(options = {}) {
       triggerEvent,
       timeSnapshot: snapshot,
       taskStorage,
+      keyStore,
       poolStore,
       expressionEngine,
       logger,
@@ -233,11 +247,12 @@ export function createActionExecutor(options = {}) {
    * @returns {import('../contracts/index.js').ActionRunResult}
    */
   function runAction(compiledAction, contextOptions) {
-    const { context, changes, events, prompts } = createContext(contextOptions);
+    const { context, changes, keyChanges, events, prompts } = createContext(contextOptions);
     const value = expressionEngine.evaluate(compiledAction, context);
     return {
       value: /** @type {import('../contracts/index.js').VarValue | undefined} */ (value),
       changes,
+      keyChanges,
       events,
       prompts,
     };

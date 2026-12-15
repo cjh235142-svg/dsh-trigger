@@ -14,6 +14,13 @@
 
 import { ERROR_CODE, TASK_STATE_VAR_NAMES } from '../contracts/index.js';
 import { StoreError } from '../core/errors.js';
+import {
+  assertScalarValue,
+  parseKeyRef,
+  readKeyCandidates,
+  resolveKeyWriteTarget,
+} from '../key-store/keys.js';
+import { MAX_KEYS } from '../key-store/replay.js';
 import { isSpecialFunction, normalizeLogger } from './functions.js';
 import { sendEvent, sendPrompt, sentEventPool } from './specials.js';
 import { TIME_SNAPSHOT_FIELDS } from './snapshot.js';
@@ -96,7 +103,7 @@ export function createEvalContext(options = {}) {
     throw invalidInput('createEvalContext: options 必须是对象');
   }
 
-  const { task, vars, triggerEvent, timeSnapshot, taskStorage, poolStore, expressionEngine } =
+  const { task, vars, triggerEvent, timeSnapshot, taskStorage, keyStore, poolStore, expressionEngine } =
     /** @type {Record<string, any>} */ (options);
 
   if (task === null || typeof task !== 'object' || Array.isArray(task)) {
@@ -122,6 +129,18 @@ export function createEvalContext(options = {}) {
   ) {
     throw invalidInput('createEvalContext: taskStorage.getVar/getVarFullNameWr 必须是函数');
   }
+  if (
+    keyStore !== undefined
+    && keyStore !== null
+    && (
+      typeof keyStore !== 'object'
+      || typeof keyStore.get !== 'function'
+      || typeof keyStore.hasScope !== 'function'
+      || typeof keyStore.getScope !== 'function'
+    )
+  ) {
+    throw invalidInput('createEvalContext: keyStore.get/hasScope/getScope 必须是函数');
+  }
   if (poolStore === null || typeof poolStore !== 'object' || typeof poolStore.draw !== 'function') {
     throw invalidInput('createEvalContext: poolStore.draw 必须是函数');
   }
@@ -138,6 +157,8 @@ export function createEvalContext(options = {}) {
 
   /** @type {Map<string, import('../contracts/index.js').VarValue>} */
   const changes = new Map();
+  /** @type {Map<string, import('../contracts/index.js').VarValue | null>} */
+  const keyChanges = new Map();
   /** @type {string[]} */
   const events = [];
   /** @type {string[]} */
@@ -268,11 +289,66 @@ export function createEvalContext(options = {}) {
     changes.set(fullName, /** @type {import('../contracts/index.js').VarValue} */ (value));
   }
 
+  /**
+   * @param {unknown} name
+   * @param {unknown} fallback
+   * @param {boolean} hasDefault
+   * @returns {import('../contracts/index.js').VarValue | undefined}
+   */
+  function readKey(name, fallback, hasDefault) {
+    if (typeof name !== 'string' || name.length === 0) {
+      throw invalidInput('readKey: key 必须是非空字符串');
+    }
+    const candidates = readKeyCandidates(task.sessionId, name);
+    for (const fullKey of candidates) {
+      if (keyChanges.has(fullKey)) {
+        const value = keyChanges.get(fullKey);
+        if (value === null) return hasDefault ? fallback : null;
+        return value;
+      }
+      if (keyStore === undefined || keyStore === null) continue;
+      const value = keyStore.get(fullKey);
+      if (value !== undefined) return value;
+    }
+    return hasDefault ? /** @type {any} */ (fallback) : null;
+  }
+
+  /**
+   * @param {unknown} name
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  function storeKey(name, value) {
+    if (typeof name !== 'string' || name.length === 0) {
+      throw invalidInput('storeKey: key 必须是非空字符串');
+    }
+    assertScalarValue(value);
+    if (keyStore === undefined || keyStore === null) {
+      throw invalidInput('storeKey: key-store 未装配');
+    }
+    const fullKey = resolveKeyWriteTarget(task.sessionId, name);
+    const ref = parseKeyRef(fullKey);
+    const scopeSessionId = ref.kind === 'global' ? null : ref.sessionId;
+    if (!keyStore.hasScope(scopeSessionId)) {
+      throw invalidInput(`写入目标作用域未加载: ${scopeSessionId ?? 'global'}`);
+    }
+    const scope = keyStore.getScope(scopeSessionId);
+    if (scope === undefined) {
+      throw invalidInput(`写入目标作用域未加载: ${scopeSessionId ?? 'global'}`);
+    }
+    if (value !== null && !scope.has(ref.segment) && scope.count() >= MAX_KEYS) {
+      throw invalidInput(`每个作用域最多 ${MAX_KEYS} 个 key`);
+    }
+    keyChanges.set(fullKey, /** @type {import('../contracts/index.js').VarValue | null} */ (value));
+    return true;
+  }
+
   /** @type {any} */
   const deps = { task, taskStorage, poolStore, expressionEngine, logger, events, prompts };
 
   /**
-   * 仅 action 模式会走到这里（B01 保证）；名字必须是 SPECIAL_FUNCTIONS 之一。
+   * action 模式（以及 filter 模式显式允许的只读函数）走到这里；
+   * 名字必须是 SPECIAL_FUNCTIONS 之一。
    *
    * @param {string} name
    * @param {unknown[]} args 已由 B01 求值（任一参 None 时不会调用）
@@ -290,13 +366,22 @@ export function createEvalContext(options = {}) {
         return sentEventPool(deps, list[0], list[1]);
       case 'sendPrompt':
         return sendPrompt({ ...deps, context }, list[0]);
+      case 'storeKey':
+        return storeKey(list[0], list[1]);
+      case 'readKey':
+        return readKey(list[0], list[1], list.length > 1);
       default:
         throw invalidInput(`未知特殊函数: ${String(name)}`);
     }
   }
 
   /** @type {import('../contracts/index.js').EvalContext} */
-  const context = { getVar, setVar, callSpecial };
+  const context = {
+    getVar,
+    setVar,
+    callSpecial,
+    isFilterSpecial: (name) => name === 'readKey',
+  };
 
-  return { context, changes, events, prompts };
+  return { context, changes, keyChanges, events, prompts };
 }

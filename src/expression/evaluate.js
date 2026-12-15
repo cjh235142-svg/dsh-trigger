@@ -17,7 +17,7 @@ const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key
  * 默认语义：函数参数实际求值到 None → 不调用函数、返回 None。
  * `isNone` 必须能收到 None，否则永远返回 None、无法用于判空。
  */
-const NONE_ARG_TOLERANT_FUNCTIONS = new Set(['isNone', 'default']);
+const NONE_ARG_TOLERANT_FUNCTIONS = new Set(['isNone', 'default', 'storeKey']);
 
 function isScalar(value) {
   return value === null
@@ -283,11 +283,15 @@ export function evaluateProgram(program, context, functions = BUILTIN_FUNCTIONS)
           return normalize(table[node.name](...args), node.start);
         }
 
-        if (mode === 'action') {
+        const filterSpecial =
+          mode === 'filter'
+          && typeof ctx.isFilterSpecial === 'function'
+          && ctx.isFilterSpecial(node.name) === true;
+        if (mode === 'action' || filterSpecial) {
           if (typeof ctx.callSpecial !== 'function') {
             return fail(
               'missing-context',
-              'context.callSpecial() is required to resolve action-mode functions',
+              'context.callSpecial() is required to resolve special functions',
               node.start,
             );
           }

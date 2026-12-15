@@ -11,10 +11,8 @@
 
 import { ERROR_CODE, TASK_STATE_VAR_NAMES } from '../contracts/index.js';
 import { StoreError } from '../core/errors.js';
+import { isValidNameSegment, parseScopedRef, writeTarget } from '../core/scoped-ref.js';
 
-const NAME_PATTERN = /^[A-Za-z_][0-9A-Za-z._]*$/;
-/** 作用域前缀（`global` / `sys` / sessionId）；sessionId 不含 `/` 与 `:`。 */
-const SCOPE_LABEL_PATTERN = /^[A-Za-z0-9_][0-9A-Za-z_.-]*$/;
 const VAR_EVENT_MARKER = 'var:';
 const TASK_STATE_VARS = new Set(TASK_STATE_VAR_NAMES);
 
@@ -64,14 +62,7 @@ export function assertVarValue(value) {
  * @returns {boolean}
  */
 export function isValidVarName(name) {
-  if (typeof name !== 'string' || name.length === 0) {
-    return false;
-  }
-  if (!NAME_PATTERN.test(name)) {
-    return false;
-  }
-  // 点分层次不允许空段：拒绝结尾点与连续点。
-  return !name.endsWith('.') && !name.includes('..');
+  return isValidNameSegment(name);
 }
 
 /**
@@ -82,19 +73,6 @@ export function isValidVarName(name) {
  */
 export function isValidEventRemainder(name) {
   return isValidVarName(name);
-}
-
-/**
- * @param {unknown} label
- * @returns {boolean}
- */
-function isValidScopeLabel(label) {
-  return (
-    typeof label === 'string' &&
-    label.length > 0 &&
-    label.length <= 256 &&
-    SCOPE_LABEL_PATTERN.test(label)
-  );
 }
 
 /**
@@ -136,43 +114,16 @@ function scopeLabel(sessionId) {
  */
 export function parseScopedName(rawName, options = {}) {
   const { allowVarEvent = false } = options;
-  if (typeof rawName !== 'string' || rawName.length === 0) {
-    throw invalidInput('变量/事件名必须是非空字符串');
-  }
-  const slash = rawName.indexOf('/');
-  if (slash === -1) {
-    if (!isValidVarName(rawName)) {
-      throw invalidInput(`非法名字: ${rawName}`);
-    }
-    return { kind: 'bare', sessionId: null, name: rawName, fullName: rawName };
-  }
-
-  const label = rawName.slice(0, slash);
-  const rest = rawName.slice(slash + 1);
-  if (!isValidScopeLabel(label)) {
-    throw invalidInput(`非法作用域前缀: ${label}`);
-  }
-  if (rest.length === 0) {
-    throw invalidInput(`作用域前缀后缺少名字: ${rawName}`);
-  }
-
-  let name = rest;
-  if (allowVarEvent && rest.startsWith(VAR_EVENT_MARKER)) {
-    name = rest.slice(VAR_EVENT_MARKER.length);
-    if (!isValidVarName(name)) {
-      throw invalidInput(`非法变量变更事件名: ${rawName}`);
-    }
-  } else if (!isValidVarName(rest)) {
-    throw invalidInput(`非法名字: ${rawName}`);
-  }
-
-  if (label === 'sys') {
-    return { kind: 'sys', sessionId: null, name, fullName: rawName };
-  }
-  if (label === 'global') {
-    return { kind: 'global', sessionId: null, name, fullName: rawName };
-  }
-  return { kind: 'session', sessionId: label, name, fullName: rawName };
+  const ref = parseScopedRef(rawName, {
+    validateSegment: isValidVarName,
+    allowVarEvent,
+  });
+  return {
+    kind: ref.kind,
+    sessionId: ref.sessionId,
+    name: ref.segment,
+    fullName: ref.fullName,
+  };
 }
 
 /**
@@ -350,27 +301,8 @@ export function eventAncestorNames(fullName) {
  */
 export function resolveWriteTarget(sessionId, name) {
   assertSessionId(sessionId);
-  const parsed = parseScopedName(name);
-
-  if (parsed.kind === 'bare') {
-    if (TASK_STATE_VARS.has(parsed.name)) {
-      throw invalidInput(`任务作用域变量只读，禁止写入: ${parsed.name}`);
-    }
-    return sessionId === null ? `global/${parsed.name}` : `${sessionId}/${parsed.name}`;
-  }
-  if (parsed.kind === 'sys') {
-    throw invalidInput(`sys/ 作用域只读，禁止写入: ${parsed.fullName}`);
-  }
-  if (parsed.kind === 'global') {
-    if (sessionId !== null) {
-      throw invalidInput(`会话任务不能写全局变量: ${parsed.fullName}`);
-    }
-    return `global/${parsed.name}`;
-  }
-  if (sessionId !== null && parsed.sessionId !== sessionId) {
-    throw invalidInput(`会话任务不能写其他会话的变量: ${parsed.fullName}`);
-  }
-  return `${parsed.sessionId}/${parsed.name}`;
+  const ref = parseScopedRef(name, { validateSegment: isValidVarName });
+  return writeTarget(ref, sessionId, { reserved: TASK_STATE_VARS });
 }
 
 /**

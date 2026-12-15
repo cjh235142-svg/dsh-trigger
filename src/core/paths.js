@@ -73,6 +73,17 @@ export function runsDir(root, sessionId) {
 }
 
 /**
+ * B22 key-store 文件：`<scopeDir>/keys.jsonl`。
+ *
+ * @param {string} root
+ * @param {string | null} sessionId
+ * @returns {string}
+ */
+export function keysFile(root, sessionId) {
+  return path.join(scopeDir(root, sessionId), 'keys.jsonl');
+}
+
+/**
  * 全局池目录：`<root>/pools`。
  *
  * @param {string} root

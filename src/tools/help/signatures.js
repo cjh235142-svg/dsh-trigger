@@ -49,6 +49,8 @@ export const FUNCTION_SIGNATURES = Object.freeze([
   { name: 'sendPrompt', params: ['template: String'], optional: 0, returns: 'None', group: 'action' },
   { name: 'sendEvent', params: ['name: String'], optional: 0, returns: 'None', group: 'action' },
   { name: 'sentEventPool', params: ['pool: String', 'count: Number'], optional: 1, returns: 'None', group: 'action' },
+  { name: 'storeKey', params: ['key: String', 'value: Any'], optional: 0, returns: 'Bool', group: 'key' },
+  { name: 'readKey', params: ['key: String', 'default: Any'], optional: 1, returns: 'Any', group: 'key' },
 ])
 
 /** @type {Readonly<Record<string, string>>} */
@@ -58,6 +60,7 @@ const GROUP_TITLES = Object.freeze({
   predicate: '判定 / 兜底',
   pool: '内容池（filter/condition/action/模板均可用）',
   action: '动作专用（仅 action 模式）',
+  key: '持久 KV（readKey 可用于 filter/action；storeKey 仅 action）',
 })
 
 /**

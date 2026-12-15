@@ -65,6 +65,13 @@ export function createSessionManager(options) {
       throw invalidInput('session.cleanup.sessionId 必须是非空字符串')
     }
 
+    // 先排空 KV append 队列，再删会话目录，避免 append 与 rm 竞争。
+    try {
+      await taskStorage.closeKeyScope?.(sessionId)
+    } catch (error) {
+      logger.error(`lifecycle: 关闭 KV scope 失败（sessionId=${sessionId}）`, error)
+    }
+
     // 磁盘是权威：先删配置目录；失败时不碰触发器/内存，避免"配置还在、排期没了"。
     try {
       await configStore.deleteSession(sessionId)

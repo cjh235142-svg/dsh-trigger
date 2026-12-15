@@ -377,6 +377,7 @@ export function isOpt(value) {
  * @property {(name: string) => VarValue | undefined} getVar
  * @property {(name: string, value: VarValue) => void} setVar
  * @property {(name: string, args: VarValue[]) => VarValue | undefined} callSpecial
+ * @property {(name: string) => boolean} [isFilterSpecial]
  */
 
 /**
@@ -385,6 +386,7 @@ export function isOpt(value) {
  * @typedef {object} ActionRunResult
  * @property {VarValue | undefined} value 动作最后一个语句的值
  * @property {Map<string, VarValue>} changes 完整变量名 → 新值（null = 删除）
+ * @property {Map<string, VarValue | null>} keyChanges 完整 KV key → 新值（null = 删除）
  * @property {string[]} events 待发送的完整事件名
  * @property {string[]} prompts 待交付的提示词文本
  */
@@ -894,6 +896,7 @@ export function isOpt(value) {
  * @property {(sessionId: string | null, prepare?: (config: Readonly<TaskConfig>) => Readonly<object>) => Promise<TaskList>} openScope
  *   加载配置 + 回放状态；prepare 抛错 = 该任务配置非法，跳过并记入 TaskList.skipped
  * @property {(sessionId: string) => void} removeScope 移除单个会话 scope 的内存（不落盘、不删配置）
+ * @property {(sessionId: string) => Promise<void>} [closeKeyScope] 关闭该会话的 KV scope（排空 append，不删文件）
  * @property {() => Promise<void>} close
  * @property {(sessionId: string | null) => TaskList | undefined} getList
  * @property {() => string[]} listSessions

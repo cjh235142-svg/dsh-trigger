@@ -185,6 +185,7 @@ export function createDispatcher(options = {}) {
     sendTrigger,
     deleteTask,
     delivery,
+    keyStore,
   } = /** @type {Record<string, any>} */ (options)
 
   assertMethods(taskStorage, 'taskStorage', [
@@ -203,6 +204,17 @@ export function createDispatcher(options = {}) {
   assertMethods(runStore, 'runStore', ['openScope'])
   assertMethods(clock, 'clock', ['now'])
   assertMethods(delivery, 'delivery', ['sendPrompt'])
+  if (
+    keyStore !== undefined
+    && keyStore !== null
+    && (
+      typeof keyStore !== 'object'
+      || !isFunction(keyStore.commit)
+      || !isFunction(keyStore.get)
+    )
+  ) {
+    throw invalidInput('createDispatcher: keyStore.commit/get 必须是函数')
+  }
   if (!isFunction(sendTrigger)) {
     throw invalidInput('createDispatcher: sendTrigger 必须是函数')
   }
@@ -228,6 +240,7 @@ export function createDispatcher(options = {}) {
     sendTrigger,
     deleteTask,
     delivery,
+    keyStore: keyStore ?? null,
     logger,
     maxRounds,
     effects,

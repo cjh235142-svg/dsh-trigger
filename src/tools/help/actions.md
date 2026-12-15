@@ -40,6 +40,18 @@
 - `setVar`：值只允许标量，`null` = 删除；本动作内可读回新值（read-your-writes），整轮成功后统一提交并派发 `var:` 事件；
 - `sentEventPool`：从事件池随机发 `count` 条（缺省 1）；空池/池不存在返回 0 条，不报错。
 
+## 持久 KV（storeKey / readKey）
+
+与变量独立；需要跨重启保留时显式写：
+
+```text
+storeKey("weather.last", 23.5)   // action-only；null = 删除
+x = readKey("weather.last", 0)   // filter/action 都可读；缺失返回 default 或 None
+```
+
+- key 同变量名规则（无 `-` / `:`）；裸 key = 任务作用域，`global/…`、`<sid>/…` 可跨作用域；
+- 每作用域 256 key，key ≤128 字节，字符串值 ≤8 KB；同动作 read-your-writes，整轮提交后下一轮可见。
+
 ## 内容池
 
 | kind | 用途 | 消费方式 |

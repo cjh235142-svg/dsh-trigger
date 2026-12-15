@@ -105,6 +105,7 @@ function asArray(value) {
  *   round: number,
  *   trigger: object,
  *   changes: Map<string, import('../contracts/index.js').VarValue>,
+ *   keyChanges: Map<string, import('../contracts/index.js').VarValue | null>,
  * }} context
  * @returns {Promise<{ status: 'ok' | 'skipped' | 'delayed' | 'error', events: string[] }>}
  */
@@ -181,6 +182,11 @@ export async function runTask(deps, task, context) {
     if (run.changes instanceof Map) {
       for (const [name, value] of run.changes) {
         context.changes.set(name, value)
+      }
+    }
+    if (run.keyChanges instanceof Map && context.keyChanges instanceof Map) {
+      for (const [key, value] of run.keyChanges) {
+        context.keyChanges.set(key, value)
       }
     }
 

@@ -18,6 +18,8 @@ export const SPECIAL_FUNCTION_SIGNATURES = Object.freeze({
   sendPrompt: { args: ['string'], modes: ['action'] },
   sendEvent: { args: ['string'], modes: ['action'] },
   sentEventPool: { args: ['string', 'number'], optional: 1, modes: ['action'] },
+  storeKey: { args: ['string', 'any'], modes: ['action'] },
+  readKey: { args: ['string', 'any'], optional: 1, modes: ['filter', 'action'] },
 });
 
 /** 作用域前缀（`global` / `sys` / sessionId）；sessionId 不含 `/` 与 `:`。 */

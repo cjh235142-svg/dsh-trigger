@@ -23,7 +23,12 @@ export const SPECIAL_FUNCTIONS = Object.freeze([
   'sendEvent',
   'sentEventPool',
   'sendPrompt',
+  'storeKey',
+  'readKey',
 ]);
+
+/** filter 模式允许调用的只读特殊函数。 */
+export const FILTER_SPECIAL_FUNCTIONS = Object.freeze(['readKey']);
 
 const SPECIAL_FUNCTION_SET = new Set(SPECIAL_FUNCTIONS);
 

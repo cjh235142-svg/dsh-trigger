@@ -12,7 +12,7 @@ function validate(source, options = { sessionId: 'sess-1' }) {
 }
 
 test('SPECIAL_FUNCTIONS 名单与判定', () => {
-  assert.deepEqual([...SPECIAL_FUNCTIONS].sort(), ['sendEvent', 'sendPrompt', 'sentEventPool']);
+  assert.deepEqual([...SPECIAL_FUNCTIONS].sort(), ['readKey', 'sendEvent', 'sendPrompt', 'sentEventPool', 'storeKey']);
   assert.equal(isSpecialFunction('sendEvent'), true);
   assert.equal(isSpecialFunction('promptPool'), false);
   assert.equal(isSpecialFunction('unknownFn'), false);

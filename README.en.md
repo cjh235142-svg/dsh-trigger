@@ -6,7 +6,7 @@ A **task-style trigger engine** Host plugin for DeepSeek Harness (DSH): run acti
 
 > "Send prompt (reminder)" targets the **task's own session**: the session's agent receives it as a user message and processes it, and the user also sees it in the Web chat UI. It is not an email/phone/system push — for outside notifications, pair it with a mail/Talk bridge or call the relevant tool from the action.
 
-Current version **0.3.5** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
+Current version **0.3.6** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
 
 > The built-in `schedule_*` tools can only send a prompt to a session at a given time. This project is a full background automation engine: multiple trigger types + filters + action chains + variables/pools + probes.
 
@@ -37,6 +37,7 @@ Actions run in order: `sendPrompt` (send a prompt; not supported for global task
 Other concepts:
 - **Scope**: current session / `global` / a specific session id; cross-scope reads and writes require user authorization.
 - **Variables**: tasks can read them in `filter`/conditions and write them in actions — useful for counters, switches, keeping the last result, etc.
+- **Persistent KV**: variables stay in memory; use explicit `storeKey(key, value)` / `readKey(key, default?)` when data must survive a restart, in a namespace separate from variables.
 - **Content pools**: prompt pools (drawn in templates via `promptPool("pool-name")`) and event pools; entries support weights.
 - **Run records**: whether each firing executed/was skipped/delayed and why, errors, delivered prompt text. Records are kept for 30 days; task state for 7 days.
 

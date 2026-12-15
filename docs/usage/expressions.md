@@ -110,7 +110,7 @@ isNone(probe.stdout) ? "no output" : trim(probe.stdout)
 ## 过滤表达式（`filter`）
 
 - 必须是**单个表达式**；顶层结果严格为 `true` 才算通过（`false`/None/其它类型都不通过）。
-- 只读：不能赋值、不能调用特殊函数（`sendEvent`/`sendPrompt`/`sentEventPool`）；`promptPool()` 是纯函数，可用。
+- 只读：不能赋值、不能调用写特殊函数（`sendEvent`/`sendPrompt`/`sentEventPool`/`storeKey`）；`promptPool()` 是纯函数，可用；`readKey(key, default?)` 是唯一允许在 filter 中的特殊函数。
 - 可读：任务字段（`taskId`/`sessionId`/`taskName`/`triggerEvent`）、任务状态（`executedToday`/`executedTotal`/`lastActionTime`）、触发期 `vars`（探针的 `probe.*`/`lastProbe.*`）、会话/全局变量、`time.*`。
 - 创建任务时就编译并做**静态校验**：语法错误、未知函数、方法/链式调用、参数个数、字面量参数类型不匹配都会在创建期报错；依赖运行时值的类型问题仍交给运行期（None/error 语义）。
 - 运行期 filter 不通过时，记录里会带 `detail.reason='filter'` 与 `detail.filterValue`（`false` 表示明确 false，`null` 表示结果 None/缺失）。
@@ -127,7 +127,7 @@ isNone(probe.stdout) ? "no output" : trim(probe.stdout)
 
 - 由 `;` 分隔的多条语句，按顺序执行；最后一条的值为整体结果。
 - **赋值**：`name = expression`（写变量，规则见 [作用域与变量](scopes-variables.md)）。
-- **特殊函数**（仅 action）：`sendEvent(name)`、`sentEventPool(name, count?)`、`sendPrompt(template)`。
+- **特殊函数**：`sendEvent(name)`、`sentEventPool(name, count?)`、`sendPrompt(template)`、`storeKey(key, value)`（仅 action）；`readKey(key, default?)` 在 filter/action 都可用。
 - 普通函数：内置只读函数 + `promptPool(name)`。
 - 创建期校验：赋值目标只读名/跨作用域越权、全局任务的 `sendPrompt`、`sentEventPool` 的字面量参数、字面量模板语法，都会在创建时拒绝；变量参数留到运行期校验。
 

@@ -26,6 +26,7 @@ import { createDispatcher } from '../dispatch/index.js';
 import { createSimulator } from '../simulation/index.js';
 import { createExpressionEngine } from '../expression/index.js';
 import { createInbox } from '../inbox/index.js';
+import { createKeyStore } from '../key-store/index.js';
 import { createLifecycle } from '../lifecycle/index.js';
 import { createPoolStore } from '../pool-store/index.js';
 import { createRunStore } from '../run-store/index.js';
@@ -69,6 +70,7 @@ const DEFAULT_MODULES = Object.freeze({
   createEventTriggers,
   createProbeTriggers,
   createInbox,
+  createKeyStore,
   createLifecycle,
   createDispatcher,
   createAuthorizer,
@@ -410,10 +412,21 @@ export async function createRuntime(options = {}) {
     );
     await poolStore.open();
 
+    // B22 显式 KV：与变量/任务状态独立。
+    const keyStore = track(
+      'keyStore',
+      modules.createKeyStore({
+        root: config.root,
+        clock,
+        pluginVersion: PLUGIN_VERSION,
+        logger: moduleLogger,
+      }),
+    );
+
     // B09 任务模型。
     const taskStorage = track(
       'taskStorage',
-      modules.createTaskStorage({ configStore, stateStore, logger: moduleLogger }),
+      modules.createTaskStorage({ configStore, stateStore, keyStore, logger: moduleLogger }),
     );
 
     // B02 定时器。
@@ -436,6 +449,7 @@ export async function createRuntime(options = {}) {
     });
     const actionExecutor = modules.createActionExecutor({
       taskStorage,
+      keyStore,
       poolStore,
       expressionEngine,
       clock,
@@ -551,6 +565,7 @@ export async function createRuntime(options = {}) {
       'dispatcher',
       modules.createDispatcher({
         taskStorage,
+        keyStore,
         actionExecutor,
         timer,
         stateStore,
@@ -693,6 +708,8 @@ export async function createRuntime(options = {}) {
         await step('stateStore.close', () => stateStore.close?.());
         await step('runStore.flush', () => runStore.flush?.());
         await step('runStore.close', () => runStore.close?.());
+        await step('keyStore.flush', () => keyStore.flush?.());
+        await step('keyStore.close', () => keyStore.close?.());
         await step('configStore.close', () => configStore.close?.());
         await step('taskStorage.close', () => taskStorage.close?.());
         await step('calendar.close', () => calendar.close?.());
@@ -713,6 +730,7 @@ export async function createRuntime(options = {}) {
       stateStore,
       runStore,
       poolStore,
+      keyStore,
       taskStorage,
       timer,
       evalFunctions,

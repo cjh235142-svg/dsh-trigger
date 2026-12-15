@@ -54,6 +54,8 @@ export async function executeTask(deps, options = {}) {
   const waitFilter = new Map()
   /** @type {Map<string, import('../contracts/index.js').VarValue>} */
   const varsChangeLog = new Map()
+  /** @type {Map<string, import('../contracts/index.js').VarValue | null>} */
+  const keyChangeLog = new Map()
   /** @type {import('../contracts/index.js').Task[]} */
   let newTasks = []
   /** @type {string[]} */
@@ -148,6 +150,7 @@ export async function executeTask(deps, options = {}) {
           round: rounds,
           trigger: triggerFor(task),
           changes: varsChangeLog,
+          keyChanges: keyChangeLog,
         })
       } catch (error) {
         // runTask 内部已收口；这里是最后防线，单任务异常不能中断整次分发。
@@ -205,6 +208,32 @@ export async function executeTask(deps, options = {}) {
         }
       }
       varsChangeLog.clear()
+    }
+
+    // ②b 提交本轮 B22 KV 修改：内存先行，append 异步；失败只 log。
+    if (keyChangeLog.size > 0) {
+      const changes = new Map(keyChangeLog)
+      keyChangeLog.clear()
+      if (typeof deps.keyStore?.commit === 'function') {
+        try {
+          const pending = deps.keyStore.commit(changes)
+          if (pending !== null && typeof pending === 'object' && typeof pending.catch === 'function') {
+            pending.catch((error) => {
+              const info = errorInfo(error)
+              logger.error(
+                `dispatch: 提交 KV 修改失败（code=${info.code}）：${info.message}`,
+              )
+            })
+          }
+        } catch (error) {
+          const info = errorInfo(error)
+          logger.error(
+            `dispatch: 提交 KV 修改失败（code=${info.code}）：${info.message}`,
+          )
+        }
+      } else {
+        logger.error('dispatch: keyStore 未装配，丢弃本轮 KV 修改')
+      }
     }
 
     // ③ 事件 → 候选任务（逐事件反查，保留首次命中事件）。

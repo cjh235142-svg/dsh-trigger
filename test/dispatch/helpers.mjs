@@ -686,6 +686,7 @@ export function makeSendTrigger(options = {}) {
  *   sendTrigger?: Function,
  *   deleteTask?: Function,
  *   delivery?: object,
+ *   keyStore?: object,
  *   logger?: object,
  *   maxRounds?: number,
  * }} [overrides]
@@ -701,9 +702,11 @@ export function makeDispatcher(overrides = {}) {
   const sendTriggerStub = makeSendTrigger()
   const deleteTaskStub = makeDeleteTask()
   const delivery = overrides.delivery ?? makeDelivery()
+  const keyStore = overrides.keyStore
 
   const dispatcher = createDispatcher({
     taskStorage,
+    ...(keyStore === undefined ? {} : { keyStore }),
     actionExecutor,
     timer,
     stateStore,

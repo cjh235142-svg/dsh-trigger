@@ -73,6 +73,21 @@
 
 > 注意：会话/全局作用域里**可以存在**与任务字段同名的普通变量；写入时被任务层遮蔽是正常的作用域覆盖，不算冲突。
 
+## 显式 KV 持久化（storeKey / readKey）
+
+变量仍是内存态；需要跨重启保留的数据，用独立的显式 KV：
+
+```text
+storeKey("weather.last", 23.5)      // 仅 action；null = 删除
+x = readKey("weather.last", 0)      // filter/action 都可读；缺失返回 default 或 None
+```
+
+- key 与变量名同一套规则（不允许 `-` / `:`）；裸 key = 当前任务作用域，`global/…`、`<sid>/…` 可跨作用域；
+- 每作用域最多 256 个 key，key ≤128 字节，字符串值 ≤8 KB；
+- `storeKey` 只在本轮成功后提交；同一动作内 read-your-writes，跨任务下一轮可见；
+- 存储文件：`~/.dsh/storages/dsh-trigger/{global,sessions/<b64>}/keys.jsonl`；
+- KV 与变量是两套命名空间：`storeKey("x")` 不会创建/修改变量 `x`。
+
 ## 变量变更事件与 `variable` 触发器
 
 - 动作链里的 `setVar`（包括 `null` 删除）在分发结束后产生事件 **`<scope>/var:<name>`**。

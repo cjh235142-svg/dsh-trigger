@@ -10,6 +10,7 @@
 
 import { ERROR_CODE } from '../contracts/index.js';
 import { StoreError } from '../core/errors.js';
+import { parseScopedRef, readCandidates } from '../core/scoped-ref.js';
 import { isPlainObject, normalizeTaskConfig } from './config.js';
 import { TaskList } from './task-list.js';
 import { normalizeCompiled } from './task.js';
@@ -150,6 +151,7 @@ function normalizeLogger(logger) {
 class TaskStorage {
   #configStore;
   #stateStore;
+  #keyStore;
   #logger;
   /** @type {TaskList | undefined} */
   #global;
@@ -169,9 +171,10 @@ class TaskStorage {
    * @param {import('../contracts/index.js').StateStore} options.stateStore
    * @param {import('../contracts/index.js').Logger} options.logger
    */
-  constructor({ configStore, stateStore, logger }) {
+  constructor({ configStore, stateStore, keyStore, logger }) {
     this.#configStore = configStore;
     this.#stateStore = stateStore;
+    this.#keyStore = keyStore ?? null;
     this.#logger = logger;
   }
 
@@ -250,11 +253,24 @@ class TaskStorage {
       return;
     }
     this.#sessions.delete(sessionId);
+    this.#keyStore?.dropScope?.(sessionId);
     // 释放该 scope 占用的跨 scope 唯一 taskId，允许之后重新 openScope 时重新占位。
     for (const task of list.getTaskIterator()) {
       this.#reservedIds.delete(task.taskId);
     }
     this.#rebuildById();
+  }
+
+  /**
+   * 关闭会话的 KV scope（排空 append 队列、移除内存），不删文件。
+   * 会话清理在删除目录前调用，避免 append 与 rm 竞争。
+   *
+   * @param {string} sessionId
+   * @returns {Promise<void>}
+   */
+  async closeKeyScope(sessionId) {
+    if (this.#keyStore === null) return;
+    await this.#keyStore.closeScope(sessionId);
   }
 
   /**
@@ -408,30 +424,17 @@ class TaskStorage {
       return null;
     }
     assertSessionId(sessionId);
-    const parsed = parseScopedName(name);
-
-    if (parsed.kind === 'sys') {
-      return null;
-    }
-    if (parsed.kind === 'global') {
-      return this.#global?.hasVar(parsed.name)
-        ? `global/${parsed.name}`
-        : null;
-    }
-    if (parsed.kind === 'session') {
-      const list = this.#sessions.get(parsed.sessionId);
-      return list?.hasVar(parsed.name)
-        ? `${parsed.sessionId}/${parsed.name}`
-        : null;
-    }
-
-    if (sessionId !== null) {
-      const list = this.#sessions.get(sessionId);
-      if (list?.hasVar(parsed.name)) {
-        return `${sessionId}/${parsed.name}`;
+    const ref = parseScopedRef(name, { validateSegment: isValidVarName });
+    for (const fullName of readCandidates(ref, sessionId)) {
+      const parsed = parseScopedName(fullName);
+      if (parsed.kind === 'global') {
+        if (this.#global?.hasVar(parsed.name)) return fullName;
+      } else if (parsed.kind === 'session') {
+        const list = this.#sessions.get(parsed.sessionId);
+        if (list?.hasVar(parsed.name)) return fullName;
       }
     }
-    return this.#global?.hasVar(parsed.name) ? `global/${parsed.name}` : null;
+    return null;
   }
 
   /**
@@ -617,6 +620,9 @@ class TaskStorage {
   async #loadScope(sessionId, prepare) {
     const configScope = await this.#configStore.openScope(sessionId);
     const stateScope = await this.#stateStore.openScope(sessionId);
+    if (this.#keyStore !== null) {
+      await this.#keyStore.openScope(sessionId);
+    }
 
     /** @type {{ taskId: string, reason: string }[]} */
     const skipped = [];
@@ -774,14 +780,19 @@ class TaskStorage {
 /**
  * 创建任务模型。
  *
- * @param {{ configStore: import('../contracts/index.js').ConfigStore, stateStore: import('../contracts/index.js').StateStore, logger?: import('../contracts/index.js').Logger }} [options]
+ * @param {{
+ *   configStore: import('../contracts/index.js').ConfigStore,
+ *   stateStore: import('../contracts/index.js').StateStore,
+ *   keyStore?: object,
+ *   logger?: import('../contracts/index.js').Logger,
+ * }} [options]
  * @returns {import('../contracts/index.js').TaskStorage}
  */
 export function createTaskStorage(options = {}) {
   if (!isPlainObject(options)) {
     throw invalidInput('createTaskStorage: options 必须是对象');
   }
-  const { configStore, stateStore } = options;
+  const { configStore, stateStore, keyStore } = options;
   if (
     configStore === null ||
     typeof configStore !== 'object' ||
@@ -796,8 +807,19 @@ export function createTaskStorage(options = {}) {
   ) {
     throw invalidInput('createTaskStorage: stateStore.openScope 必须是函数');
   }
+  if (
+    keyStore !== undefined
+    && keyStore !== null
+    && (
+      typeof keyStore !== 'object'
+      || typeof keyStore.openScope !== 'function'
+      || typeof keyStore.dropScope !== 'function'
+    )
+  ) {
+    throw invalidInput('createTaskStorage: keyStore.openScope/dropScope 必须是函数');
+  }
   const logger = normalizeLogger(options.logger);
   return /** @type {import('../contracts/index.js').TaskStorage} */ (
-    new TaskStorage({ configStore, stateStore, logger })
+    new TaskStorage({ configStore, stateStore, keyStore, logger })
   );
 }
