@@ -57,7 +57,7 @@ const TRIGGER_ALLOWED_FIELDS = Object.freeze({
   at: ['at', 'relative', 'relativeMs'],
   event: ['events'],
   variable: ['name'],
-  keyword: ['keywords', 'source', 'caseSensitive'],
+  keyword: ['keywords', 'source', 'caseSensitive', 'cooldownTurns'],
   ...TRIGGER_FIELDS,
 })
 
@@ -305,6 +305,7 @@ function translateTrigger(trigger, { sessionId, events, now, timeZone }) {
         keywords: trigger.keywords,
         ...(trigger.source === undefined ? {} : { source: trigger.source }),
         ...(trigger.caseSensitive === undefined ? {} : { caseSensitive: trigger.caseSensitive }),
+        ...(trigger.cooldownTurns === undefined ? {} : { cooldownTurns: trigger.cooldownTurns }),
       })
     } catch (error) {
       throw invalidInput(

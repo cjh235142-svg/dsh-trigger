@@ -372,6 +372,20 @@ export function TriggerFields({
               onChange={(checked) => setTrigger('caseSensitive', checked)}
             />
           </div>
+          <Field
+            label={t('field.cooldownTurns')}
+            htmlFor={`${uid}-cooldown-turns`}
+            hint={t('field.cooldownTurnsHint')}
+            error={errorOf('trigger.cooldownTurns')}
+          >
+            <NumberInput
+              id={`${uid}-cooldown-turns`}
+              min={0}
+              max={1000}
+              value={trigger.cooldownTurns ?? ''}
+              onChange={(event) => setTrigger('cooldownTurns', event.target.value)}
+            />
+          </Field>
           <p className="dsh-trigger-field-hint">{t('form.keywordHint')}</p>
         </>
       ) : null}

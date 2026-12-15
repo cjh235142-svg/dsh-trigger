@@ -6,8 +6,8 @@
  *   跳过 trigger 投递、runtime-context、schedule 等来源；
  * - `assistant/message`：只取 `content` 里的 `text` 块，忽略 `reasoning`（思考）。
  *
- * 同一任务在一次真实用户输入后最多触发一次：触发后直到下一条真实用户消息前，
- * 不再因 agent 正文重复触发，避免 agent 复述关键词造成自激循环。
+ * 冷却策略由 cooldownTurns 控制：缺省保持“一次真实用户输入后最多触发一次”；
+ * 0 = 不冷却；N = 触发后跳过当前 turn 剩余与后续 N 个 turn。真实用户消息始终清零冷却。
  * 事件是提交后通知，因此不是逐 token 匹配，也不会因流式分片漏掉关键词。
  */
 
@@ -169,8 +169,11 @@ export function createKeywordHub(options = {}) {
   }
   const logger = asLogger(options.logger);
 
-  /** @type {Map<string, { task: any, matcher: ReturnType<typeof compileKeywordMatcher>, suppressAssistant: boolean }>} */
+  /** @type {Map<string, { task: any, matcher: ReturnType<typeof compileKeywordMatcher>,
+   *   suppressAssistant: boolean, suppressUntilTurn: number | null }>} */
   const tasks = new Map();
+  /** @type {Map<string, number>} sessionId → 当前 turn（turn/start 事件维护） */
+  const currentTurns = new Map();
   /** @type {any} */
   let ctx = null;
   let subscribed = false;
@@ -187,7 +190,7 @@ export function createKeywordHub(options = {}) {
     }
     const sessionId = payload.sessionId;
     const event = payload.event;
-    if (typeof sessionId !== 'string' || sessionId.length === 0 || event === undefined) {
+    if (typeof sessionId !== 'string' || sessionId.length === 0 || !isPlainObject(event)) {
       logSafely(logger, 'warn', 'trigger-keyword: 丢弃无法适配的 session/event');
       return;
     }
@@ -196,12 +199,20 @@ export function createKeywordHub(options = {}) {
       return;
     }
 
+    if (event.type === 'turn/start') {
+      const turn = isPlainObject(event.data) ? event.data.turn : undefined;
+      if (Number.isInteger(turn)) {
+        currentTurns.set(sessionId, turn);
+      }
+    }
+
     const realUser = isRealUserMessageEvent(event);
     if (realUser) {
       // 新的一轮真实用户输入：解除所有本会话任务的“本轮已触发”抑制。
       for (const entry of tasks.values()) {
         if (entry.task.sessionId === sessionId) {
           entry.suppressAssistant = false;
+          entry.suppressUntilTurn = null;
         }
       }
     }
@@ -214,13 +225,22 @@ export function createKeywordHub(options = {}) {
       if (extracted === null) {
         continue;
       }
-      if (extracted.role === 'assistant' && entry.suppressAssistant) {
-        continue;
+      if (extracted.role === 'assistant') {
+        if (entry.suppressAssistant) {
+          continue;
+        }
+        if (entry.suppressUntilTurn !== null) {
+          const turn = assistantTurn(event) ?? currentTurns.get(sessionId) ?? null;
+          if (turn === null || turn <= entry.suppressUntilTurn) {
+            continue;
+          }
+          entry.suppressUntilTurn = null;
+        }
       }
       if (!entry.matcher.matches(extracted.texts)) {
         continue;
       }
-      entry.suppressAssistant = true;
+      applyCooldown(entry, event, extracted.role, sessionId);
       try {
         ctx.sendTrigger(
           buildTriggerMessage(entry.task, { triggerUtcTime: ctx.clock.now() }),
@@ -234,6 +254,54 @@ export function createKeywordHub(options = {}) {
         );
       }
     }
+  }
+
+  /**
+   * assistant/message 的 turn 字段。
+   *
+   * @param {unknown} event
+   * @returns {number | null}
+   */
+  function assistantTurn(event) {
+    if (!isPlainObject(event) || event.type !== 'assistant/message') {
+      return null;
+    }
+    const data = event.data;
+    return isPlainObject(data) && Number.isInteger(data.turn) ? data.turn : null;
+  }
+
+  /**
+   * 命中后设置冷却：
+   * - cooldownTurns 缺省（null）→ 旧行为：直到下一条真实用户消息前抑制 agent 正文；
+   * - 0 → 不冷却；
+   * - N > 0 → 抑制当前 turn 剩余部分与后续 N 个 turn。
+   *
+   * @param {{ matcher: ReturnType<typeof compileKeywordMatcher>, suppressAssistant: boolean,
+   *   suppressUntilTurn: number | null }} entry
+   * @param {unknown} event
+   * @param {'user' | 'assistant'} role
+   * @param {string} sessionId
+   */
+  function applyCooldown(entry, event, role, sessionId) {
+    entry.suppressAssistant = false;
+    entry.suppressUntilTurn = null;
+    const cooldown = entry.matcher.cooldownTurns;
+    if (cooldown === null) {
+      entry.suppressAssistant = true;
+      return;
+    }
+    if (cooldown === 0) {
+      return;
+    }
+    const turn = role === 'assistant'
+      ? assistantTurn(event) ?? currentTurns.get(sessionId) ?? null
+      : currentTurns.get(sessionId) ?? null;
+    if (turn === null) {
+      // 没有 turn 信息时保守退回旧行为，避免无冷却地自激。
+      entry.suppressAssistant = true;
+      return;
+    }
+    entry.suppressUntilTurn = turn + cooldown;
   }
 
   function ensureSubscribed() {
@@ -258,6 +326,7 @@ export function createKeywordHub(options = {}) {
       return;
     }
     subscribed = false;
+    currentTurns.clear();
     const off = unsubscribe;
     unsubscribe = null;
     if (typeof off === 'function') {
@@ -295,6 +364,7 @@ export function createKeywordHub(options = {}) {
       task,
       matcher,
       suppressAssistant: previous?.suppressAssistant === true,
+      suppressUntilTurn: previous?.suppressUntilTurn ?? null,
     });
     ctx = currentCtx;
     ensureSubscribed();
@@ -315,6 +385,7 @@ export function createKeywordHub(options = {}) {
   function close() {
     closed = true;
     tasks.clear();
+    currentTurns.clear();
     subscribed = false;
     const off = unsubscribe;
     unsubscribe = null;
@@ -458,6 +529,7 @@ export function createKeywordTrigger(options = {}) {
 
 export {
   KEYWORD_MAX_COUNT,
+  KEYWORD_MAX_COOLDOWN_TURNS,
   KEYWORD_MAX_LENGTH,
   KEYWORD_SOURCES,
   compileKeywordMatcher,

@@ -401,7 +401,9 @@ export function createDefinitions(options) {
               'type：at|after|periodic|cron|event|variable|keyword|shell|web。'
               + '必填：at→at|relative（如 "2026-01-02 09:00"、"30m"）；after→delayMs；periodic→intervalMs；'
               + 'cron→expression；event→events；variable→name；'
-              + 'keyword→keywords/source/caseSensitive（只做字面包含，仅会话任务）；shell→command；web→url。'
+              + 'keyword→keywords/source/caseSensitive/cooldownTurns（只做字面包含，仅会话任务；'
+              + 'cooldownTurns 缺省=直到下一条真实用户消息，0=不冷却，N=跳过之后 N 个 turn）；'
+              + 'shell→command；web→url。'
               + PROBE_HINT + '。字段/示例见 trigger_help("<type>")。',
           },
           name: { type: 'string', description: '任务显示名（可省）' },

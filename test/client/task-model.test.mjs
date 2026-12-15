@@ -188,11 +188,13 @@ test('formFromDetail reverses all nine trigger types', () => {
       keywords: ['部署完成', 'DEPLOY_OK'],
       source: 'assistant',
       caseSensitive: true,
+      cooldownTurns: 2,
     },
   }))
   assert.equal(keyword.trigger.keywordsText, '部署完成\nDEPLOY_OK')
   assert.equal(keyword.trigger.keywordSource, 'assistant')
   assert.equal(keyword.trigger.caseSensitive, true)
+  assert.equal(keyword.trigger.cooldownTurns, '2')
 
   const shell = formFromDetail(detail({
     triggerType: 'shell',
@@ -316,12 +318,27 @@ test('buildSpec builds a valid TriggerSpec for all nine trigger types', () => {
       keywordsText: ' 部署完成 \n\n DEPLOY_OK ',
       keywordSource: 'assistant',
       caseSensitive: true,
+      cooldownTurns: '2',
     })).trigger,
     {
       type: 'keyword',
       keywords: ['部署完成', 'DEPLOY_OK'],
       source: 'assistant',
       caseSensitive: true,
+      cooldownTurns: 2,
+    },
+  )
+  assert.deepEqual(
+    buildSpec(makeForm('keyword', {
+      keywordsText: 'x',
+      cooldownTurns: '0',
+    })).trigger,
+    {
+      type: 'keyword',
+      keywords: ['x'],
+      source: 'both',
+      caseSensitive: false,
+      cooldownTurns: 0,
     },
   )
   assert.deepEqual(
@@ -654,6 +671,13 @@ test('validateForm reports interval/jitter/random/cron/event/variable/keyword er
     { 'trigger.keywordSource': 'validation.keywordSource' },
   )
   assert.deepEqual(
+    validateForm(makeValidForm('keyword', {
+      keywordsText: 'ok',
+      cooldownTurns: '1001',
+    })).errors,
+    { 'trigger.cooldownTurns': 'validation.range' },
+  )
+  assert.deepEqual(
     validateForm(makeValidForm('keyword', { keywordsText: 'ok' }, { scope: 'global' })).errors,
     { triggerType: 'validation.keywordGlobal' },
   )
@@ -834,6 +858,18 @@ test('triggerSummary returns an i18n key per trigger type (nine types)', () => {
     ['event', { kind: 'event', events: ['evt.a', 'evt.b'] }, 'summary.event'],
     ['variable', { kind: 'variable', name: 'flag' }, 'summary.variable'],
     ['keyword', { kind: 'keyword', keywords: ['部署完成'], source: 'both' }, 'summary.keyword'],
+    ['keyword', {
+      kind: 'keyword',
+      keywords: ['部署完成'],
+      source: 'both',
+      cooldownTurns: 0,
+    }, 'summary.keywordNoCooldown'],
+    ['keyword', {
+      kind: 'keyword',
+      keywords: ['部署完成'],
+      source: 'both',
+      cooldownTurns: 2,
+    }, 'summary.keywordCooldown'],
     ['shell', { kind: 'shell', command: 'echo hi', intervalMs: 60000 }, 'summary.shell'],
     ['web', { kind: 'web', url: 'https://example.com', intervalMs: 60000 }, 'summary.web'],
   ]

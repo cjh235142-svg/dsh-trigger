@@ -65,11 +65,11 @@ function userEvent(text, source = { kind: 'user' }) {
  * @param {Array<object>} content
  * @returns {object}
  */
-function assistantEvent(content) {
+function assistantEvent(content, turn = 1) {
   return {
     type: 'assistant/message',
     data: {
-      turn: 1,
+      turn,
       step: 1,
       message: {
         role: 'assistant',
@@ -78,6 +78,14 @@ function assistantEvent(content) {
       },
     },
   };
+}
+
+/**
+ * @param {number} turn
+ * @returns {object}
+ */
+function turnStartEvent(turn) {
+  return { type: 'turn/start', data: { turn } };
 }
 
 /**
@@ -224,6 +232,80 @@ test('keyword hub: 触发后抑制 agent 正文，直到下一条真实用户消
 
   // 下一条真实用户消息解除抑制，并重新命中。
   emit(hostEvents, userEvent('再次部署完成'));
+  assert.equal(ctx.sendTrigger.messages.length, 2);
+});
+
+test('keyword hub: cooldownTurns=0 不冷却，同轮 agent 正文可再次触发', () => {
+  const hostEvents = makeHostEvents();
+  const ctx = makeContext();
+  const hub = createKeywordHub({ hostEvents, logger: ctx.logger });
+  hub.addTask(ctx, keywordTask({
+    triggerConfig: {
+      kind: 'keyword',
+      keywords: ['部署完成'],
+      source: 'both',
+      cooldownTurns: 0,
+    },
+  }));
+
+  emit(hostEvents, userEvent('部署完成'));
+  assert.equal(ctx.sendTrigger.messages.length, 1);
+  emit(hostEvents, assistantEvent([{ type: 'text', text: '部署完成，继续' }], 1));
+  assert.equal(ctx.sendTrigger.messages.length, 2);
+});
+
+test('keyword hub: cooldownTurns=1 跳过当前与下一个 turn，第三个 turn 恢复', () => {
+  const hostEvents = makeHostEvents();
+  const ctx = makeContext();
+  const hub = createKeywordHub({ hostEvents, logger: ctx.logger });
+  hub.addTask(ctx, keywordTask({
+    triggerConfig: {
+      kind: 'keyword',
+      keywords: ['部署完成'],
+      source: 'both',
+      cooldownTurns: 1,
+    },
+  }));
+
+  emit(hostEvents, turnStartEvent(1));
+  emit(hostEvents, userEvent('部署完成'));
+  assert.equal(ctx.sendTrigger.messages.length, 1);
+
+  // 当前 turn 剩余部分被抑制。
+  emit(hostEvents, assistantEvent([{ type: 'text', text: '部署完成' }], 1));
+  assert.equal(ctx.sendTrigger.messages.length, 1);
+
+  // 后续第 1 个 turn 仍被抑制。
+  emit(hostEvents, turnStartEvent(2));
+  emit(hostEvents, assistantEvent([{ type: 'text', text: '部署完成' }], 2));
+  assert.equal(ctx.sendTrigger.messages.length, 1);
+
+  // 第 3 个 turn 恢复（没有真实用户输入也能继续）。
+  emit(hostEvents, turnStartEvent(3));
+  emit(hostEvents, assistantEvent([{ type: 'text', text: '部署完成' }], 3));
+  assert.equal(ctx.sendTrigger.messages.length, 2);
+});
+
+test('keyword hub: 真实用户消息会立即清零冷却', () => {
+  const hostEvents = makeHostEvents();
+  const ctx = makeContext();
+  const hub = createKeywordHub({ hostEvents, logger: ctx.logger });
+  hub.addTask(ctx, keywordTask({
+    triggerConfig: {
+      kind: 'keyword',
+      keywords: ['部署完成'],
+      source: 'both',
+      cooldownTurns: 5,
+    },
+  }));
+
+  emit(hostEvents, turnStartEvent(1));
+  emit(hostEvents, assistantEvent([{ type: 'text', text: '部署完成' }], 1));
+  assert.equal(ctx.sendTrigger.messages.length, 1);
+
+  emit(hostEvents, turnStartEvent(2));
+  emit(hostEvents, userEvent('普通消息'));
+  emit(hostEvents, assistantEvent([{ type: 'text', text: '部署完成' }], 2));
   assert.equal(ctx.sendTrigger.messages.length, 2);
 });
 

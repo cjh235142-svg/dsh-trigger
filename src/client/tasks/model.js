@@ -36,6 +36,7 @@ const MAX_AFTER_MS = 365 * 24 * 60 * 60 * 1000
 // 与 src/trigger-keyword/config.js 的 KEYWORD_MAX_COUNT/KEYWORD_MAX_LENGTH 保持一致。
 const KEYWORD_MAX_COUNT = 32
 const KEYWORD_MAX_LENGTH = 128
+const KEYWORD_MAX_COOLDOWN_TURNS = 1000
 
 /** Trigger kinds accepted by the frozen contract (§3.6). */
 export const TRIGGER_TYPES = Object.freeze([
@@ -462,6 +463,7 @@ function emptyTrigger() {
     keywordsText: '',
     keywordSource: 'both',
     caseSensitive: false,
+    cooldownTurns: '',
     command: '',
     cwd: '',
     url: '',
@@ -577,6 +579,7 @@ export function formFromDetail(detail) {
           ? config.source
           : 'both'
       trigger.caseSensitive = config.caseSensitive === true
+      trigger.cooldownTurns = inputText(config.cooldownTurns)
       break
     }
     case 'shell':
@@ -723,6 +726,9 @@ function buildTrigger(form) {
           ? trigger.keywordSource
           : 'both',
         caseSensitive: trigger.caseSensitive === true,
+        ...(optionalInteger(trigger.cooldownTurns) === undefined
+          ? {}
+          : { cooldownTurns: optionalInteger(trigger.cooldownTurns) }),
       }
     case 'shell':
     case 'web': {
@@ -849,6 +855,7 @@ const DIRTY_TRIGGER_FIELDS = Object.freeze([
   'keywordsText',
   'keywordSource',
   'caseSensitive',
+  'cooldownTurns',
   'command',
   'cwd',
   'url',
@@ -1108,6 +1115,10 @@ export function validateForm(form) {
       ) {
         fail(errors, 'trigger.keywordSource', 'validation.keywordSource')
       }
+      validateOptionalInteger(errors, trigger.cooldownTurns, 'trigger.cooldownTurns', {
+        min: 0,
+        max: KEYWORD_MAX_COOLDOWN_TURNS,
+      })
       break
     }
     case 'shell':
@@ -1340,6 +1351,18 @@ export function triggerSummary(detail, t) {
       const keywords = Array.isArray(config.keywords)
         ? config.keywords.filter((keyword) => typeof keyword === 'string')
         : []
+      const cooldown = config.cooldownTurns
+      if (cooldown === 0) {
+        return translate('summary.keywordNoCooldown', {
+          keywords: truncate(keywords.join(', '), SUMMARY_LIMIT),
+        })
+      }
+      if (Number.isInteger(cooldown) && cooldown > 0) {
+        return translate('summary.keywordCooldown', {
+          keywords: truncate(keywords.join(', '), SUMMARY_LIMIT),
+          turns: cooldown,
+        })
+      }
       return translate('summary.keyword', {
         keywords: truncate(keywords.join(', '), SUMMARY_LIMIT),
       })

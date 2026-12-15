@@ -6,7 +6,7 @@ A **task-style trigger engine** Host plugin for DeepSeek Harness (DSH): run acti
 
 > "Send prompt (reminder)" targets the **task's own session**: the session's agent receives it as a user message and processes it, and the user also sees it in the Web chat UI. It is not an email/phone/system push — for outside notifications, pair it with a mail/Talk bridge or call the relevant tool from the action.
 
-Current version **0.3.7** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
+Current version **0.3.8** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
 
 > The built-in `schedule_*` tools can only send a prompt to a session at a given time. This project is a full background automation engine: multiple trigger types + filters + action chains + variables/pools + probes.
 
@@ -29,7 +29,7 @@ A **task** = trigger (`trigger`) + optional filter expression (`filter`) + optio
 | `cron` | 5-field cron (local time zone, no seconds) |
 | `event` | Listen to event names (bare name = task's session scope; explicit cross-scope prefixes allowed) |
 | `variable` | Listen to variable changes (only triggered by writes inside a task action chain) |
-| `keyword` | Trigger when literal keywords appear in visible user/agent text; reasoning is ignored; session tasks only |
+| `keyword` | Trigger when literal keywords appear in visible user/agent text; reasoning is ignored; session tasks only; optional `cooldownTurns` |
 | `shell` | Poll a shell command (read-only bwrap sandbox + command whitelist; **not available on Windows**, see below) |
 | `web` | Poll an http(s) URL (public GET + URL whitelist + SSRF protection) |
 

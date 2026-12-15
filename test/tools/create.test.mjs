@@ -131,7 +131,13 @@ test('B18 §10-2: 各 trigger 类型原样透传', async () => {
     { type: 'cron', expression: '0 9 * * 1-5' },
     { type: 'event', events: ['build.done', 'global/deploy'] },
     { type: 'variable', name: 'mood' },
-    { type: 'keyword', keywords: ['部署完成'], source: 'both', caseSensitive: false },
+    {
+      type: 'keyword',
+      keywords: ['部署完成'],
+      source: 'both',
+      caseSensitive: false,
+      cooldownTurns: 2,
+    },
     {
       type: 'shell',
       command: 'uptime',

@@ -160,6 +160,7 @@ test('B16 §14-4: keyword 类型归一化并拒绝全局任务', async () => {
       keywords: [' 部署完成 ', 'DEPLOY_OK'],
       source: 'assistant',
       caseSensitive: true,
+      cooldownTurns: 2,
     },
   }))
   assert.equal(config.triggerType, 'keyword')
@@ -168,6 +169,7 @@ test('B16 §14-4: keyword 类型归一化并拒绝全局任务', async () => {
     keywords: ['部署完成', 'DEPLOY_OK'],
     source: 'assistant',
     caseSensitive: true,
+    cooldownTurns: 2,
   })
   assert.deepEqual(config.triggerEvents, [])
 
@@ -206,7 +208,13 @@ test('B16 §14-4: 9 种 trigger 翻译成对应 triggerConfig', () => {
     [
       { type: 'keyword', keywords: ['部署完成'], source: 'both', caseSensitive: false },
       'keyword',
-      { kind: 'keyword', keywords: ['部署完成'], source: 'both', caseSensitive: false },
+      {
+        kind: 'keyword',
+        keywords: ['部署完成'],
+        source: 'both',
+        caseSensitive: false,
+        cooldownTurns: null,
+      },
     ],
     [
       {

@@ -149,6 +149,7 @@ test('B18 §10-4: canonical → spec 还原（at/event/variable/keyword/shell + 
         keywords: ['部署完成'],
         source: 'assistant',
         caseSensitive: true,
+        cooldownTurns: 3,
       },
     },
   })
@@ -158,6 +159,7 @@ test('B18 §10-4: canonical → spec 还原（at/event/variable/keyword/shell + 
     keywords: ['部署完成'],
     source: 'assistant',
     caseSensitive: true,
+    cooldownTurns: 3,
   })
   assert.equal(commandsOf(h.inbox)[3].spec.maxTotal, 3)
 

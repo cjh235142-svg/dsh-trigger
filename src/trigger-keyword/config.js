@@ -16,7 +16,10 @@ export const KEYWORD_MAX_LENGTH = 128;
 /** 可匹配的来源。 */
 export const KEYWORD_SOURCES = Object.freeze(['user', 'assistant', 'both']);
 
-const ALLOWED_KEYS = new Set(['kind', 'keywords', 'source', 'caseSensitive']);
+const ALLOWED_KEYS = new Set(['kind', 'keywords', 'source', 'caseSensitive', 'cooldownTurns']);
+
+/** 冷却轮数上限（防止配置写成离谱的大数）。 */
+export const KEYWORD_MAX_COOLDOWN_TURNS = 1000;
 
 /**
  * @param {string} message
@@ -41,7 +44,8 @@ function isPlainObject(value) {
  * 关键词会去掉首尾空白；空关键词、换行、超长、未知字段全部拒绝。
  *
  * @param {unknown} config
- * @returns {{ kind: 'keyword', keywords: string[], source: 'user' | 'assistant' | 'both', caseSensitive: boolean }}
+ * @returns {{ kind: 'keyword', keywords: string[], source: 'user' | 'assistant' | 'both',
+ *   caseSensitive: boolean, cooldownTurns: number | null }}
  */
 export function normalizeKeywordConfig(config) {
   if (!isPlainObject(config)) {
@@ -101,11 +105,30 @@ export function normalizeKeywordConfig(config) {
     throw invalidConfig('keyword 触发器 caseSensitive 只允许 boolean');
   }
 
+  // 缺省 null = 保持旧行为：触发后直到下一条真实用户消息前不再触发。
+  // 0 = 不冷却；N > 0 = 触发后跳过当前 turn 剩余部分与后续 N 个 turn。
+  const rawCooldown = config.cooldownTurns === undefined || config.cooldownTurns === null
+    ? null
+    : config.cooldownTurns;
+  if (
+    rawCooldown !== null
+    && (
+      !Number.isInteger(rawCooldown)
+      || rawCooldown < 0
+      || rawCooldown > KEYWORD_MAX_COOLDOWN_TURNS
+    )
+  ) {
+    throw invalidConfig(
+      `keyword 触发器 cooldownTurns 必须是 0..${KEYWORD_MAX_COOLDOWN_TURNS} 的整数或省略`,
+    );
+  }
+
   return {
     kind: 'keyword',
     keywords,
     source,
     caseSensitive,
+    cooldownTurns: rawCooldown,
   };
 }
 
@@ -126,6 +149,7 @@ export function validateKeywordConfig(config) {
  *
  * @param {unknown} config
  * @returns {{ source: 'user' | 'assistant' | 'both', caseSensitive: boolean,
+ *   cooldownTurns: number | null,
  *   keywords: readonly string[], matches: (texts: readonly string[]) => boolean }}
  */
 export function compileKeywordMatcher(config) {
@@ -159,6 +183,7 @@ export function compileKeywordMatcher(config) {
   return {
     source: normalized.source,
     caseSensitive: normalized.caseSensitive,
+    cooldownTurns: normalized.cooldownTurns,
     keywords: normalized.keywords,
     matches,
   };

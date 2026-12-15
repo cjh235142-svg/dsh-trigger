@@ -127,10 +127,13 @@
 | `keywords` | 必填，1–32 个字面关键词；单个 ≤128 字符；首尾空白会被去掉 |
 | `source` | `user` / `assistant` / `both`，缺省 `both` |
 | `caseSensitive` | 缺省 `false`，即大小写不敏感 |
+| `cooldownTurns` | 可选冷却轮数：留空 = 直到下一条真实用户消息；`0` = 不冷却；`N` = 跳过当前 turn 剩余与后续 N 个 turn |
 
 - 只匹配**正文** `text` 块：不匹配 `reasoning`（思考）、工具参数、工具结果、system/developer 消息。
 - 用户消息只认真实用户输入（`source.kind="user"`）；触发器自己投递的 `[TRIGGER DELIVERY]`、运行期上下文、日程消息都不算。
-- 同一任务在一次真实用户输入后最多触发一次；触发后到下一条用户消息前，agent 正文不再触发，避免复述关键词自激。
+- 冷却留空时：同一任务在一次真实用户输入后最多触发一次；触发后到下一条用户消息前 agent 正文不再触发，避免复述关键词自激。
+- 纯 trigger 驱动的角色扮演没有真实用户输入，建议设 `cooldownTurns: 0`（每轮都可触发）或 `N`（按轮数控制节奏）；真实用户消息会立即清零冷却。
+- 如果角色扮演完全由 keyword 自己驱动，用 `0`；`N>0` 会跳过冷却期内的回复，没有其它 turn 来源时链会停下。
 - `session/event` 是提交后通知：用户消息在进入 step 时、agent 消息在 step 提交时；不是逐 token。
 - 只支持会话任务；全局任务不能创建 `keyword`。不支持正则（避免 ReDoS）；需要事件监听请用 `event`。
 - `nextAt` 恒为 `null`；模拟可用 `trigger_simulate` 的 `params.text` 验证匹配。

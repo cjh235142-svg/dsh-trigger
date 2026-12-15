@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 
 import {
   KEYWORD_MAX_COUNT,
+  KEYWORD_MAX_COOLDOWN_TURNS,
   KEYWORD_MAX_LENGTH,
   compileKeywordMatcher,
   normalizeKeywordConfig,
@@ -24,8 +25,26 @@ test('keyword config: 归一化去空白并补默认 source/caseSensitive', () =
       keywords: ['部署完成', 'DEPLOY_OK'],
       source: 'both',
       caseSensitive: false,
+      cooldownTurns: null,
     },
   );
+});
+
+test('keyword config: cooldownTurns 缺省 null，0/N 保留，非法值拒绝', () => {
+  assert.equal(
+    normalizeKeywordConfig({ kind: 'keyword', keywords: ['x'], cooldownTurns: 3 }).cooldownTurns,
+    3,
+  );
+  assert.equal(
+    normalizeKeywordConfig({ kind: 'keyword', keywords: ['x'], cooldownTurns: 0 }).cooldownTurns,
+    0,
+  );
+  for (const cooldownTurns of [-1, 1.5, '2', KEYWORD_MAX_COOLDOWN_TURNS + 1]) {
+    assert.throws(
+      () => normalizeKeywordConfig({ kind: 'keyword', keywords: ['x'], cooldownTurns }),
+      (error) => isTriggerError(error, 'invalid-config'),
+    );
+  }
 });
 
 test('keyword config: 拒绝未知字段/非数组/空列表', () => {
