@@ -83,8 +83,10 @@ x = readKey("weather.last", 0)      // filter/action 都可读；缺失返回 de
 ```
 
 - key 与变量名同一套规则（不允许 `-` / `:`）；裸 key = 当前任务作用域，`global/…`、`<sid>/…` 可跨作用域；
+- 写权限同变量：会话任务不能写 `global/` 或其他会话；`sys/` 拒绝；写未加载 scope 报 `invalid-input`，读未加载 scope 返回 default / None；
 - 每作用域最多 256 个 key，key ≤128 字节，字符串值 ≤8 KB；
 - `storeKey` 只在本轮成功后提交；同一动作内 read-your-writes，跨任务下一轮可见；
+- 删除只删目标 scope；裸 key 读取仍按“会话 → global”回退（删掉会话 key 后可能读到 global 同名 key）。
 - 存储文件：`~/.dsh/storages/dsh-trigger/{global,sessions/<b64>}/keys.jsonl`；
 - KV 与变量是两套命名空间：`storeKey("x")` 不会创建/修改变量 `x`。
 

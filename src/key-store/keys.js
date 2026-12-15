@@ -9,7 +9,6 @@ import { isValidNameSegment, parseScopedRef, readCandidates, writeTarget } from 
 import { StoreError } from '../core/errors.js';
 
 export const MAX_KEY_SEGMENT_BYTES = 128;
-export const MAX_FULL_KEY_BYTES = 512;
 
 /**
  * @param {string} message
@@ -43,9 +42,6 @@ export function isValidKeySegment(key) {
  */
 export function parseKeyRef(key) {
   const ref = parseScopedRef(key, { validateSegment: isValidKeySegment });
-  if (Buffer.byteLength(ref.fullName, 'utf8') > MAX_FULL_KEY_BYTES) {
-    throw invalidInput(`key 超过 ${MAX_FULL_KEY_BYTES} 字节上限`);
-  }
   if (ref.kind === 'sys') {
     throw invalidInput('sys/ 不能用于 key-store');
   }

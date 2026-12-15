@@ -6,8 +6,8 @@
 
 - 只有标量：`null`、boolean、number（有限数）、string；没有对象/数组字面量；
 - 变量不存在/`undefined`/空引用 → **None**；
-- 字符串单/双引号，支持 `\"`、`\\`、`\n`、`\uXXXX` 等转义；
-- 变量名首字符字母/下划线，其余 `[0-9A-Za-z._]`，区分大小写；`time.*`、`probe.*` 是带点变量名；
+- 字符串单/双引号（支持常见转义）；
+- 变量名首字符字母/下划线，其余 `[0-9A-Za-z._]`；`time.*`/`probe.*` 带点；
 
 ## 运算符（优先级从低到高）
 
@@ -91,8 +91,7 @@ count = (isNone(count) ? 0 : count) + 1
 | `unknown-function` | 函数名拼错，或用了不支持的 JS 方法 |
 | `method-call-not-supported` | 写了 `x.split(",")` 之类链式调用 |
 | `invalid-arguments` | 参数个数不对 |
-| `argument-type` | 字面量参数类型不匹配（如 `contains(1, "x")`） |
 | `function-mode-denied` | filter 里用了 `sendPrompt` / `storeKey` 等 action 专用函数 |
 | 条件永远不命中 | None 传染 / `x == null` 写法 / `lastProbe` 首轮为空 |
 
-相关：`actions`（动作与模板）、`shell`/`web`（condition 用法）、`scopes`（变量与读顺序）。
+相关：`actions`（动作）、`shell`/`web`（condition）、`scopes`（变量）。

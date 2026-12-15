@@ -21,7 +21,7 @@ import {
   resolveKeyWriteTarget,
 } from '../key-store/keys.js';
 import { MAX_KEYS } from '../key-store/replay.js';
-import { isSpecialFunction, normalizeLogger } from './functions.js';
+import { FILTER_SPECIAL_FUNCTIONS, isSpecialFunction, normalizeLogger } from './functions.js';
 import { sendEvent, sendPrompt, sentEventPool } from './specials.js';
 import { TIME_SNAPSHOT_FIELDS } from './snapshot.js';
 
@@ -31,6 +31,7 @@ const TIME_FIELDS = new Set(TIME_SNAPSHOT_FIELDS);
 
 const TIME_PREFIX = 'time.';
 const SYS_PREFIX = 'sys/';
+const FILTER_SPECIAL_SET = new Set(FILTER_SPECIAL_FUNCTIONS);
 
 /**
  * @param {string} message
@@ -380,7 +381,7 @@ export function createEvalContext(options = {}) {
     getVar,
     setVar,
     callSpecial,
-    isFilterSpecial: (name) => name === 'readKey',
+    isFilterSpecial: (name) => FILTER_SPECIAL_SET.has(name),
   };
 
   return { context, changes, keyChanges, events, prompts };

@@ -177,16 +177,16 @@ export function writeTarget(ref, sessionId, options = {}) {
     return sessionId === null ? `global/${ref.segment}` : `${sessionId}/${ref.segment}`;
   }
   if (ref.kind === 'sys') {
-    throw invalidInput(`sys/ 作用域只读，禁止写入: ${ref.segment}`);
+    throw invalidInput(`sys/ 作用域只读，禁止写入: ${ref.fullName}`);
   }
   if (ref.kind === 'global') {
     if (sessionId !== null) {
-      throw invalidInput(`会话任务不能写全局变量: ${ref.segment}`);
+      throw invalidInput(`会话任务不能写全局变量: ${ref.fullName}`);
     }
     return `global/${ref.segment}`;
   }
   if (sessionId !== null && ref.sessionId !== sessionId) {
-    throw invalidInput(`会话任务不能写其他会话的变量: ${ref.segment}`);
+    throw invalidInput(`会话任务不能写其他会话的变量: ${ref.fullName}`);
   }
   return `${ref.sessionId}/${ref.segment}`;
 }

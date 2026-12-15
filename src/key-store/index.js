@@ -9,7 +9,6 @@ import { appendJsonLine } from '../core/jsonl.js';
 import { keysFile } from '../core/paths.js';
 import { StoreError } from '../core/errors.js';
 import {
-  MAX_FULL_KEY_BYTES,
   assertScalarValue,
   isValidKeySegment,
   parseKeyRef,
@@ -130,6 +129,7 @@ class KeyScope {
     const entries = [];
     /** @type {Set<string>} */
     const seen = new Set();
+    let added = 0;
     for (const [key, value] of changes) {
       if (!isValidKeySegment(key)) {
         return Promise.reject(new StoreError('invalid-input', `非法 key segment: ${String(key)}`));
@@ -144,11 +144,12 @@ class KeyScope {
         return Promise.reject(error);
       }
       const isNew = value !== null && !this.#values.has(key);
-      if (isNew && this.#values.size >= MAX_KEYS) {
+      if (isNew && this.#values.size + added >= MAX_KEYS) {
         return Promise.reject(
           new StoreError('invalid-input', `每个作用域最多 ${MAX_KEYS} 个 key（${this.#sessionId ?? 'global'}）`),
         );
       }
+      if (isNew) added += 1;
       entries.push({ key, value });
     }
 
@@ -256,6 +257,11 @@ export function createKeyStore(options = {}) {
         );
         loaded = { values: new Map(), lineCount: 0, bytes: 0 };
       }
+      if (loaded.values.size > MAX_KEYS) {
+        logger.warn(
+          `key-store: 回放出 ${loaded.values.size} 个 key，超过上限 ${MAX_KEYS}（sessionId=${sessionId ?? 'global'}）；保留现有数据，但拒绝新增`,
+        );
+      }
       if (shouldCompact(loaded.lineCount, loaded.bytes)) {
         try {
           await compactKeyFile(file, loaded.values, clock.now());
@@ -327,9 +333,6 @@ export function createKeyStore(options = {}) {
     /** @type {Map<string, Map<string, import('../contracts/index.js').VarValue | null>>} */
     const grouped = new Map();
     for (const [fullKey, value] of changes) {
-      if (typeof fullKey !== 'string' || Buffer.byteLength(fullKey, 'utf8') > MAX_FULL_KEY_BYTES) {
-        throw new StoreError('invalid-input', `完整 key 超过 ${MAX_FULL_KEY_BYTES} 字节: ${String(fullKey)}`);
-      }
       const ref = parseKeyRef(fullKey);
       if (ref.kind === 'bare') {
         throw new StoreError('invalid-input', `commit 需要完整 key: ${fullKey}`);

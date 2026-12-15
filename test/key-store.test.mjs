@@ -16,7 +16,7 @@ import {
   resolveKeyWriteTarget,
 } from '../src/key-store/keys.js';
 import { buildKeyRecord } from '../src/key-store/records.js';
-import { COMPACT_LINES, MAX_KEYS } from '../src/key-store/replay.js';
+import { COMPACT_BYTES, COMPACT_LINES, MAX_KEYS, shouldCompact } from '../src/key-store/replay.js';
 import { createEvalContext } from '../src/action-exec/context.js';
 import { SPECIAL_FUNCTION_SIGNATURES } from '../src/action-exec/specials.js';
 import { createExpressionEngine } from '../src/expression/index.js';
@@ -119,6 +119,48 @@ test('value limits: scalar only, string <= 8 KB UTF-8, 256 keys per scope', asyn
   });
 });
 
+test('a single batch cannot bypass the 256-key limit', async () => {
+  await withRoot(async (root) => {
+    const store = createKeyStore({ root, logger: logger() });
+    const scope = await store.openScope(null);
+    const initial = new Map();
+    for (let index = 0; index < MAX_KEYS - 1; index += 1) {
+      initial.set(`k${index}`, index);
+    }
+    await scope.commit(initial);
+    assert.equal(scope.count(), MAX_KEYS - 1);
+
+    const overflow = new Map();
+    for (let index = 0; index < 5; index += 1) {
+      overflow.set(`overflow${index}`, index);
+    }
+    await assert.rejects(scope.commit(overflow), /256/);
+    assert.equal(scope.count(), MAX_KEYS - 1);
+    assert.equal(scope.has('overflow0'), false);
+    await store.close();
+  });
+});
+
+test('tombstone survives reload and a later set wins', async () => {
+  await withRoot(async (root) => {
+    const first = createKeyStore({ root, logger: logger() });
+    const scope = await first.openScope(null);
+    await scope.commit(new Map([['k', 1], ['k', null]]));
+    await first.close();
+
+    const second = createKeyStore({ root, logger: logger() });
+    const reloaded = await second.openScope(null);
+    assert.equal(reloaded.get('k'), undefined);
+    await reloaded.commit(new Map([['k', 2]]));
+    await second.close();
+
+    const third = createKeyStore({ root, logger: logger() });
+    const again = await third.openScope(null);
+    assert.equal(again.get('k'), 2);
+    await third.close();
+  });
+});
+
 test('openScope tolerates a missing file and skips bad records', async () => {
   await withRoot(async (root) => {
     const file = path.join(root, 'global', 'keys.jsonl');
@@ -135,7 +177,20 @@ test('openScope tolerates a missing file and skips bad records', async () => {
   });
 });
 
-test('compaction rewrites a long log once and stays below the threshold', async () => {
+test('openScope fails open when keys.jsonl cannot be read', async () => {
+  await withRoot(async (root) => {
+    const file = path.join(root, 'global', 'keys.jsonl');
+    await mkdir(file, { recursive: true });
+    const log = logger();
+    const store = createKeyStore({ root, logger: log });
+    const scope = await store.openScope(null);
+    assert.equal(scope.count(), 0);
+    assert.ok(log.lines.some(([level]) => level === 'error'));
+    await store.close();
+  });
+});
+
+test('compaction triggers from lines or bytes, and does not repeat after a pass', async () => {
   await withRoot(async (root) => {
     const file = path.join(root, 'global', 'keys.jsonl');
     await mkdir(path.dirname(file), { recursive: true });
@@ -149,6 +204,12 @@ test('compaction rewrites a long log once and stays below the threshold', async 
     const scope = await store.openScope(null);
     assert.equal(scope.get('hot'), COMPACT_LINES - 1);
     await store.close();
+
+    assert.equal(shouldCompact(COMPACT_LINES, 0), true);
+    assert.equal(shouldCompact(0, COMPACT_BYTES), true);
+    const second = createKeyStore({ root, logger: logger() });
+    await second.openScope(null);
+    await second.close();
 
     const compacted = await readFile(file, 'utf8');
     assert.equal(compacted.trim().split('\n').length, 1, 'one active key after compaction');
@@ -197,4 +258,49 @@ test('expression context: storeKey is action-only, readKey works in filter, read
     () => engine.compile('storeKey("k", 1)', { mode: 'filter' }),
     (error) => error.code === 'function-mode-denied',
   );
+});
+
+test('expression context rejects unloaded scopes, cross-scope writes and missing keyStore', () => {
+  const engine = createExpressionEngine({
+    signatures: SPECIAL_FUNCTION_SIGNATURES,
+    strictCalls: true,
+  });
+  const taskStorage = {
+    getVar: () => undefined,
+    getVarFullNameWr: () => 's1/x',
+    getVarFullNameRd: () => null,
+  };
+  const task = { taskId: 't1', sessionId: 's1', state: null };
+  const program = engine.compile('storeKey("k", 1)', { mode: 'action' });
+
+  const unloaded = createEvalContext({
+    task,
+    taskStorage,
+    keyStore: { hasScope: () => false, getScope: () => undefined, get: () => undefined },
+    poolStore: { draw: () => [] },
+    expressionEngine: engine,
+    logger: {},
+  });
+  assert.throws(() => engine.evaluate(program, unloaded.context), /未加载/);
+
+  const crossScope = createEvalContext({
+    task,
+    taskStorage,
+    keyStore: { hasScope: () => true, getScope: () => ({ has: () => false, count: () => 0 }), get: () => undefined },
+    poolStore: { draw: () => [] },
+    expressionEngine: engine,
+    logger: {},
+  });
+  const globalProgram = engine.compile('storeKey("global/k", 1)', { mode: 'action' });
+  assert.throws(() => engine.evaluate(globalProgram, crossScope.context), /全局/);
+
+  const missing = createEvalContext({
+    task,
+    taskStorage,
+    keyStore: undefined,
+    poolStore: { draw: () => [] },
+    expressionEngine: engine,
+    logger: {},
+  });
+  assert.throws(() => engine.evaluate(program, missing.context), /未装配/);
 });

@@ -13,7 +13,7 @@ import { StoreError } from '../core/errors.js';
 import { buildKeyRecord, validateKeyRecord } from './records.js';
 
 export const MAX_KEYS = 256;
-export const MAX_COMPACTED_BYTES = MAX_KEYS * (512 + 8192 + 256);
+export const MAX_COMPACTED_BYTES = MAX_KEYS * (385 + 8192 + 256);
 export const COMPACT_BYTES = MAX_COMPACTED_BYTES * 4;
 export const COMPACT_LINES = MAX_KEYS * 4;
 
