@@ -127,7 +127,7 @@ isNone(probe.stdout) ? "no output" : trim(probe.stdout)
 
 - 由 `;` 分隔的多条语句，按顺序执行；最后一条的值为整体结果。
 - **赋值**：`name = expression`（写变量，规则见 [作用域与变量](scopes-variables.md)）。
-- **特殊函数**：`sendEvent(name)`、`sentEventPool(name, count?)`、`sendPrompt(template)`、`storeKey(key, value)`（仅 action）；`readKey(key, default?)` 在 filter/action 都可用。
+- **特殊函数**：`sendEvent(name)`、`sendHostEvent(name, data?)`、`sentEventPool(name, count?)`、`sendPrompt(template)`、`storeKey(key, value)`（仅 action）；`readKey(key, default?)` 在 filter/action 都可用。
 - 普通函数：内置只读函数 + `promptPool(name)`。
 - 创建期校验：赋值目标只读名/跨作用域越权、全局任务的 `sendPrompt`、`sentEventPool` 的字面量参数、字面量模板语法，都会在创建时拒绝；变量参数留到运行期校验。
 
@@ -137,6 +137,7 @@ isNone(probe.stdout) ? "no output" : trim(probe.stdout)
 |---|---|
 | `{ "kind":"sendPrompt", "prompt":"…" }` | `sendPrompt("…")` |
 | `{ "kind":"sendEvent", "event":"x" }` | `sendEvent("x")` |
+| `{ "kind":"expression", "source":"sendHostEvent(\"x\", \"{\\\"ok\\\":true}\")" }` | `sendHostEvent("x", '{"ok":true}')` |
 | `{ "kind":"sentEventPool", "pool":"p", "count":2 }` | `sentEventPool("p", 2)` |
 | `{ "kind":"setVar", "name":"flag", "expression":"1" }` | `flag = 1` |
 | `{ "kind":"expression", "source":"…" }` | 原样拼入 |

@@ -80,7 +80,7 @@ count = (isNone(count) ? 0 : count) + 1
 
 - 由 `;` 分隔的多条语句按顺序执行，最后一条的值为整体结果；
 - 赋值：`name = expression`（写变量，规则见 `trigger_help("scopes")`）；
-- 特殊函数：`sendPrompt(template)`、`sendEvent(name)`、`sentEventPool(name[, count])`、`storeKey(key, value)`（仅 action）；
+- 特殊函数：`sendPrompt(template)`、`sendEvent(name)`、`sendHostEvent(name[, data])`、`sentEventPool(name[, count])`、`storeKey(key, value)`（仅 action）；
 - `readKey(key, default?)` filter/action 都可用；KV 与变量独立，见 `trigger_help("actions")`；
 - 普通函数都可调用；`promptPool(name)` 在 filter/condition/action/模板中均可用（纯函数）。
 
@@ -93,5 +93,3 @@ count = (isNone(count) ? 0 : count) + 1
 | `invalid-arguments` | 参数个数不对 |
 | `function-mode-denied` | filter 里用了 `sendPrompt` / `storeKey` 等 action 专用函数 |
 | 条件永远不命中 | None 传染 / `x == null` 写法 / `lastProbe` 首轮为空 |
-
-相关：`actions`（动作）、`shell`/`web`（condition）、`scopes`（变量）。

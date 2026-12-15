@@ -58,11 +58,39 @@ export const ERROR_CODE = Object.freeze({
   TIMER: 'timer-error',
   EXPRESSION: 'expression-error',
   SECURITY: 'security-error',
+  INTEROP_CLOSED: 'interop-closed',
   INTERNAL: 'internal-error',
 });
 
 /** B19 合并变更事件的宿主事件名。 */
 export const CHANGE_EVENT_NAME = 'trigger/changed';
+
+/** B19 插件间只读服务名。 */
+export const INTEROP_SERVICE_NAME = 'dshTrigger';
+
+/** 插件间只读 API 版本。 */
+export const INTEROP_API_VERSION = 1;
+
+/** 外部插件 → dsh-trigger 的入站控制事件。 */
+export const INTEROP_IN_EVENT = 'dsh-trigger.in';
+
+/** 入站事件的目标前缀：`dsh-trigger.in/<name>`。 */
+export const INTEROP_IN_PREFIX = 'dsh-trigger.in/';
+
+/** dsh-trigger → 外部插件的出站事件前缀：`dsh-trigger.out/<name>`。 */
+export const INTEROP_OUT_PREFIX = 'dsh-trigger.out/';
+
+/** 入站 payload 可展平的最大 key 数。 */
+export const INTEROP_EVENT_DATA_MAX_KEYS = 32;
+
+/** 入站 payload JSON 字符串字节上限。 */
+export const INTEROP_EVENT_JSON_MAX_BYTES = 8192;
+
+/** 出站 payload JSON 字符串字节上限。 */
+export const INTEROP_HOST_EVENT_MAX_BYTES = 16384;
+
+/** 入站/出站事件裸名长度上限。 */
+export const INTEROP_EVENT_NAME_MAX = 128;
 
 export function isSlot(value) {
   return value === SLOT.TRIGGER || value === SLOT.DELAY;
@@ -113,8 +141,8 @@ export function isOpt(value) {
  * @property {boolean} [isSingleTask] 仅 trigger
  * @property {boolean} [isDelayWake] 仅 trigger
  * @property {ReadonlyMap<string, VarValue>} [vars] 仅 trigger：触发期只读变量
- *   （平铺名，如 `probe.stdout`、`lastProbe.stdout`；由 B13 等触发器构造，
- *   B15 原样交给 B14 求值上下文，只给根任务）
+ *   （平铺名，如 `probe.stdout`、`lastProbe.stdout`、`event.ok`；由 B12/B13 等触发器构造，
+ *   B15 原样交给 B14 求值上下文；任务触发时只给根任务，根事件触发时只给直接命中该事件的候选任务）
  * @property {LifecycleCommand} [command] 仅 command：B16 生命周期命令
  * @property {(error: unknown, result?: unknown) => void} [cb] 结果回调，仅内存传递
  */
@@ -389,6 +417,15 @@ export function isOpt(value) {
  * @property {Map<string, VarValue | null>} keyChanges 完整 KV key → 新值（null = 删除）
  * @property {string[]} events 待发送的完整事件名
  * @property {string[]} prompts 待交付的提示词文本
+ * @property {HostEvent[]} hostEvents 待显式发送的宿主事件
+ */
+
+/**
+ * 待发送的宿主事件。
+ *
+ * @typedef {object} HostEvent
+ * @property {string} name 完整事件名（`dsh-trigger.out/<name>`）
+ * @property {unknown} data 任意 JSON 值；省略时为 undefined
  */
 
 /**

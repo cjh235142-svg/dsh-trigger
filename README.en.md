@@ -6,7 +6,7 @@ A **task-style trigger engine** Host plugin for DeepSeek Harness (DSH): run acti
 
 > "Send prompt (reminder)" targets the **task's own session**: the session's agent receives it as a user message and processes it, and the user also sees it in the Web chat UI. It is not an email/phone/system push — for outside notifications, pair it with a mail/Talk bridge or call the relevant tool from the action.
 
-Current version **0.3.8** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
+Current version **0.4.0** (rewrite). Not compatible with the old 0.6.2 data: the legacy `~/.dsh/storages/trigger.json` is not migrated.
 
 > The built-in `schedule_*` tools can only send a prompt to a session at a given time. This project is a full background automation engine: multiple trigger types + filters + action chains + variables/pools + probes.
 
@@ -33,7 +33,7 @@ A **task** = trigger (`trigger`) + optional filter expression (`filter`) + optio
 | `shell` | Poll a shell command (read-only bwrap sandbox + command whitelist; **not available on Windows**, see below) |
 | `web` | Poll an http(s) URL (public GET + URL whitelist + SSRF protection) |
 
-Actions run in order: `sendPrompt` (send a prompt; not supported for global tasks), `sendEvent`, `sentEventPool` (emit a random event), `setVar` (write a variable), `expression` (custom expression).
+Actions run in order: `sendPrompt` (send a prompt; not supported for global tasks), `sendEvent`, `sentEventPool` (emit a random event), `setVar` (write a variable), `expression` (custom expression); expressions can also call `sendHostEvent` to explicitly emit a Host event to other plugins.
 
 Other concepts:
 - **Scope**: current session / `global` / a specific session id; cross-scope reads and writes require user authorization.
@@ -41,6 +41,7 @@ Other concepts:
 - **Persistent KV**: variables stay in memory; use explicit `storeKey(key, value)` / `readKey(key, default?)` when data must survive a restart, in a namespace separate from variables.
 - **Content pools**: prompt pools (drawn in templates via `promptPool("pool-name")`) and event pools; entries support weights.
 - **Run records**: whether each firing executed/was skipped/delayed and why, errors, delivered prompt text. Records are kept for 30 days; task state for 7 days.
+- **Plugin interop**: other Host plugins emit `ctx.emit('dsh-trigger.in', { name, data })`; tasks emit `dsh-trigger.out/<name>` via `sendHostEvent(name, data?)`; a read-only `ctx.dshTrigger` service exposes variable/KV reads. See [plugin interop design](docs/backend/插件联动接口设计.md).
 
 ## Probes and security model
 

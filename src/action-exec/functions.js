@@ -21,6 +21,7 @@ function invalidInput(message) {
 /** action 模式特殊函数名（`Context.callSpecial` 解析）。 */
 export const SPECIAL_FUNCTIONS = Object.freeze([
   'sendEvent',
+  'sendHostEvent',
   'sentEventPool',
   'sendPrompt',
   'storeKey',

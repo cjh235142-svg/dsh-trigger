@@ -4,6 +4,11 @@ import assert from 'node:assert/strict';
 import {
   CONTRACTS_VERSION,
   ERROR_CODE,
+  INTEROP_API_VERSION,
+  INTEROP_IN_EVENT,
+  INTEROP_IN_PREFIX,
+  INTEROP_OUT_PREFIX,
+  INTEROP_SERVICE_NAME,
   OPT,
   RESULT,
   SLOT,
@@ -22,6 +27,15 @@ test('contract constants are frozen and stable', () => {
   assert.deepEqual(OPT, { TRIGGER: 'trigger', COMMAND: 'command' });
   assert.equal(RESULT.DELAYED, 'delayed');
   assert.equal(ERROR_CODE.UNAUTHORIZED, 'unauthorized');
+  assert.equal(ERROR_CODE.INTEROP_CLOSED, 'interop-closed');
+});
+
+test('plugin interop constants are stable', () => {
+  assert.equal(INTEROP_SERVICE_NAME, 'dshTrigger');
+  assert.equal(INTEROP_API_VERSION, 1);
+  assert.equal(INTEROP_IN_EVENT, 'dsh-trigger.in');
+  assert.equal(INTEROP_IN_PREFIX, 'dsh-trigger.in/');
+  assert.equal(INTEROP_OUT_PREFIX, 'dsh-trigger.out/');
 });
 
 test('slot and opt guards accept only declared values', () => {

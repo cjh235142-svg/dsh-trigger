@@ -50,6 +50,7 @@ const WIRE_ORDER = [
   'createTools',
   'lifecycle.start',
   'tools.register',
+  'createInterop',
 ]
 
 test('§12-5: 按 §5 顺序装配并注册三组触发器，start 后注册工具', async () => {
@@ -174,6 +175,13 @@ test('§12-5: 依赖注入正确（stores/taskStorage/executor/manager/lifecycle
   assert.equal(options.createTools.security, f.fakes.security)
   assert.equal(options.createTools.authorizer, f.fakes.authorizer)
   assert.equal(options.createTools.clock, host.clock)
+
+  // interop ← lifecycle/taskStorage/keyStore + provide 端口
+  assert.equal(options.createInterop.lifecycle, f.fakes.lifecycle)
+  assert.equal(options.createInterop.taskStorage, f.fakes.taskStorage)
+  assert.equal(typeof options.createInterop.keyStore.get, 'function')
+  assert.equal(typeof options.createInterop.provide, 'function')
+  assert.equal(options.createInterop.pluginVersion, PLUGIN_VERSION)
 
   // 调试句柄
   assert.equal(runtime.config.root, host.defaultRoot)
@@ -369,6 +377,29 @@ test('§12-6: enabled=false 时不校验 host.emit（禁用不装配任何资源
   assert.deepEqual(f.closes, [])
 })
 
+test('§12-8: interop 在 tools.register 之后创建，并把 provide 端口传入', async () => {
+  const f = makeFakeModules()
+  const h = makeHost()
+  const runtime = await createRuntime({ host: h.host, rawConfig: {}, modules: f.modules })
+
+  assert.equal(f.log.at(-1), 'createInterop')
+  assert.equal(f.factoryOptions.createInterop.provide, h.host.provide)
+  assert.equal(runtime.interop, f.fakes.interop)
+  assert.equal(h.provided.length, 0, '服务注册由 createInterop 负责，wire 不直接 provide')
+  await runtime.close()
+})
+
+test('§12-8: host 没有 provide 时 createInterop 仍被调用，传 undefined', async () => {
+  const f = makeFakeModules()
+  const h = makeHost()
+  delete h.host.provide
+  const runtime = await createRuntime({ host: h.host, rawConfig: {}, modules: f.modules })
+
+  assert.equal(f.factoryOptions.createInterop.provide, undefined)
+  assert.equal(runtime.interop, f.fakes.interop)
+  await runtime.close()
+})
+
 test('§12-6: enabled=false 仍校验配置（非法配置直接抛）', async () => {
   const f = makeFakeModules()
   const { host } = makeHost()
@@ -393,6 +424,7 @@ test('§10: 关闭按固定顺序（先停源、drain、停执行、释放、flu
     'triggerManager.close',
     'authorizer.close',
     'tools.close',
+    'interop.close',
     'poolStore.flush',
     'poolStore.close',
     'stateStore.flush',

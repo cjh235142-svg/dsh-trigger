@@ -26,6 +26,7 @@ import { createDispatcher } from '../dispatch/index.js';
 import { createSimulator } from '../simulation/index.js';
 import { createExpressionEngine } from '../expression/index.js';
 import { createInbox } from '../inbox/index.js';
+import { createInterop } from '../interop/read-service.js';
 import { createKeyStore } from '../key-store/index.js';
 import { createLifecycle } from '../lifecycle/index.js';
 import { createPoolStore } from '../pool-store/index.js';
@@ -78,6 +79,7 @@ const DEFAULT_MODULES = Object.freeze({
   createAuthorizer,
   createUiApi,
   createTools,
+  createInterop,
 });
 
 /**
@@ -257,6 +259,7 @@ export async function applyRuntime(ctx, options = {}) {
  *     tools: { register: Function },
  *     on: (event: string, handler: Function) => unknown,
  *     emit?: (eventName: string, payload: unknown) => void,
+ *     provide?: (name: string, value: object) => unknown,
  *     clock?: import('../contracts/index.js').Clock,
  *   },
  *   rawConfig?: unknown,
@@ -583,6 +586,7 @@ export async function createRuntime(options = {}) {
         maxRounds: config.maxRounds,
         onRecord: (record) =>
           changes.notify({ sessionId: record.sessionId ?? null, kind: 'records' }),
+        emitHostEvent: (name, data) => hostEmit(name, data),
       }),
     );
 
@@ -669,6 +673,20 @@ export async function createRuntime(options = {}) {
     }
 
     tools.register();
+
+    // B19 只读联动服务：start + 工具注册完成后才暴露，避免读到半恢复视图。
+    const interop = track(
+      'interop',
+      modules.createInterop({
+        lifecycle,
+        taskStorage,
+        keyStore,
+        provide: host.provide,
+        pluginVersion: PLUGIN_VERSION,
+        logger: moduleLogger,
+      }),
+    );
+
     logger.info('dsh-trigger: 装配完成');
 
     /** @type {Promise<void> | undefined} */
@@ -706,6 +724,7 @@ export async function createRuntime(options = {}) {
         await step('authorizer.close', () => authorizer.close?.());
         await step('uiApi.close', () => uiApi?.close?.());
         await step('tools.close', () => tools.close?.());
+        await step('interop.close', () => interop.close?.());
         // 5. flush/close stores，最后日历与安全。
         await step('poolStore.flush', () => poolStore.flush?.());
         await step('poolStore.close', () => poolStore.close?.());
@@ -753,6 +772,7 @@ export async function createRuntime(options = {}) {
       uiApi,
       delivery,
       tools,
+      interop,
     });
   } catch (error) {
     logger.error(

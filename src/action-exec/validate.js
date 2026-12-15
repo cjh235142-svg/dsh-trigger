@@ -9,7 +9,12 @@ import { ERROR_CODE, TASK_STATE_VAR_NAMES } from '../contracts/index.js';
 import { StoreError } from '../core/errors.js';
 import { validateTemplate } from '../expression/template.js';
 import { isSpecialFunction } from './functions.js';
-import { MAX_EVENT_POOL_COUNT, validateSendEventTarget } from './specials.js';
+import {
+  MAX_EVENT_POOL_COUNT,
+  normalizeHostEventData,
+  normalizeHostEventName,
+  validateSendEventTarget,
+} from './specials.js';
 
 const READONLY_TASK_NAMES = new Set([
   'taskId',
@@ -127,6 +132,21 @@ function validateCall(state, node) {
       const first = args[0];
       if (first !== undefined && first !== null && first.type === 'literal') {
         validateSendEventTarget(state.sessionId, first.value);
+      }
+      return;
+    }
+
+    case 'sendHostEvent': {
+      const first = args[0];
+      if (first !== undefined && first !== null && first.type === 'literal') {
+        if (typeof first.value !== 'string') {
+          throw invalidInput('sendHostEvent: name 必须是字符串字面量');
+        }
+        normalizeHostEventName(first.value);
+      }
+      const second = args[1];
+      if (second !== undefined && second !== null && second.type === 'literal') {
+        normalizeHostEventData(second.value, true);
       }
       return;
     }

@@ -14,10 +14,12 @@
 - **裸名** = 任务所在作用域：会话任务 = `<sid>/x`，全局任务 = `global/x`；
 - 显式跨作用域：`global/…`、`<sid>/…`、`sys/…`；
 - **点分层次前缀**：监听 `global/weather` 会收到 `global/weather.rain`；
-- 字符限制：字母/数字/下划线/点，首字符为字母或下划线，**不能含 `-`**；
-- 变量变更事件写作 `var:<变量名>`（想监听变量用 `variable` 触发器更直接）。
+- 剩余部分不能含 `-`；scope 段（如 `dsh-trigger.in`）允许 `.`/`-`；
+- 变量变更事件：`var:<变量名>`（或用 `variable` 触发器）。
 
 内置系统事件（会话级）：`<sid>/session.stopped`（宿主 `session/disposed`）、`<sid>/agent.error`（`agent/error`）。
+
+插件间：emit `dsh-trigger.in` + `{name,data}`；任务监听 `dsh-trigger.in/<name>`，出站用 `sendHostEvent`。
 
 ## 示例
 
@@ -38,6 +40,3 @@
 
 - 事件名拼错**不会报错**，只是静默不触发；用执行记录的 `detail.trigger`/`triggerEvent` 确认实际命中的事件名；
 - 跨作用域监听需要授权；会话任务默认只收到本会话事件；
-- 需求里的 `deploy-done` 必须写成 `deploy_done`（不能含 `-`）。
-
-相关：`variable`（变量变更触发）、`scopes`（作用域与命名）、`simulate`（模拟 event 命中）。

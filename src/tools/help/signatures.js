@@ -48,6 +48,7 @@ export const FUNCTION_SIGNATURES = Object.freeze([
   { name: 'promptPool', params: ['name: String'], optional: 0, returns: 'String|None', group: 'pool' },
   { name: 'sendPrompt', params: ['template: String'], optional: 0, returns: 'None', group: 'action' },
   { name: 'sendEvent', params: ['name: String'], optional: 0, returns: 'None', group: 'action' },
+  { name: 'sendHostEvent', params: ['name: String', 'data: Any'], optional: 1, returns: 'String', group: 'action' },
   { name: 'sentEventPool', params: ['pool: String', 'count: Number'], optional: 1, returns: 'None', group: 'action' },
   { name: 'storeKey', params: ['key: String', 'value: Any'], optional: 0, returns: 'Bool', group: 'key' },
   { name: 'readKey', params: ['key: String', 'default: Any'], optional: 1, returns: 'Any', group: 'key' },

@@ -57,6 +57,9 @@ export async function apply(ctx, rawConfig) {
     tools: ctx.tools,
     on: (event, handler) => ctx.on(event, handler),
     emit: (event, payload) => ctx.emit(event, payload),
+    provide: typeof ctx.provide === 'function'
+      ? (name, value) => ctx.provide(name, value)
+      : undefined,
   };
 
   // ctx.effect 立即执行 body、把返回值当 disposer；把装配放进 applyRuntime 里处理，

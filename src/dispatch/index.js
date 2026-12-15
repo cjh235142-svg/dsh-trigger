@@ -132,7 +132,7 @@ function resolveTriggerTime(value, clock) {
  * 校验触发消息形状：opt 必须是 trigger，taskId 与 eventName 恰好一个非空。
  *
  * @param {unknown} message
- * @returns {{ taskId: string | null, eventName: string | null } | null}
+ * @returns {{ taskId: string | null, eventName: string | null, vars: Map<string, import('../contracts/index.js').VarValue> | null } | null}
  */
 function parseMessage(message) {
   if (!isPlainObject(message) || message.opt !== OPT.TRIGGER) {
@@ -148,7 +148,8 @@ function parseMessage(message) {
   if ((taskId === null) === (eventName === null)) {
     return null
   }
-  return { taskId, eventName }
+  const vars = message.vars instanceof Map ? message.vars : null
+  return { taskId, eventName, vars }
 }
 
 /**
@@ -163,6 +164,7 @@ function parseMessage(message) {
  *   clock: import('../contracts/index.js').Clock,
  *   sendTrigger: (message: import('../contracts/index.js').TriggerMessage) => void,
  *   deleteTask: (sessionId: string | null, taskId: string) => Promise<void>,
+ *   emitHostEvent?: ((name: string, data: unknown) => unknown) | null,
  *   delivery: import('../contracts/index.js').SessionDelivery,
  *   logger?: import('../contracts/index.js').Logger,
  *   maxRounds?: number,
@@ -184,6 +186,7 @@ export function createDispatcher(options = {}) {
     clock,
     sendTrigger,
     deleteTask,
+    emitHostEvent,
     delivery,
     keyStore,
   } = /** @type {Record<string, any>} */ (options)
@@ -218,6 +221,9 @@ export function createDispatcher(options = {}) {
   if (!isFunction(sendTrigger)) {
     throw invalidInput('createDispatcher: sendTrigger 必须是函数')
   }
+  if (emitHostEvent !== undefined && emitHostEvent !== null && !isFunction(emitHostEvent)) {
+    throw invalidInput('createDispatcher: emitHostEvent 必须是函数或省略')
+  }
   if (!isFunction(deleteTask)) {
     throw invalidInput('createDispatcher: deleteTask 必须是函数')
   }
@@ -239,6 +245,7 @@ export function createDispatcher(options = {}) {
     clock,
     sendTrigger,
     deleteTask,
+    emitHostEvent: emitHostEvent ?? null,
     delivery,
     keyStore: keyStore ?? null,
     logger,
@@ -358,6 +365,7 @@ export function createDispatcher(options = {}) {
         await runDispatch(deps, {
           rootEvent: parsed.eventName,
           triggerUtcTime: resolveTriggerTime(message.triggerUtcTime, clock),
+          vars: parsed.vars,
         })
         return RESULT.OK
       }

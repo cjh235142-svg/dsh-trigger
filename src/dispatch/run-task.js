@@ -87,6 +87,7 @@ function asArray(value) {
  *   timer: import('../contracts/index.js').Timer,
  *   clock: import('../contracts/index.js').Clock,
  *   sendTrigger: (message: import('../contracts/index.js').TriggerMessage) => void,
+ *   emitHostEvent?: (name: string, data: unknown) => unknown,
  *   logger: import('../contracts/index.js').Logger,
  *   effects: {
  *     writeState: (task: import('../contracts/index.js').Task) => Promise<void>,
@@ -110,7 +111,7 @@ function asArray(value) {
  * @returns {Promise<{ status: 'ok' | 'skipped' | 'delayed' | 'error', events: string[] }>}
  */
 export async function runTask(deps, task, context) {
-  const { actionExecutor, timer, clock, sendTrigger, logger, effects } = deps
+  const { actionExecutor, timer, clock, sendTrigger, emitHostEvent, logger, effects } = deps
 
   try {
     if (context.isDelayWake) {
@@ -192,6 +193,10 @@ export async function runTask(deps, task, context) {
 
     const events = asArray(run.events)
     const prompts = asArray(run.prompts)
+    const hostEvents = asArray(run.hostEvents)
+    const hostEventNames = hostEvents
+      .map((event) => (event !== null && typeof event === 'object' && typeof event.name === 'string' ? event.name : null))
+      .filter((name) => name !== null)
 
     const previews = promptPreviews(prompts)
     await effects.writeState(task)
@@ -201,8 +206,31 @@ export async function runTask(deps, task, context) {
       changes: changedNames(run),
       prompts: prompts.length,
       ...(previews.length === 0 ? {} : { promptPreviews: previews }),
+      ...(hostEventNames.length === 0 ? {} : { hostEvents: hostEventNames }),
     })
     await effects.deliverPrompts(task, prompts, context.trigger)
+
+    if (hostEvents.length > 0) {
+      if (typeof emitHostEvent !== 'function') {
+        logger.error(
+          `dispatch: emitHostEvent 未装配，丢弃 ${hostEvents.length} 条宿主事件（taskId=${task.taskId}）`,
+        )
+      } else {
+        for (const event of hostEvents) {
+          if (event === null || typeof event !== 'object' || typeof event.name !== 'string') {
+            continue
+          }
+          try {
+            await emitHostEvent(event.name, event.data)
+          } catch (error) {
+            const info = errorInfo(error)
+            logger.error(
+              `dispatch: 发送宿主事件失败（taskId=${task.taskId}，event=${event.name}，code=${info.code}）：${info.message}`,
+            )
+          }
+        }
+      }
+    }
 
     return { status: 'ok', events }
   } catch (error) {

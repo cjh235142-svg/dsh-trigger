@@ -14,14 +14,14 @@
 
 `kind` 也接受 `type` 作为别名（`kind` 优先）。`expression` 是逃生口：任意多条语句、赋值、特殊函数都能写。
 
-## 动作链的边界（重要）
+## 动作链的边界
 
 - 动作链只能做上表 5 种 kind：**不能执行命令、访问网络、发邮件**。需要外部动作时：检测交给 `shell`/`web` 探针，执行交给 `sendPrompt` 唤醒会话 agent（agent 可用 bash/邮件等能力）。
 - `sendPrompt` **不会 resume 会话**：目标会话没有活动 agent 时投递失败，只写宿主日志；执行记录仍可能显示 `executed`（`detail.prompts` 是动作产出条数，不代表送达）。投递类任务上线前用 `trigger_record_list` 核对。
 
-## 外部通知（邮件）的标准模式
+## 外部通知（邮件）标准模式
 
-`web`/`shell` 探针检测变化 → `setVar` 写状态 → `variable`/`event` 触发 → `sendPrompt` 唤醒 agent，由 agent 用 `dsh-mail` 等能力发信。这条链依赖会话在线；离线时该次投递失败（见上）。
+`web`/`shell` 检测 → `setVar` → `variable`/`event` → `sendPrompt` 唤醒 agent（dsh-mail 等）发信。依赖会话在线，离线投递失败。
 
 ## sendPrompt
 
@@ -37,6 +37,7 @@
 ## sendEvent / 变量 / 池
 
 - `sendEvent`：裸名 = 任务作用域；`global/…` 必须以 `scope:"global"` 建任务并授权；事件名规则见 `trigger_help("event")`；
+- `sendHostEvent`：显式发宿主事件 `dsh-trigger.out/<name>`；第二参数可省，字符串按 JSON 解析；外部插件按同名事件订阅；
 - `setVar`：值只允许标量，`null` = 删除；本动作内可读回新值（read-your-writes），整轮成功后统一提交并派发 `var:` 事件；
 - `sentEventPool`：从事件池随机发 `count` 条（缺省 1）；空池/池不存在返回 0 条，不报错。
 
@@ -83,5 +84,3 @@ x = readKey("weather.last", 0)   // filter/action 都可读；缺失返回 defau
 - 未初始化的变量参与比较/算术 → None；计数类先 `trigger_var op=set` 初始化；
 - `actions` 为空 / 不写：任务会正常触发但没有效果（创建结果里有 `warnings` 提示）；
 - 动作顺序影响结果：先 `setVar` 再 `sendPrompt`，模板里才能读到新值。
-
-相关：`expressions`（语法/函数）、`scopes`（变量规则）、`trigger_pool` 工具。

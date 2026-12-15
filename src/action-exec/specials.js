@@ -1,15 +1,23 @@
 /**
- * B14 特殊函数实现：`sendEvent` / `sentEventPool` / `sendPrompt`。
+ * B14 特殊函数实现：`sendEvent` / `sendHostEvent` / `sentEventPool` / `sendPrompt`。
  *
- * 这些函数只把副作用（事件全名、渲染后的提示词）追加到当前求值上下文的
- * `events` / `prompts` 数组，不派发、不交付、不落盘（B15 负责）。
+ * 这些函数只把副作用（内部事件、宿主事件、渲染后的提示词）追加到当前求值上下文的
+ * `events` / `hostEvents` / `prompts` 数组，不派发、不交付、不落盘（B15 负责）。
  */
 
-import { ERROR_CODE } from '../contracts/index.js';
+import {
+  ERROR_CODE,
+  INTEROP_EVENT_NAME_MAX,
+  INTEROP_HOST_EVENT_MAX_BYTES,
+  INTEROP_OUT_PREFIX,
+} from '../contracts/index.js';
 import { StoreError } from '../core/errors.js';
 
 /** `sentEventPool` 单次最多抽的事件数（运行期 clamp 上限）。 */
 export const MAX_EVENT_POOL_COUNT = 100;
+
+/** 出站宿主事件 data 的 JSON 字节上限。 */
+export const HOST_EVENT_DATA_MAX_BYTES = INTEROP_HOST_EVENT_MAX_BYTES;
 
 /**
  * 动作特殊函数的签名（仅 action 模式；供 B01 parser 生成 call 节点时校验）。
@@ -17,6 +25,7 @@ export const MAX_EVENT_POOL_COUNT = 100;
 export const SPECIAL_FUNCTION_SIGNATURES = Object.freeze({
   sendPrompt: { args: ['string'], modes: ['action'] },
   sendEvent: { args: ['string'], modes: ['action'] },
+  sendHostEvent: { args: ['string', 'any'], optional: 1, modes: ['action'] },
   sentEventPool: { args: ['string', 'number'], optional: 1, modes: ['action'] },
   storeKey: { args: ['string', 'any'], modes: ['action'] },
   readKey: { args: ['string', 'any'], optional: 1, modes: ['filter', 'action'] },
@@ -230,4 +239,90 @@ export function sendPrompt(deps, template) {
   }
   prompts.push(rendered);
   return rendered;
+}
+
+
+/**
+ * 校验并拼出出站宿主事件全名。
+ *
+ * @param {unknown} name
+ * @returns {string}
+ */
+export function normalizeHostEventName(name) {
+  if (typeof name !== 'string' || name.length === 0) {
+    throw invalidInput('sendHostEvent: name 必须是非空字符串');
+  }
+  if (name.length > INTEROP_EVENT_NAME_MAX) {
+    throw invalidInput(`sendHostEvent: name 不能超过 ${INTEROP_EVENT_NAME_MAX} 字符`);
+  }
+  if (name.includes('/')) {
+    throw invalidInput(`sendHostEvent: name 不能包含 "/": ${name}`);
+  }
+  if (name.startsWith('var:')) {
+    throw invalidInput(`sendHostEvent: name 不能以 var: 开头: ${name}`);
+  }
+  if (!isValidRemainder(name)) {
+    throw invalidInput(`sendHostEvent: 非法事件名: ${name}`);
+  }
+  return `${INTEROP_OUT_PREFIX}${name}`;
+}
+
+/**
+ * 解析出站 data。
+ *
+ * 表达式语言目前只有标量字面量；第二个参数是字符串时按 JSON 解析，
+ * 因此 `sendHostEvent("x", '{"ok":true}')` 可以发送对象。
+ *
+ * @param {unknown} data
+ * @param {boolean} hasData
+ * @returns {unknown}
+ */
+export function normalizeHostEventData(data, hasData) {
+  if (!hasData) {
+    return undefined;
+  }
+  let value = data;
+  if (typeof data === 'string') {
+    try {
+      value = JSON.parse(data);
+    } catch (error) {
+      throw invalidInput(
+        `sendHostEvent: data 字符串必须是合法 JSON（${error instanceof Error ? error.message : String(error)}）`,
+      );
+    }
+  }
+  let json;
+  try {
+    json = JSON.stringify(value);
+  } catch (error) {
+    throw invalidInput(
+      `sendHostEvent: data 无法 JSON 序列化（${error instanceof Error ? error.message : String(error)}）`,
+    );
+  }
+  if (json === undefined) {
+    throw invalidInput('sendHostEvent: data 无法 JSON 序列化');
+  }
+  if (Buffer.byteLength(json, 'utf8') > HOST_EVENT_DATA_MAX_BYTES) {
+    throw invalidInput(`sendHostEvent: data 超过 ${HOST_EVENT_DATA_MAX_BYTES} 字节`);
+  }
+  return value;
+}
+
+/**
+ * `sendHostEvent(name, data?)`：把出站宿主事件收集到本轮副作用，不立即发送。
+ *
+ * @param {{ hostEvents: Array<{ name: string, data: unknown }> }} deps
+ * @param {unknown} name
+ * @param {unknown} [data]
+ * @param {boolean} [hasData]
+ * @returns {string | null}
+ */
+export function sendHostEvent(deps, name, data, hasData = false) {
+  if (name === undefined || name === null) {
+    return null;
+  }
+  const fullName = normalizeHostEventName(name);
+  const payload = normalizeHostEventData(data, hasData);
+  deps.hostEvents.push({ name: fullName, data: payload });
+  return fullName;
 }

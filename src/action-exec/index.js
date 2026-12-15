@@ -247,7 +247,7 @@ export function createActionExecutor(options = {}) {
    * @returns {import('../contracts/index.js').ActionRunResult}
    */
   function runAction(compiledAction, contextOptions) {
-    const { context, changes, keyChanges, events, prompts } = createContext(contextOptions);
+    const { context, changes, keyChanges, events, prompts, hostEvents } = createContext(contextOptions);
     const value = expressionEngine.evaluate(compiledAction, context);
     return {
       value: /** @type {import('../contracts/index.js').VarValue | undefined} */ (value),
@@ -255,6 +255,7 @@ export function createActionExecutor(options = {}) {
       keyChanges,
       events,
       prompts,
+      hostEvents,
     };
   }
 

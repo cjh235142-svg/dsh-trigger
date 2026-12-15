@@ -56,6 +56,7 @@ export function makeHost(overrides = {}) {
   const flushes = []
   const onCalls = []
   const offCalls = []
+  const provided = []
   const agent = {
     session: { id: 'sess-1' },
     followup(message) {
@@ -84,6 +85,10 @@ export function makeHost(overrides = {}) {
     tools: {
       register: (definition) => definition,
     },
+    provide: (name, value) => {
+      provided.push({ name, value })
+      return () => {}
+    },
     on: (event, handler) => {
       onCalls.push({ event, handler })
       let active = true
@@ -105,6 +110,7 @@ export function makeHost(overrides = {}) {
     flushes,
     onCalls,
     offCalls,
+    provided,
     logger,
     entries,
     warnings,
@@ -273,6 +279,9 @@ export function makeFakeModules(overrides = {}) {
       log.push('tools.register')
     },
   })
+  const interop = fake('interop', {
+    api: { apiVersion: 1 },
+  })
 
   /** @type {Record<string, any>[]} */
   const timeTriggers = [
@@ -394,6 +403,11 @@ export function makeFakeModules(overrides = {}) {
       factoryOptions.createTools = options
       return tools
     },
+    createInterop(options) {
+      log.push('createInterop')
+      factoryOptions.createInterop = options
+      return interop
+    },
   }
 
   return {
@@ -405,6 +419,7 @@ export function makeFakeModules(overrides = {}) {
     registeredTriggers,
     posted,
     changeListeners,
+    interop,
     timeTriggers,
     eventTriggers,
     keywordTrigger,

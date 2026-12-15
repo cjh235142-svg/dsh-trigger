@@ -718,6 +718,7 @@ export function makeDispatcher(overrides = {}) {
     logger: overrides.logger ?? log.logger,
     ...(overrides.maxRounds === undefined ? {} : { maxRounds: overrides.maxRounds }),
     ...(overrides.onRecord === undefined ? {} : { onRecord: overrides.onRecord }),
+    ...(overrides.emitHostEvent === undefined ? {} : { emitHostEvent: overrides.emitHostEvent }),
   })
 
   return {

@@ -10,9 +10,14 @@
  * - 不转发 `session/created`：创建时该会话还没有任务注册监听，没有消费者。
  */
 
+import {
+  INTEROP_EVENT_NAME_MAX,
+  INTEROP_IN_EVENT,
+  INTEROP_IN_PREFIX,
+} from '../contracts/index.js';
+import { isValidNameSegment } from '../core/scoped-ref.js';
 import { expandTriggerEventName } from '../task-model/index.js';
-
-const HOST_NAME_PATTERN = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$/;
+import { eventVarsOf } from './event-vars.js';
 
 /**
  * 内置支持列表（只在这里加/改）。
@@ -25,6 +30,19 @@ const HOST_NAME_PATTERN = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$/;
 export const SYSTEM_EVENTS = Object.freeze([
   Object.freeze({ host: 'session/disposed', scope: 'session', name: 'session.stopped' }),
   Object.freeze({ host: 'agent/error', scope: 'session', name: 'agent.error' }),
+]);
+
+/**
+ * 动态控制事件：固定宿主事件 → 由 payload.name 决定目标事件名。
+ *
+ * 与 SYSTEM_EVENTS 分开，因为它们的 fire 逻辑不同：
+ * - SYSTEM_EVENTS 目标名固定；
+ * - CONTROL_EVENTS 目标名 = prefix + payload.name。
+ *
+ * @type {ReadonlyArray<Readonly<{ host: string, prefix: string }>>}
+ */
+export const CONTROL_EVENTS = Object.freeze([
+  Object.freeze({ host: INTEROP_IN_EVENT, prefix: INTEROP_IN_PREFIX }),
 ]);
 
 /**
@@ -61,6 +79,34 @@ export function systemEventFullName(entry, sessionId) {
     return `sys/${entry.name}`;
   }
   return sessionId === null ? null : `${sessionId}/${entry.name}`;
+}
+
+/**
+ * 控制事件的目标全名。
+ *
+ * @param {{ prefix: string }} control
+ * @param {string} name
+ * @returns {string}
+ */
+export function controlEventFullName(control, name) {
+  return `${control.prefix}${name}`;
+}
+
+/**
+ * 入站事件裸名是否合法。
+ *
+ * @param {unknown} name
+ * @returns {boolean}
+ */
+export function isValidControlEventName(name) {
+  return (
+    typeof name === 'string'
+    && name.length > 0
+    && name.length <= INTEROP_EVENT_NAME_MAX
+    && !name.includes('/')
+    && !name.startsWith('var:')
+    && isValidNameSegment(name)
+  );
 }
 
 /**
@@ -124,6 +170,34 @@ export function taskListensToSystemEvent(task, entry) {
 }
 
 /**
+ * 任务是否监听某个控制事件下的目标事件。
+ *
+ * 任务的事件名会先按任务 scope 展开；只要任一完整名以 control.prefix 开头即命中。
+ *
+ * @param {object} task
+ * @param {{ prefix: string }} control
+ * @returns {boolean}
+ */
+export function taskListensToControlEvent(task, control) {
+  const events = task?.config?.triggerEvents;
+  if (!Array.isArray(events)) {
+    return false;
+  }
+  const sessionId = task?.sessionId ?? null;
+  for (const name of events) {
+    try {
+      const full = expandTriggerEventName(sessionId, name);
+      if (full.startsWith(control.prefix)) {
+        return true;
+      }
+    } catch {
+      // 非法配置由创建/加载期校验；这里只跳过。
+    }
+  }
+  return false;
+}
+
+/**
  * 构造宿主事件中心：按引用计数订阅 `hostEvents`，把宿主事件转发成触发消息。
  *
  * @param {{
@@ -142,6 +216,10 @@ export function createHostEventHub(options) {
   const entries = options.entries ?? SYSTEM_EVENTS;
   if (!Array.isArray(entries)) {
     throw new TypeError('createHostEventHub: entries 必须是数组');
+  }
+  const controls = options.controls ?? CONTROL_EVENTS;
+  if (!Array.isArray(controls)) {
+    throw new TypeError('createHostEventHub: controls 必须是数组');
   }
   const logger = /** @type {object} */ (options.logger ?? {});
 
@@ -198,28 +276,73 @@ export function createHostEventHub(options) {
   }
 
   /**
+   * 控制事件：payload.name → `prefix + name`，payload.data → event.*。
+   *
+   * @param {{ host: string, prefix: string }} control
+   * @param {any} ctx
+   * @param {unknown} payload
+   */
+  function fireControl(control, ctx, payload) {
+    try {
+      if (!isPlainObject(payload)) {
+        warn(control.host, '入站 payload 必须是对象，丢弃');
+        return;
+      }
+      if (!isValidControlEventName(payload.name)) {
+        warn(control.host, `入站 name 非法或缺失，丢弃（${String(payload.name)}）`);
+        return;
+      }
+      let vars;
+      try {
+        vars = eventVarsOf(payload.data);
+      } catch (error) {
+        warn(control.host, '入站 payload.data 非法，丢弃', error);
+        return;
+      }
+      const message = {
+        opt: 'trigger',
+        eventName: controlEventFullName(control, payload.name),
+        sessionId: null,
+        taskVersion: null,
+        triggerUtcTime: ctx.clock.now(),
+        isSingleTask: false,
+        isDelayWake: false,
+      };
+      if (vars !== null) {
+        message.vars = vars;
+      }
+      ctx.sendTrigger(message);
+    } catch (error) {
+      logError(control.host, '投递入站事件失败', error);
+    }
+  }
+
+  /**
    * 确保某宿主事件已订阅；第一个监听者出现时订阅一次。
    *
    * @param {{ host: string, scope: 'session' | 'sys', name: string }} entry
    * @param {any} ctx
    * @returns {((payload: unknown) => void) | null}
    */
-  function subscribeEntry(entry, ctx) {
-    const current = subscriptions.get(entry.host);
+  function subscribeEntry(entry, ctx, control = null) {
+    const host = control === null ? entry.host : control.host;
+    const current = subscriptions.get(host);
     if (current) {
       current.count += 1;
       current.ctx = ctx;
       return null;
     }
     const record = { count: 1, unsubscribe: null, ctx };
-    subscriptions.set(entry.host, record);
-    const handler = (payload) => fire(entry, record.ctx, payload);
+    subscriptions.set(host, record);
+    const handler = control === null
+      ? (payload) => fire(entry, record.ctx, payload)
+      : (payload) => fireControl(control, record.ctx, payload);
     try {
-      const unsubscribe = hostEvents.subscribe(entry.host, handler);
+      const unsubscribe = hostEvents.subscribe(host, handler);
       record.unsubscribe = typeof unsubscribe === 'function' ? unsubscribe : null;
     } catch (error) {
-      subscriptions.delete(entry.host);
-      warn(entry.host, '订阅宿主事件失败', error);
+      subscriptions.delete(host);
+      warn(host, '订阅宿主事件失败', error);
     }
     return handler;
   }
@@ -236,16 +359,30 @@ export function createHostEventHub(options) {
     if (typeof taskId !== 'string' || taskId.length === 0 || taskHosts.has(taskId)) {
       return;
     }
-    const hosts = [];
+    const hosts = new Set();
+    const subscribed = new Set();
     for (const entry of entries) {
       if (!taskListensToSystemEvent(task, entry)) {
         continue;
       }
-      subscribeEntry(entry, ctx);
-      hosts.push(entry.host);
+      if (!subscribed.has(entry.host)) {
+        subscribeEntry(entry, ctx);
+        subscribed.add(entry.host);
+      }
+      hosts.add(entry.host);
     }
-    if (hosts.length > 0) {
-      taskHosts.set(taskId, hosts);
+    for (const control of controls) {
+      if (!taskListensToControlEvent(task, control)) {
+        continue;
+      }
+      if (!subscribed.has(control.host)) {
+        subscribeEntry(control, ctx, control);
+        subscribed.add(control.host);
+      }
+      hosts.add(control.host);
+    }
+    if (hosts.size > 0) {
+      taskHosts.set(taskId, [...hosts]);
     }
   }
 

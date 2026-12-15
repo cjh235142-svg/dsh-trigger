@@ -22,7 +22,7 @@ import {
 } from '../key-store/keys.js';
 import { MAX_KEYS } from '../key-store/replay.js';
 import { FILTER_SPECIAL_FUNCTIONS, isSpecialFunction, normalizeLogger } from './functions.js';
-import { sendEvent, sendPrompt, sentEventPool } from './specials.js';
+import { sendEvent, sendHostEvent, sendPrompt, sentEventPool } from './specials.js';
 import { TIME_SNAPSHOT_FIELDS } from './snapshot.js';
 
 const TASK_FIELD_NAMES = new Set(['taskId', 'sessionId', 'taskName', 'triggerEvent']);
@@ -97,6 +97,7 @@ function asVarValue(value) {
  *   changes: Map<string, import('../contracts/index.js').VarValue>,
  *   events: string[],
  *   prompts: string[],
+ *   hostEvents: Array<{ name: string, data: unknown }>,
  * }}
  */
 export function createEvalContext(options = {}) {
@@ -164,6 +165,8 @@ export function createEvalContext(options = {}) {
   const events = [];
   /** @type {string[]} */
   const prompts = [];
+  /** @type {Array<{ name: string, data: unknown }>} */
+  const hostEvents = [];
 
   /**
    * 任务作用域只读层（触发期 vars / 任务字段 / 任务状态）。
@@ -363,6 +366,8 @@ export function createEvalContext(options = {}) {
     switch (name) {
       case 'sendEvent':
         return sendEvent(deps, list[0]);
+      case 'sendHostEvent':
+        return sendHostEvent({ hostEvents }, list[0], list[1], list.length > 1);
       case 'sentEventPool':
         return sentEventPool(deps, list[0], list[1]);
       case 'sendPrompt':
@@ -384,5 +389,5 @@ export function createEvalContext(options = {}) {
     isFilterSpecial: (name) => FILTER_SPECIAL_SET.has(name),
   };
 
-  return { context, changes, keyChanges, events, prompts };
+  return { context, changes, keyChanges, events, prompts, hostEvents };
 }

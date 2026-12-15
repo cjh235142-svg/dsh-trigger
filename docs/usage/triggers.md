@@ -103,6 +103,21 @@
 - 任意类型的任务都可以通过任务级 `events` 字段监听事件（不限于 `type:"event"`）。
 - 事件只做反查分发，没有定时槽；`nextAt` 恒为 `null`。
 
+### 插件间事件
+
+其他 Host 插件通过固定控制事件向 dsh-trigger 发事件：
+
+```js
+ctx.emit('dsh-trigger.in', {
+  name: 'deploy.done',
+  data: { ok: true },
+})
+```
+
+任务监听 `dsh-trigger.in/deploy.done`（点分前缀仍可用：监听 `dsh-trigger.in/deploy` 会收到 `.done`）。`data` 的顶层标量会变成只读变量 `event.*`，完整数据在 `event.json`。
+
+任务动作表达式可用 `sendHostEvent("deploy.done", data?)` 向外部插件发 `dsh-trigger.out/deploy.done`；不调用就不会发，dsh-trigger 不订阅 `dsh-trigger.out/*`，不会回灌。
+
 ## `variable`
 
 ```jsonc

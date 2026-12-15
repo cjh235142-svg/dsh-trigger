@@ -6,7 +6,7 @@ DeepSeek Harness（DSH）的**任务式触发器** Host 插件：在后台按时
 
 > "发提示词（提醒）"的投递目标是**任务所属会话**：会话里的 agent 会收到一条 user 消息并当作新输入处理，用户在 Web 聊天界面也能看到；它不是邮箱/手机/系统推送（需要外部通知请配合邮件/Talk 桥或让动作调用相应工具）。
 
-当前版本 **0.3.8**（重写版）。与旧 0.6.2 不兼容：旧 `~/.dsh/storages/trigger.json` 不会被迁移。
+当前版本 **0.4.0**（重写版）。与旧 0.6.2 不兼容：旧 `~/.dsh/storages/trigger.json` 不会被迁移。
 
 > 内置的 `schedule_*` 只能"到点给会话发一条提示词"。本项目是完整的后台自动化引擎：多种触发方式 + 过滤 + 动作链 + 变量/池 + 探针。
 
@@ -33,7 +33,7 @@ DeepSeek Harness（DSH）的**任务式触发器** Host 插件：在后台按时
 | `shell` | 轮询 shell 命令（bwrap 只读沙箱 + 命令白名单；**Windows 不支持**，见下） |
 | `web` | 轮询 http(s) URL（公网 GET + URL 白名单 + SSRF 防护） |
 
-动作按顺序执行：`sendPrompt`（发提示词，全局任务不支持）、`sendEvent`、`sentEventPool`（随机发事件）、`setVar`（写变量）、`expression`（自定义表达式）。
+动作按顺序执行：`sendPrompt`（发提示词，全局任务不支持）、`sendEvent`、`sentEventPool`（随机发事件）、`setVar`（写变量）、`expression`（自定义表达式）；表达式还可调用 `sendHostEvent` 显式发宿主事件给其他插件。
 
 其它：
 - **作用域**：当前会话 / `global` / 指定会话 id；跨作用域读写需要用户授权。
@@ -41,6 +41,7 @@ DeepSeek Harness（DSH）的**任务式触发器** Host 插件：在后台按时
 - **持久 KV**：变量仍是内存态；需要跨重启保留时显式 `storeKey(key, value)` / `readKey(key, default?)`，与变量表独立。
 - **内容池**：提示词池（模板里 `promptPool("池名")` 抽取）与事件池，支持权重。
 - **执行记录**：每次触发是否执行/跳过/延迟及原因、错误、投递正文；记录保留 30 天，任务状态保留 7 天。
+- **插件联动**：其他 Host 插件用 `ctx.emit('dsh-trigger.in', { name, data })` 发事件；任务用 `sendHostEvent(name, data?)` 发 `dsh-trigger.out/<name>`；只读 Service `ctx.dshTrigger` 提供变量/KV 查询。详见 [插件联动接口设计](docs/backend/插件联动接口设计.md)。
 
 ## 探针与安全模型
 
