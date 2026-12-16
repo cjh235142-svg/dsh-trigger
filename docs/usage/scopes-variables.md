@@ -94,6 +94,7 @@ x = readKey("weather.last", 0)      // filter/action 都可读；缺失返回 de
 
 - 模型工具 `trigger_kv`：`op=list`（只回 key、类型、时间和 200 字符预览）、`op=get`（完整值）、`op=set`（写入；`value:null` 删除）；
 - Web 全局页「键值」tab 看/改 global KV；会话面板「键值」页看本会话 KV（global 行只读标记）；
+- 任务配置的动作编辑器有「写 KV」动作：填 key + 值表达式，保存后等价 `storeKey("key", <表达式>)`；key 输入框会建议当前作用域已有的 key，也可直接输入新 key；
 - 工具/页面写入同样走 `kv.set` 命令，串行提交、不触发任何触发器事件；KV 页面不自动刷新。
 
 ## 变量变更事件与 `variable` 触发器

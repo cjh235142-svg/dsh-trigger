@@ -632,6 +632,8 @@ export function TriggerConfigDialog({
         <ActionEditorDialog
           actions={form.actions}
           scope={targetScope}
+          sessionId={targetSessionId}
+          remote={remote}
           taskLabel={taskLabel}
           sessionLabel={sessionLabel}
           t={t}

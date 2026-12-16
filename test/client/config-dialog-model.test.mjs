@@ -244,6 +244,10 @@ test('the action box shows Host-style statements (no JSON input)', async () => {
   assert.equal(actionsText([{ kind: 'sendPrompt', prompt: 'hi "there"' }]), 'sendPrompt("hi \\"there\\"")')
   // 跨作用域目标按 Host 语法渲染。
   assert.equal(actionsText([{ kind: 'setVar', name: 'global/x', expression: '1' }]), '${global/x} = 1')
+  assert.equal(
+    actionsText([{ kind: 'storeKey', key: 'weather.last', expression: '23.5' }]),
+    'storeKey("weather.last", 23.5)',
+  )
   // 单条 expression 动作原样展示；空列表为空串。
   assert.equal(actionsText([{ kind: 'expression', source: 'sendPrompt("hi")' }]), 'sendPrompt("hi")')
   assert.equal(actionsText([]), '')

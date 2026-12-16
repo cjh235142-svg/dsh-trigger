@@ -313,6 +313,7 @@ test('action drafts round-trip through serializeActions', () => {
       sendEvent: { ...draft, event: 'evt' },
       sentEventPool: { ...draft, pool: 'p' },
       setVar: { ...draft, name: 'flag', expression: '1' },
+      storeKey: { ...draft, key: 'weather.last', expression: '1' },
       expression: { ...draft, source: 'true' },
     }[kind]
     assert.equal(serializeActions([filled]).length, 1, `${kind} filled draft must serialize`)

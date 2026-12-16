@@ -387,6 +387,11 @@ function actionExpression(action) {
         : (name.includes('/') ? '${' + name + '}' : name)
       return `${target} = ${expression === '' ? '<表达式>' : expression}`
     }
+    case 'storeKey': {
+      const key = typeof action.key === 'string' ? action.key.trim() : ''
+      const expression = typeof action.expression === 'string' ? action.expression : ''
+      return `storeKey(${JSON.stringify(key)}, ${expression === '' ? '<表达式>' : expression})`
+    }
     case 'expression':
       return typeof action.source === 'string' ? action.source : ''
     default:

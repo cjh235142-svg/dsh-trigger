@@ -957,7 +957,10 @@ test('confirmTarget localizes global and session targets', () => {
 
 test('the trigger/action kind tables match the contract', () => {
   assert.deepEqual([...TRIGGER_TYPES], ['at', 'after', 'periodic', 'cron', 'event', 'variable', 'keyword', 'shell', 'web'])
-  assert.deepEqual([...ACTION_KINDS], ['sendPrompt', 'sendEvent', 'sentEventPool', 'setVar', 'expression'])
+  assert.deepEqual(
+    [...ACTION_KINDS],
+    ['sendPrompt', 'sendEvent', 'sentEventPool', 'setVar', 'storeKey', 'expression'],
+  )
 })
 
 test('defaultAction produces editable drafts for all five action kinds', () => {
@@ -965,6 +968,7 @@ test('defaultAction produces editable drafts for all five action kinds', () => {
   assert.deepEqual(defaultAction('sendEvent'), { kind: 'sendEvent', event: '' })
   assert.deepEqual(defaultAction('sentEventPool'), { kind: 'sentEventPool', pool: '', count: '' })
   assert.deepEqual(defaultAction('setVar'), { kind: 'setVar', name: '', expression: '' })
+  assert.deepEqual(defaultAction('storeKey'), { kind: 'storeKey', key: '', expression: '' })
   assert.deepEqual(defaultAction('expression'), { kind: 'expression', source: '' })
   assert.deepEqual(defaultAction('nope'), { kind: 'sendPrompt', prompt: '' })
 })
@@ -1003,6 +1007,8 @@ test('serializeActions trims and validates every action shape', () => {
     { kind: 'sentEventPool', pool: ' pool ', count: '2' },
     { kind: 'sentEventPool', pool: ' pool2 ', count: '' },
     { kind: 'setVar', name: ' flag ', expression: '1 + 1' },
+    { kind: 'storeKey', key: 'weather.last', expression: '23.5' },
+    { kind: 'storeKey', key: 'weather-last', expression: '1' },
     { kind: 'expression', source: ' sendPrompt("x") ' },
     { kind: 'setVar', name: '', expression: '1' },
     null,
@@ -1012,6 +1018,7 @@ test('serializeActions trims and validates every action shape', () => {
     { kind: 'sentEventPool', pool: 'pool', count: 2 },
     { kind: 'sentEventPool', pool: 'pool2' },
     { kind: 'setVar', name: 'flag', expression: '1 + 1' },
+    { kind: 'expression', source: 'storeKey("weather.last", 23.5)' },
     { kind: 'expression', source: ' sendPrompt("x") ' },
   ])
 })

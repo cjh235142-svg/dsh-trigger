@@ -16,8 +16,11 @@ import {
 
 const t = makeT()
 
-test('visual action editor kinds cover the four sugar kinds plus expression', () => {
-  assert.deepEqual([...ACTION_EDITOR_KINDS], ['sendEvent', 'sendPrompt', 'sentEventPool', 'setVar', 'expression'])
+test('visual action editor kinds cover the sugar kinds plus expression', () => {
+  assert.deepEqual(
+    [...ACTION_EDITOR_KINDS],
+    ['sendEvent', 'sendPrompt', 'sentEventPool', 'setVar', 'storeKey', 'expression'],
+  )
 })
 
 test('draft round-trips every action kind', () => {
@@ -26,6 +29,7 @@ test('draft round-trips every action kind', () => {
     { kind: 'sendPrompt', prompt: 'hello\nworld' },
     { kind: 'sentEventPool', pool: 'news', count: 2 },
     { kind: 'setVar', name: 'mood', expression: '"happy"' },
+    { kind: 'storeKey', key: 'weather.last', expression: '23.5' },
     { kind: 'expression', source: 'sendEvent("x")' },
   ]
   for (const action of actions) {
@@ -36,6 +40,7 @@ test('draft round-trips every action kind', () => {
       pool: action.pool ?? '',
       count: action.count === undefined ? '' : String(action.count),
       name: action.name ?? '',
+      key: action.key ?? '',
       expression: action.expression ?? '',
       source: action.source ?? '',
     })
@@ -74,6 +79,22 @@ test('actionFromDraft validates each kind', () => {
     { ok: true, action: { kind: 'setVar', name: 'mood', expression: '"x"' } },
   )
   assert.deepEqual(actionFromDraft(emptyActionDraft('setVar')), { ok: false, errorKey: 'actionEditor.varRequired' })
+  assert.deepEqual(
+    actionFromDraft({ ...emptyActionDraft('storeKey'), key: 'weather.last', expression: '23.5' }),
+    { ok: true, action: { kind: 'storeKey', key: 'weather.last', expression: '23.5' } },
+  )
+  assert.deepEqual(
+    actionFromDraft({ ...emptyActionDraft('storeKey'), key: 'weather-last', expression: '1' }),
+    { ok: false, errorKey: 'actionEditor.kvKeyInvalid' },
+  )
+  assert.deepEqual(
+    actionFromDraft({ ...emptyActionDraft('storeKey'), key: 'weather.last' }),
+    { ok: false, errorKey: 'actionEditor.kvExpressionRequired' },
+  )
+  assert.deepEqual(
+    actionFromDraft({ ...emptyActionDraft('storeKey'), key: 'weather.last', expression: '1; 2' }),
+    { ok: false, errorKey: 'actionEditor.kvExpressionInvalid' },
+  )
   // Bare identifier expression would be a no-op: rejected like the raw box.
   assert.deepEqual(
     actionFromDraft({ ...emptyActionDraft('expression'), source: 'hello' }),
@@ -93,6 +114,7 @@ test('summarizeAction renders aligned label/value pairs', () => {
   assert.equal(summarizeAction({ kind: 'sendPrompt', prompt: 'hello world' }, t).value, 'hello world')
   assert.equal(summarizeAction({ kind: 'sentEventPool', pool: 'p', count: 2 }, t).value, 'p × 2')
   assert.equal(summarizeAction({ kind: 'setVar', name: 'x', expression: '1' }, t).value, 'x = 1')
+  assert.equal(summarizeAction({ kind: 'storeKey', key: 'weather.last', expression: '23.5' }, t).value, 'weather.last = 23.5')
   assert.equal(summarizeAction({ kind: 'expression', source: 'sendEvent("x")' }, t).value, 'sendEvent("x")')
   // Long values are truncated with an ellipsis for the one-line list.
   assert.equal(summarizeAction({ kind: 'sendEvent', event: 'x'.repeat(100) }, t).value.length, 72)

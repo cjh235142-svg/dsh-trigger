@@ -12,7 +12,7 @@
  * @module dsh-trigger/client/tasks/ActionEditorDialog
  */
 
-import { useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 
 import {
   ACTION_EDITOR_KINDS,
@@ -38,6 +38,8 @@ import {
  *   scope: 'global' | 'session',
  *   taskLabel: string,
  *   sessionLabel: string | null,
+ *   remote?: Record<string, (request?: any) => Promise<any>>,
+ *   sessionId?: string | null,
  *   t: (key: string, params?: Record<string, unknown>) => string,
  *   onClose: () => void,
  *   onSave: (actions: Array<Record<string, any>>) => void,
@@ -48,6 +50,8 @@ export function ActionEditorDialog({
   scope,
   taskLabel,
   sessionLabel = null,
+  remote = undefined,
+  sessionId = null,
   t,
   onClose,
   onSave,
@@ -56,6 +60,30 @@ export function ActionEditorDialog({
   const [draft, setDraft] = useState(() => emptyActionDraft('sendEvent'))
   const [editingIndex, setEditingIndex] = useState(null)
   const [errorKey, setErrorKey] = useState(null)
+  const [kvKeys, setKvKeys] = useState([])
+  const kvListId = `${useId()}-kv-keys`
+
+  // 已有 KV key 只作输入建议：当前作用域可写的 key（会话页=本会话，全局页=global）。
+  useEffect(() => {
+    if (remote === undefined || remote === null || typeof remote.kv !== 'function') return undefined
+    const request = scope === 'session' && typeof sessionId === 'string' && sessionId !== ''
+      ? { scope: 'session', sessionId }
+      : { scope: 'global' }
+    let cancelled = false
+    remote.kv(request).then(
+      (result) => {
+        if (cancelled) return
+        const items = Array.isArray(result?.items) ? result.items : []
+        setKvKeys(items.filter((item) => item.scope === scope).map((item) => item.key))
+      },
+      () => {
+        // 建议列表加载失败不影响手输 key。
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [remote, scope, sessionId])
 
   const context = t('config.contextLine', {
     name: taskLabel,
@@ -131,7 +159,7 @@ export function ActionEditorDialog({
 
   /** @param {Record<string, any>} value */
   function hasDraftInput(value) {
-    return ['event', 'prompt', 'pool', 'name', 'expression', 'source']
+    return ['event', 'prompt', 'pool', 'name', 'key', 'expression', 'source']
       .some((key) => typeof value[key] === 'string' && value[key].trim() !== '')
       || (typeof value.count === 'string' && value.count.trim() !== '')
   }
@@ -255,6 +283,39 @@ export function ActionEditorDialog({
                   id="dsh-trigger-action-expression"
                   rows={2}
                   value={draft.expression}
+                  onChange={(event) => updateDraft({ expression: event.target.value })}
+                />
+              </Field>
+            </div>
+          ) : null}
+
+          {draft.kind === 'storeKey' ? (
+            <div className="dsh-trigger-form-row">
+              <Field
+                label={t('field.actionKvKey')}
+                htmlFor="dsh-trigger-action-kv-key"
+                hint={t('actionEditor.kvKeyHint')}
+              >
+                <Input
+                  id="dsh-trigger-action-kv-key"
+                  list={kvListId}
+                  value={draft.key ?? ''}
+                  placeholder={t('actionEditor.kvKeyPlaceholder')}
+                  onChange={(event) => updateDraft({ key: event.target.value })}
+                />
+                <datalist id={kvListId}>
+                  {kvKeys.map((key) => <option key={key} value={key} />)}
+                </datalist>
+              </Field>
+              <Field
+                label={t('field.actionExpression')}
+                htmlFor="dsh-trigger-action-kv-expression"
+                hint={t('actionEditor.kvExpressionHint')}
+              >
+                <CodeInput
+                  id="dsh-trigger-action-kv-expression"
+                  rows={2}
+                  value={draft.expression ?? ''}
                   onChange={(event) => updateDraft({ expression: event.target.value })}
                 />
               </Field>

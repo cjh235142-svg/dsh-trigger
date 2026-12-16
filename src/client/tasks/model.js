@@ -51,12 +51,18 @@ export const TRIGGER_TYPES = Object.freeze([
   'web',
 ])
 
-/** Action-sugar kinds accepted by the frozen contract (§3.6). */
+/**
+ * Action-sugar kinds offered by the client visual editor.
+ *
+ * `storeKey` is client-side sugar: it serializes to an `expression` action
+ * (`storeKey("key", value)`) before it reaches the Host contract (§3.6).
+ */
 export const ACTION_KINDS = Object.freeze([
   'sendPrompt',
   'sendEvent',
   'sentEventPool',
   'setVar',
+  'storeKey',
   'expression',
 ])
 
@@ -210,6 +216,19 @@ function isValidVarName(value) {
 }
 
 /**
+ * KV key segment (B22): same grammar as a bare variable name, no scope prefix
+ * (the UI writes to the task's own scope), ≤128 UTF-8 bytes.
+ *
+ * @param {string} value
+ * @returns {boolean}
+ */
+export function isValidKvKey(value) {
+  if (typeof value !== 'string' || value === '' || value.length > 128) return false
+  if (value.includes('/')) return false
+  return isValidVarName(value)
+}
+
+/**
  * Assignment targets accept a bare variable name or `<scope>/<name>` (B01
  * renders the scoped form as `${scope/name}`); `:` is rejected.
  *
@@ -324,6 +343,8 @@ export function defaultAction(kind) {
       return { kind: 'sentEventPool', pool: '', count: '' }
     case 'setVar':
       return { kind: 'setVar', name: '', expression: '' }
+    case 'storeKey':
+      return { kind: 'storeKey', key: '', expression: '' }
     case 'expression':
       return { kind: 'expression', source: '' }
     case 'sendPrompt':
@@ -431,6 +452,17 @@ export function serializeActions(actions) {
         if (!isValidAssignTarget(name)) break
         if (typeof action.expression !== 'string' || text(action.expression) === '') break
         result.push({ kind: 'setVar', name, expression: action.expression })
+        break
+      }
+      case 'storeKey': {
+        // 客户端糖：Host 契约没有 storeKey kind，保存前展开成表达式动作。
+        const key = text(action.key)
+        if (!isValidKvKey(key)) break
+        if (typeof action.expression !== 'string' || text(action.expression) === '') break
+        result.push({
+          kind: 'expression',
+          source: `storeKey(${JSON.stringify(key)}, ${action.expression})`,
+        })
         break
       }
       case 'expression': {
@@ -1222,6 +1254,10 @@ export function validateAction(action) {
     }
     case 'setVar':
       return isValidAssignTarget(text(action.name))
+        && typeof action.expression === 'string'
+        && action.expression.trim() !== ''
+    case 'storeKey':
+      return isValidKvKey(text(action.key))
         && typeof action.expression === 'string'
         && action.expression.trim() !== ''
     case 'expression':

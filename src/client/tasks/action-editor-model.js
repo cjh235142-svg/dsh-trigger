@@ -14,14 +14,15 @@
  */
 
 import { parseActionsText } from './config-dialog-model.js'
-import { validateAction } from './model.js'
+import { isValidKvKey, validateAction } from './model.js'
 
-/** Picker order mirrors the visual design: event → prompt → pool → setVar → expression. */
+/** Picker order mirrors the visual design: event → prompt → pool → setVar → storeKey → expression. */
 export const ACTION_EDITOR_KINDS = Object.freeze([
   'sendEvent',
   'sendPrompt',
   'sentEventPool',
   'setVar',
+  'storeKey',
   'expression',
 ])
 
@@ -84,6 +85,7 @@ export function emptyActionDraft(kind = 'sendEvent') {
     pool: '',
     count: '',
     name: '',
+    key: '',
     expression: '',
     source: '',
   }
@@ -104,6 +106,7 @@ export function draftFromAction(action) {
     pool: rawText(source.pool),
     count: source.count === undefined || source.count === null ? '' : String(source.count),
     name: rawText(source.name),
+    key: rawText(source.key),
     expression: rawText(source.expression),
     source: rawText(source.source),
   }
@@ -149,6 +152,20 @@ export function actionFromDraft(draft) {
       if (!validateAction(action)) return { ok: false, errorKey: 'actionEditor.varInvalid' }
       return { ok: true, action }
     }
+    case 'storeKey': {
+      const key = text(draft.key)
+      const expression = rawText(draft.expression)
+      if (!isValidKvKey(key)) return { ok: false, errorKey: 'actionEditor.kvKeyInvalid' }
+      if (expression.trim() === '') {
+        return { ok: false, errorKey: 'actionEditor.kvExpressionRequired' }
+      }
+      // 展开后的语句就是保存的 wire 形状，先按同一套语法检查一遍。
+      const checked = parseActionsText(`storeKey(${JSON.stringify(key)}, ${expression})`)
+      if (checked.ok !== true) {
+        return { ok: false, errorKey: 'actionEditor.kvExpressionInvalid' }
+      }
+      return { ok: true, action: { kind, key, expression } }
+    }
     case 'expression': {
       const source = rawText(draft.source)
       const parsed = parseActionsText(source)
@@ -183,6 +200,8 @@ export function summarizeAction(action, t) {
       return { label, value: `${truncate(source.pool)}${source.count === undefined || source.count === null ? '' : ` × ${source.count}`}` }
     case 'setVar':
       return { label, value: truncate(`${rawText(source.name)} = ${rawText(source.expression)}`) }
+    case 'storeKey':
+      return { label, value: truncate(`${rawText(source.key)} = ${rawText(source.expression)}`) }
     default:
       return { label, value: truncate(source.source) }
   }
