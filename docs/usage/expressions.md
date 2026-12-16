@@ -137,7 +137,7 @@ isNone(probe.stdout) ? "no output" : trim(probe.stdout)
 |---|---|
 | `{ "kind":"sendPrompt", "prompt":"…" }` | `sendPrompt("…")` |
 | `{ "kind":"sendEvent", "event":"x" }` | `sendEvent("x")` |
-| `{ "kind":"expression", "source":"sendHostEvent(\"x\", \"{\\\"ok\\\":true}\")" }` | `sendHostEvent("x", '{"ok":true}')` |
+| `{ "kind":"expression", "source":"sendHostEvent(\"x\", \"hello\")" }` | `sendHostEvent("x", "hello")` |
 | `{ "kind":"sentEventPool", "pool":"p", "count":2 }` | `sentEventPool("p", 2)` |
 | `{ "kind":"setVar", "name":"flag", "expression":"1" }` | `flag = 1` |
 | `{ "kind":"expression", "source":"…" }` | 原样拼入 |

@@ -68,6 +68,27 @@ test('host-event: emit 抛错只 log，任务仍 ok', async () => {
   assert.equal(deps.log.errors().length >= 1, true);
 });
 
+test('host-event: 字符串 data 原样传给宿主监听器', async () => {
+  const calls = [];
+  const deps = makeDispatcher({
+    emitHostEvent: (name, data) => calls.push({ name, data }),
+  });
+  deps.taskStorage.add(makeTask({
+    action: () => ({
+      changes: new Map(),
+      events: [],
+      prompts: [],
+      hostEvents: [{ name: 'dsh-trigger.out/x', data: '{"ok":true}' }],
+    }),
+  }));
+
+  assert.equal(
+    await deps.dispatcher.handleTrigger(makeTriggerMessage({ taskId: 'task-1', taskVersion: 1 })),
+    'ok',
+  );
+  assert.deepEqual(calls, [{ name: 'dsh-trigger.out/x', data: '{"ok":true}' }]);
+});
+
 test('host-event: 根事件候选拿到 vars；嵌套派生任务不拿', async () => {
   const deps = makeDispatcher();
   const vars = new Map([['event.ok', true]]);

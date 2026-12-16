@@ -37,7 +37,7 @@
 ## sendEvent / 变量 / 池
 
 - `sendEvent`：裸名 = 任务作用域；`global/…` 必须以 `scope:"global"` 建任务并授权；事件名规则见 `trigger_help("event")`；
-- `sendHostEvent`：显式发宿主事件 `dsh-trigger.out/<name>`；第二参数可省，字符串按 JSON 解析；外部插件按同名事件订阅；
+- `sendHostEvent`：显式发宿主事件 `dsh-trigger.out/<name>`；第二参数可省，原样发送（字符串不解析 JSON）；外部插件按同名事件订阅；
 - `setVar`：值只允许标量，`null` = 删除；本动作内可读回新值（read-your-writes），整轮成功后统一提交并派发 `var:` 事件；
 - `sentEventPool`：从事件池随机发 `count` 条（缺省 1）；空池/池不存在返回 0 条，不报错。
 

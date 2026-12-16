@@ -270,8 +270,8 @@ export function normalizeHostEventName(name) {
 /**
  * 解析出站 data。
  *
- * 表达式语言目前只有标量字面量；第二个参数是字符串时按 JSON 解析，
- * 因此 `sendHostEvent("x", '{"ok":true}')` 可以发送对象。
+ * data 原样发送；字符串不做 JSON 解析。需要结构化的调用方自行传 JSON 字符串，
+ * 由订阅端决定是否解析。
  *
  * @param {unknown} data
  * @param {boolean} hasData
@@ -281,19 +281,9 @@ export function normalizeHostEventData(data, hasData) {
   if (!hasData) {
     return undefined;
   }
-  let value = data;
-  if (typeof data === 'string') {
-    try {
-      value = JSON.parse(data);
-    } catch (error) {
-      throw invalidInput(
-        `sendHostEvent: data 字符串必须是合法 JSON（${error instanceof Error ? error.message : String(error)}）`,
-      );
-    }
-  }
   let json;
   try {
-    json = JSON.stringify(value);
+    json = JSON.stringify(data);
   } catch (error) {
     throw invalidInput(
       `sendHostEvent: data 无法 JSON 序列化（${error instanceof Error ? error.message : String(error)}）`,
@@ -305,7 +295,7 @@ export function normalizeHostEventData(data, hasData) {
   if (Buffer.byteLength(json, 'utf8') > HOST_EVENT_DATA_MAX_BYTES) {
     throw invalidInput(`sendHostEvent: data 超过 ${HOST_EVENT_DATA_MAX_BYTES} 字节`);
   }
-  return value;
+  return data;
 }
 
 /**

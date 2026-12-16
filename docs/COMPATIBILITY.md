@@ -16,7 +16,7 @@
 |---|---|---|
 | `0.2.2-rc.1` | ✅ **已验证**（开发基线） | 插件开发基线；全量测试 1984/1984。旧版自动清理逻辑在此线上未出问题，但升级到 0.3.0 前仍须先升级插件 |
 | `0.2.2-rc.5` | ✅ 预期兼容（未单独实机跑） | 同 0.2.2 线：`node >=24.9.0`；宿主依赖（cordis ~4.1.0 / schemastery ~3.19.0）与 rc.1 同大版本。升级后重跑 `npm run link-host-deps` + 重载插件即可 |
-| `0.3.0-rc.1` | ✅ **生产已验证（2026-12-14）**，插件必须 ≥0.3.2 | `engines.dsh` = `>=0.2.2-rc.1 <0.4.0`；0.4.0 全量测试 **2137/2137**、`npm run check` 通过；已在 `dsh-web`（0.3.0-rc.1）实机运行。**插件 0.3.1 及更早会清理会话任务，升级前务必先升级插件并备份** |
+| `0.3.0-rc.1` | ✅ **生产已验证（2026-12-14）**，插件必须 ≥0.3.2 | `engines.dsh` = `>=0.2.2-rc.1 <0.4.0`；0.4.0 全量测试 **2139/2139**、`npm run check` 通过；已在 `dsh-web`（0.3.0-rc.1）实机运行。**插件 0.3.1 及更早会清理会话任务，升级前务必先升级插件并备份** |
 | `0.2.3-alpha.4` | ⚠️ **插件 API 层兼容**，整机升级有前置条件 | 见下方"0.2.3-alpha 检查结果"；需 Node ≥24.22.3，未做 alpha 下浏览器 UI E2E |
 | 其他 `0.2.x`（0.2.0/0.2.1） | ❓ 未验证 | 未测试；按 0.2.2 线的宿主 API 推测大概率可用，使用前请自行跑测试/冒烟 |
 | 旧插件时代（dsh-trigger 0.6.2） | ❌ 数据不兼容 | 0.1.0 是重写版：旧 `~/.dsh/storages/trigger.json` 不迁移；旧版 skill/工具形态也不同 |
@@ -64,7 +64,7 @@
 安装内的宿主包（schemastery 3.20.0 / cordis 4.2.0 / dsh-home-paths·dsh-llm·dsh-tools·dsh-typert-protocol 0.3.0-rc.1），
 `import('./src/entry/index.js')` 冒烟后跑全量测试，结束后软链已还原；未改运行中的 dsh-web。
 
-**结论**：`2137/2137` 通过（0 失败 0 跳过）、`npm run check` 通过（0.4.0 新增插件联动：只读 Service、`dsh-trigger.in` 入站、`sendHostEvent` 出站）。0.3.0 删掉的符号一个都没用到：
+**结论**：`2139/2139` 通过（0 失败 0 跳过）、`npm run check` 通过（0.4.0 新增插件联动：只读 Service、`dsh-trigger.in` 入站、`sendHostEvent` 出站）。0.3.0 删掉的符号一个都没用到：
 `defineTool`、`dshHomePath`、`createUserMessage`、`RemoteError`/`TypertRemoteService` 在 0.3.0 根导出仍在；
 `ctx.clock`/`ctx.timer`（cordis-plugin-timer 1.3.0）不变；`ctx.tools.register(tool)` 在 0.3.0 已删除第二参数
 `options`，本插件只传一个参数（`src/tools/index.js`），无需改动。服务键 `agents`/`sessions`/`tools`/`typert`
@@ -89,7 +89,7 @@ Windows 上的行为差异：
 - **权限位**：`0700/0600` 在 Windows 无意义，文件继承用户配置目录 ACL（`%USERPROFILE%\.dsh\storages\dsh-trigger`），插件不额外做 ACL；
 - **持久性**：Windows 不支持目录 `fsync`，rename 后崩溃可能丢目录项（Linux 上会 fsync 目录）；单文件内容完整性保留，不会读到半截文件；
 - **瞬时占用**：杀毒/索引器占用文件时，rename/unlink/rm 会有限重试（3 次，25/50ms 退避），仍失败才报 `storage-error`；
-- **测试**：Windows checkout 的 CRLF 会让 help 文档体积多算约 790 字符，0.3.5 起在 `loadTopic` 读入时统一归一化为 LF，单篇/总量预算跨平台一致（用 CRLF checkout 模拟 `npm test` 验证）。Linux 全量 **2137/2137**；Windows 实机历史基线为 0.1.3 的 1967 用例 / **0 fail / 16 skip**（15 个 chmod 故障注入 + 1 个依赖 POSIX 错误码的目录 fsync 用例条件跳过）。Linux 上可用 `DSH_TEST_PLATFORM=win32 TZ=Asia/Shanghai npm test` 模拟平台分支。
+- **测试**：Windows checkout 的 CRLF 会让 help 文档体积多算约 790 字符，0.3.5 起在 `loadTopic` 读入时统一归一化为 LF，单篇/总量预算跨平台一致（用 CRLF checkout 模拟 `npm test` 验证）。Linux 全量 **2139/2139**；Windows 实机历史基线为 0.1.3 的 1967 用例 / **0 fail / 16 skip**（15 个 chmod 故障注入 + 1 个依赖 POSIX 错误码的目录 fsync 用例条件跳过）。Linux 上可用 `DSH_TEST_PLATFORM=win32 TZ=Asia/Shanghai npm test` 模拟平台分支。
 
 ## 升级 / 复验步骤
 

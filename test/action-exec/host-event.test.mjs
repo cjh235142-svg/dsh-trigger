@@ -28,7 +28,7 @@ test('sendHostEvent: 裸名拼 dsh-trigger.out/，收集到 hostEvents', () => {
   assert.deepEqual(result.events, []);
 });
 
-test('sendHostEvent: 第二个参数是 JSON 字符串时解析为对象', () => {
+test('sendHostEvent: 字符串原样发送，不解析 JSON', () => {
   const { executor, expressionEngine } = makeExecutor();
   const result = run(
     executor,
@@ -36,8 +36,14 @@ test('sendHostEvent: 第二个参数是 JSON 字符串时解析为对象', () =>
     `sendHostEvent("deploy.done", '{"ok":true,"id":"x"}')`,
   );
   assert.deepEqual(result.hostEvents, [
-    { name: 'dsh-trigger.out/deploy.done', data: { ok: true, id: 'x' } },
+    { name: 'dsh-trigger.out/deploy.done', data: '{"ok":true,"id":"x"}' },
   ]);
+});
+
+test('sendHostEvent: 普通字符串原样发送', () => {
+  const { executor, expressionEngine } = makeExecutor();
+  const result = run(executor, expressionEngine, 'sendHostEvent("x", "hello")');
+  assert.deepEqual(result.hostEvents, [{ name: 'dsh-trigger.out/x', data: 'hello' }]);
 });
 
 test('sendHostEvent: 标量 data 原样保留', () => {
@@ -59,11 +65,8 @@ test('sendHostEvent: 非字符串/空名/含斜杠/var: 前缀 → invalid-input
   }
 });
 
-test('sendHostEvent: 非法 JSON / 超大 JSON → invalid-input', () => {
+test('sendHostEvent: 超大字符串 → invalid-input', () => {
   const { executor, expressionEngine } = makeExecutor();
-  assertInvalidInput(() =>
-    run(executor, expressionEngine, `sendHostEvent("x", '{oops}')`),
-  );
   const huge = 'x'.repeat(20 * 1024);
   assertInvalidInput(() =>
     run(executor, expressionEngine, `sendHostEvent("x", '${huge}')`),
