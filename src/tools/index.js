@@ -1,5 +1,5 @@
 /**
- * B18 tools：11 个模型可调用的 `trigger_*` 工具（《工具层设计》§9；`trigger_help` 见《工具帮助与描述优化计划》）。
+ * B18 tools：12 个模型可调用的 `trigger_*` 工具（《工具层设计》§9；`trigger_help` 见《工具帮助与描述优化计划》）。
  *
  * 职责：
  * - 依赖校验（注入对象缺失方法 → StoreError('invalid-input')）；
@@ -91,6 +91,7 @@ function resolveLogger(logger) {
  * @param {{ post: Function }} options.inbox B08
  * @param {{ ensureScope: Function }} options.lifecycle B16
  * @param {object} options.taskStorage B09 读接口
+ * @param {{ get: Function, getScope: Function }} options.keyStore B22 读接口
  * @param {object} options.runStore B06 读接口
  * @param {object} options.poolStore B07
  * @param {object} options.security B03
@@ -103,7 +104,7 @@ export function createTools(options = {}) {
   if (!isPlainObject(options)) {
     throw invalidInput('createTools: options 必须是 plain object')
   }
-  const { defineTool, tools, inbox, lifecycle, taskStorage, runStore, poolStore, security, authorizer, clock } =
+  const { defineTool, tools, inbox, lifecycle, taskStorage, keyStore, runStore, poolStore, security, authorizer, clock } =
     /** @type {Record<string, any>} */ (options)
 
   if (typeof defineTool !== 'function') {
@@ -120,6 +121,7 @@ export function createTools(options = {}) {
     'getVarIterator',
   ])
   assertMethods('runStore', runStore, ['openScope'])
+  assertMethods('keyStore', keyStore, ['get', 'getScope'])
   assertMethods('poolStore', poolStore, [
     'listPools',
     'getPool',
@@ -140,6 +142,7 @@ export function createTools(options = {}) {
     inbox,
     lifecycle,
     taskStorage,
+    keyStore,
     runStore,
     poolStore,
     security,

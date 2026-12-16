@@ -30,8 +30,8 @@ import {
 
 /* ------------------------------------------------------------------ pages */
 
-test('the session panel offers exactly the four P9 pages', () => {
-  assert.deepEqual(SESSION_PAGES, ['calendar', 'list', 'variables', 'records'])
+test('the session panel offers exactly the five P9 pages', () => {
+  assert.deepEqual(SESSION_PAGES, ['calendar', 'list', 'variables', 'kv', 'records'])
   for (const page of SESSION_PAGES) {
     const key = `sessionPanel.page.${page}`
     assert.equal(typeof zh[key], 'string', `missing zh ${key}`)

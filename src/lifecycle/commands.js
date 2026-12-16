@@ -14,6 +14,7 @@ import { validateActionAst } from '../action-exec/index.js'
 import { TriggerCoreError } from '../trigger-core/index.js'
 import { normalizeTaskConfig } from '../task-model/index.js'
 import { describeExpressionError } from '../expression/errors.js'
+import { assertScalarValue, parseKeyRef, resolveKeyWriteTarget } from '../key-store/keys.js'
 import { translateTaskSpec } from './translate.js'
 
 /**
@@ -371,6 +372,7 @@ export function createCommandPipeline(options) {
   const {
     stateStore,
     taskStorage,
+    keyStore,
     triggerManager,
     cancelDelay,
     expressionEngine,
@@ -384,6 +386,10 @@ export function createCommandPipeline(options) {
   if (simulate !== undefined && typeof simulate !== 'function') {
     throw invalidInput('createCommandPipeline: simulate 必须是函数或省略')
   }
+  if (keyStore !== undefined && keyStore !== null && typeof keyStore.commit !== 'function') {
+    throw invalidInput('createCommandPipeline: keyStore.commit 必须是函数或省略')
+  }
+  const kvStore = keyStore ?? null
 
   /**
    * @param {Readonly<Record<string, any>>} config
@@ -682,6 +688,51 @@ export function createCommandPipeline(options) {
   }
 
   /**
+   * KV 写入：作用域/权限/保留名/值校验由 B22 判定；B16 只保证目标 scope 已加载
+   * 并把写入串行化（与任务/变量命令同一条 inbox 队列）。
+   *
+   * @param {import('../contracts/index.js').LifecycleCommand & Record<string, any>} command
+   * @returns {Promise<{ key: string, fullKey: string, value: import('../contracts/index.js').VarValue }>}
+   */
+  async function setKV(command) {
+    if (kvStore === null) {
+      throw invalidInput('kv.set: keyStore 未装配，无法写 KV')
+    }
+    const sessionId = assertSessionId(command.sessionId)
+    const key = command.key
+    if (typeof key !== 'string' || key === '') {
+      throw invalidInput('kv.set.key 必须是非空字符串')
+    }
+    if (!Object.hasOwn(command, 'value')) {
+      throw invalidInput('kv.set.value 必填（null 表示删除）')
+    }
+
+    let ref
+    let fullKey
+    try {
+      ref = parseKeyRef(key)
+      assertScalarValue(command.value)
+      fullKey = resolveKeyWriteTarget(sessionId, key)
+    } catch (error) {
+      throw toStoreError(error)
+    }
+
+    const slash = fullKey.indexOf('/')
+    const targetSessionId = slash === -1 || fullKey.slice(0, slash) === 'global'
+      ? null
+      : fullKey.slice(0, slash)
+    await ensureScope(targetSessionId)
+
+    const { value } = command
+    try {
+      await kvStore.commit(new Map([[fullKey, value]]))
+    } catch (error) {
+      throw toStoreError(error)
+    }
+    return { key: ref.segment, fullKey, value }
+  }
+
+  /**
    * 模拟运行：只读（除 run-store 记录），由 B21 执行；本层只做作用域与参数校验。
    *
    * @param {import('../contracts/index.js').LifecycleCommand & Record<string, any>} command
@@ -705,5 +756,14 @@ export function createCommandPipeline(options) {
     }
   }
 
-  return { createTask, updateTask, deleteTask, deleteTaskCommand, setVar, simulateTask, prepare }
+  return {
+    createTask,
+    updateTask,
+    deleteTask,
+    deleteTaskCommand,
+    setVar,
+    setKV,
+    simulateTask,
+    prepare,
+  }
 }

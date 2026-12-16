@@ -17,7 +17,7 @@
  */
 
 /** Pages of the session panel, in segmented-control order (P9 §2.2). */
-export const SESSION_PAGES = Object.freeze(['calendar', 'list', 'variables', 'records'])
+export const SESSION_PAGES = Object.freeze(['calendar', 'list', 'variables', 'kv', 'records'])
 
 /** Pages that show the header's create button. */
 const CREATE_PAGES = Object.freeze(['calendar', 'list'])

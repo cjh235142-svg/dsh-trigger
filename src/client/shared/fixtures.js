@@ -267,6 +267,14 @@ export const VARIABLES = Object.freeze({
   sessionId: SESSION_A,
 })
 
+export const KV = Object.freeze({
+  items: [
+    { key: 'counter', value: 3, scope: 'global', updatedAt: 1760000000000 },
+    { key: 'note', value: 'hello', scope: 'session', updatedAt: 1760000001000 },
+  ],
+  sessionId: SESSION_A,
+})
+
 export const POOLS = Object.freeze({
   prompts: [{ name: 'snippets', entries: 3, weightSum: 6, revision: 2 }],
   events: [{ name: 'signals', entries: 1, weightSum: 1, revision: 1 }],

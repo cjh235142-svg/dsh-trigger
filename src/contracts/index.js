@@ -156,19 +156,21 @@ export function isOpt(value) {
  * | `task.update` | `{ sessionId, taskId, spec }` | `{ task: TaskView }` |
  * | `task.delete` | `{ sessionId, taskId }` | `{ taskId, deleted: true }` |
  * | `var.set` | `{ sessionId, taskId?, name, value }` | `{ name, value }`（name 为完整名） |
+ * | `kv.set` | `{ sessionId, key, value }` | `{ key, fullKey, value }`（key 为 key segment） |
  * | `session.cleanup` | `{ sessionId }` | `{ sessionId, removedTasks }`（**内部命令**，不暴露给工具） |
  * | `task.simulate` | `{ sessionId, taskId, params }` | 模拟运行摘要（见 docs/backend/模拟运行设计.md） |
  *
- * `sessionId === null` 表示全局作用域；`var.set` 的 `value === null` 表示删除。
+ * `sessionId === null` 表示全局作用域；`var.set` / `kv.set` 的 `value === null` 表示删除。
  * `session.cleanup` 由 B16 自己从宿主 `session/disposed` 事件投递，保证清理与分发/命令串行。
  *
  * @typedef {object} LifecycleCommand
- * @property {'task.create' | 'task.update' | 'task.delete' | 'var.set' | 'session.cleanup'} kind
+ * @property {'task.create' | 'task.update' | 'task.delete' | 'var.set' | 'kv.set' | 'session.cleanup'} kind
  * @property {string | null} sessionId 目标作用域；null = 全局
  * @property {string} [taskId] task.update/task.delete 必填；task.create 可省略（内部导入用）
  * @property {TaskSpec} [spec] task.create/task.update 必填
  * @property {string} [name] var.set 的变量名（裸名或完整名）
  * @property {VarValue | null} [value] var.set 的新值；null = 删除
+ * @property {string} [key] kv.set 的 key（裸 key 或带作用域前缀的完整 key）
  */
 
 /**

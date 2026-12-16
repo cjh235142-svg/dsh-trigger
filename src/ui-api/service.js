@@ -274,7 +274,7 @@ export function createTriggerServiceClass({ TypertRemoteService, createRemoteErr
       this.authorize = createAuthz({ authorizer: resolved.authorizer, createRemoteError })
     }
 
-    // ———————————————— 读（13） ————————————————
+    // ———————————————— 读（14） ————————————————
 
     async dashboard(request) {
       return runRemote(this, 'dashboard', request, () => {
@@ -365,6 +365,19 @@ export function createTriggerServiceClass({ TypertRemoteService, createRemoteErr
       })
     }
 
+    async kv(request) {
+      return runRemote(this, 'kv', request, async () => {
+        const req = normalizeRequest(request)
+        const scope = resolveScope(req)
+        this.authorize({
+          action: ACTION.KV_READ,
+          scope,
+          callerSessionId: resolveCallerSessionId(req),
+        })
+        return this.views.kv({ scope, request: req })
+      })
+    }
+
     async pools(_request) {
       return runRemote(this, 'pools', _request, () => {
         this.authorize({ action: ACTION.POOL_READ, scope: GLOBAL_SCOPE })
@@ -410,7 +423,7 @@ export function createTriggerServiceClass({ TypertRemoteService, createRemoteErr
       })
     }
 
-    // ———————————————— 写（11） ————————————————
+    // ———————————————— 写（13） ————————————————
 
     async createTask(request) {
       return runRemote(this, 'createTask', request, async () => {
@@ -561,6 +574,64 @@ export function createTriggerServiceClass({ TypertRemoteService, createRemoteErr
         return {
           name: bareVarName(result?.name, name),
           value: result?.value ?? null,
+        }
+      })
+    }
+
+    async kvSet(request) {
+      return runRemote(this, 'kvSet', request, async () => {
+        const req = normalizeRequest(request)
+        const scope = resolveScope(req)
+        const callerSessionId = resolveCallerSessionId(req)
+        this.authorize({
+          action: ACTION.KV_WRITE,
+          scope,
+          callerSessionId,
+          confirmed: req.confirmed,
+        })
+
+        const key = requireNonEmptyString(req.key, 'key')
+        if (!Object.hasOwn(req, 'value')) {
+          throw invalidInput('value 必填（null 表示删除）')
+        }
+        const value = requireVarValue(req.value)
+        const result = await postCommand(this.deps.inbox, {
+          kind: 'kv.set',
+          sessionId: scope.sessionId,
+          key,
+          value,
+        })
+        return {
+          key: result?.key ?? key,
+          fullKey: result?.fullKey ?? null,
+          value: result?.value ?? null,
+        }
+      })
+    }
+
+    async kvDelete(request) {
+      return runRemote(this, 'kvDelete', request, async () => {
+        const req = normalizeRequest(request)
+        const scope = resolveScope(req)
+        const callerSessionId = resolveCallerSessionId(req)
+        this.authorize({
+          action: ACTION.KV_WRITE,
+          scope,
+          callerSessionId,
+          confirmed: req.confirmed,
+        })
+
+        const key = requireNonEmptyString(req.key, 'key')
+        const result = await postCommand(this.deps.inbox, {
+          kind: 'kv.set',
+          sessionId: scope.sessionId,
+          key,
+          value: null,
+        })
+        return {
+          key: result?.key ?? key,
+          fullKey: result?.fullKey ?? null,
+          deleted: true,
         }
       })
     }

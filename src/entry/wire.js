@@ -540,6 +540,7 @@ export async function createRuntime(options = {}) {
         configStore,
         stateStore,
         taskStorage,
+        keyStore,
         triggerManager,
         cancelDelay: (taskId) => dispatcher.cancelDelay(taskId),
         expressionEngine,
@@ -630,6 +631,7 @@ export async function createRuntime(options = {}) {
         inbox,
         lifecycle,
         taskStorage,
+        keyStore,
         runStore,
         poolStore,
         security,
@@ -654,6 +656,7 @@ export async function createRuntime(options = {}) {
           deps: {
             lifecycle,
             taskStorage,
+            keyStore,
             runStore,
             poolStore,
             security,

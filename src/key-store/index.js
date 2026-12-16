@@ -57,6 +57,7 @@ class KeyScope {
   #sessionId;
   #file;
   #values;
+  #times;
   #clock;
   #logger;
   #closed = false;
@@ -67,13 +68,15 @@ class KeyScope {
    * @param {string | null} options.sessionId
    * @param {string} options.file
    * @param {Map<string, import('../contracts/index.js').VarValue>} options.values
+   * @param {Map<string, number>} [options.times] key → 最后写入时间（epoch ms）
    * @param {{ now: () => number }} options.clock
    * @param {import('../contracts/index.js').Logger} options.logger
    */
-  constructor({ sessionId, file, values, clock, logger }) {
+  constructor({ sessionId, file, values, times, clock, logger }) {
     this.#sessionId = sessionId;
     this.#file = file;
     this.#values = values;
+    this.#times = times instanceof Map ? times : new Map();
     this.#clock = clock;
     this.#logger = logger;
   }
@@ -103,12 +106,16 @@ class KeyScope {
   }
 
   /**
-   * @returns {Array<{ key: string, value: import('../contracts/index.js').VarValue }>}
+   * @returns {Array<{ key: string, value: import('../contracts/index.js').VarValue, updatedAt: number | null }>}
    */
   list() {
     return [...this.#values]
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-      .map(([key, value]) => ({ key, value }));
+      .map(([key, value]) => ({
+        key,
+        value,
+        updatedAt: this.#times.get(key) ?? null,
+      }));
   }
 
   /**
@@ -157,8 +164,10 @@ class KeyScope {
     for (const { key, value } of entries) {
       if (value === null) {
         this.#values.delete(key);
+        this.#times.delete(key);
       } else {
         this.#values.set(key, value);
+        this.#times.set(key, time);
       }
     }
 
@@ -255,7 +264,7 @@ export function createKeyStore(options = {}) {
         logger.error(
           `key-store: 加载失败，按空 scope 继续（sessionId=${sessionId ?? 'global'}，${error instanceof Error ? error.message : String(error)}）`,
         );
-        loaded = { values: new Map(), lineCount: 0, bytes: 0 };
+        loaded = { values: new Map(), times: new Map(), lineCount: 0, bytes: 0 };
       }
       if (loaded.values.size > MAX_KEYS) {
         logger.warn(
@@ -264,15 +273,22 @@ export function createKeyStore(options = {}) {
       }
       if (shouldCompact(loaded.lineCount, loaded.bytes)) {
         try {
-          await compactKeyFile(file, loaded.values, clock.now());
-          loaded = { values: loaded.values, lineCount: loaded.values.size, bytes: 0 };
+          await compactKeyFile(file, loaded.values, loaded.times, clock.now());
+          loaded = { values: loaded.values, times: loaded.times, lineCount: loaded.values.size, bytes: 0 };
         } catch (error) {
           logger.error(
             `key-store: compaction 失败，保留原日志（sessionId=${sessionId ?? 'global'}，${error instanceof Error ? error.message : String(error)}）`,
           );
         }
       }
-      return new KeyScope({ sessionId, file, values: loaded.values, clock, logger });
+      return new KeyScope({
+        sessionId,
+        file,
+        values: loaded.values,
+        times: loaded.times,
+        clock,
+        logger,
+      });
     })();
 
     scopes.set(key, promise);

@@ -1,5 +1,5 @@
 /**
- * P3 shared/remote.js — 24-method forwarding, error normalization, confirm flow.
+ * P3 shared/remote.js — 27-method forwarding, error normalization, confirm flow.
  *
  * The expected method list is read from the frozen contract's shared method
  * table (`src/ui-api/remote-spec.js`), which is the one Host/Client-shared
@@ -40,11 +40,11 @@ function createHostNamespace() {
 
 test('REMOTE_METHODS matches the frozen contract method table', () => {
   assert.equal(REMOTE_NAMESPACE, 'trigger')
-  assert.equal(REMOTE_METHODS.length, 24)
+  assert.equal(REMOTE_METHODS.length, 27)
   assert.deepEqual([...REMOTE_METHODS], CONTRACT_METHODS)
 })
 
-test('createTriggerRemote forwards all 24 methods unchanged', async () => {
+test('createTriggerRemote forwards all 27 methods unchanged', async () => {
   const host = createHostNamespace()
   const remote = createTriggerRemote({ ctx: { remote: host } })
   assert.deepEqual(Object.keys(remote).sort(), [...CONTRACT_METHODS].sort())

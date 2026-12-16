@@ -33,7 +33,7 @@ export const REMOTE_SERVICE_EXPORT = 'TriggerService'
 
 /** @type {ReadonlyArray<InvocationSpec>} */
 export const INVOCATION_SPECS = Object.freeze([
-  // —— 读（13）——
+  // —— 读（14）——
   Object.freeze({
     method: 'dashboard',
     parameters: Object.freeze([['request', 'DashboardRequest']]),
@@ -65,6 +65,11 @@ export const INVOCATION_SPECS = Object.freeze([
     parameters: Object.freeze([['request', 'VariablesRequest']]),
     result: 'Json',
   }),
+  Object.freeze({
+    method: 'kv',
+    parameters: Object.freeze([['request', 'KvRequest']]),
+    result: 'Json',
+  }),
   Object.freeze({ method: 'pools', parameters: Object.freeze([]), result: 'Json' }),
   Object.freeze({
     method: 'poolView',
@@ -84,7 +89,7 @@ export const INVOCATION_SPECS = Object.freeze([
     result: 'Json',
   }),
 
-  // —— 写（11）——
+  // —— 写（13）——
   Object.freeze({
     method: 'createTask',
     parameters: Object.freeze([['request', 'CreateTaskRequest']]),
@@ -113,6 +118,16 @@ export const INVOCATION_SPECS = Object.freeze([
   Object.freeze({
     method: 'setVariable',
     parameters: Object.freeze([['request', 'SetVariableRequest']]),
+    result: 'Json',
+  }),
+  Object.freeze({
+    method: 'kvSet',
+    parameters: Object.freeze([['request', 'KvSetRequest']]),
+    result: 'Json',
+  }),
+  Object.freeze({
+    method: 'kvDelete',
+    parameters: Object.freeze([['request', 'KvDeleteRequest']]),
     result: 'Json',
   }),
   Object.freeze({

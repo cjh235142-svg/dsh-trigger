@@ -107,6 +107,7 @@ function assertMethods(name, value, methods) {
  *   configStore: import('../contracts/index.js').ConfigStore,
  *   stateStore: import('../contracts/index.js').StateStore,
  *   taskStorage: import('../contracts/index.js').TaskStorage,
+ *   keyStore: { commit: (changes: Map<string, unknown>) => Promise<void> },
  *   triggerManager: import('../contracts/index.js').TriggerManager,
  *   cancelDelay: (taskId: string) => void,
  *   expressionEngine: { compile: (source: string, options?: object) => object },
@@ -129,6 +130,7 @@ export function createLifecycle(options = {}) {
     configStore,
     stateStore,
     taskStorage,
+    keyStore,
     triggerManager,
     cancelDelay,
     expressionEngine,
@@ -143,6 +145,7 @@ export function createLifecycle(options = {}) {
   assertMethods('inbox', inbox, ['register'])
   assertMethods('configStore', configStore, ['openScope', 'listSessionIds', 'deleteSession'])
   assertMethods('stateStore', stateStore, ['openScope'])
+  assertMethods('keyStore', keyStore, ['commit'])
   assertMethods('taskStorage', taskStorage, [
     'openScope',
     'getTaskById',
@@ -241,6 +244,7 @@ export function createLifecycle(options = {}) {
     configStore,
     stateStore,
     taskStorage,
+    keyStore,
     triggerManager,
     cancelDelay,
     expressionEngine,
@@ -317,6 +321,10 @@ export function createLifecycle(options = {}) {
           reason: 'var',
         })
         return result
+      }
+      case 'kv.set': {
+        // KV 不属于 dashboard/catalog 快照；不向共享 store 广播变更事件。
+        return commands.setKV(command)
       }
       case 'task.simulate': {
         // 只读模拟：不产生任务变更事件，不写 bus。

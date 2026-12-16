@@ -146,6 +146,7 @@ export function makeServiceHarness(options = {}) {
     pool: [],
     security: [],
     vars: [],
+    kvScopes: [],
   }
   const data = {
     /** @type {Map<string, any[]>} */
@@ -169,6 +170,8 @@ export function makeServiceHarness(options = {}) {
     policy: { shellWhitelist: [], webWhitelist: [], fakeIpCidrs: [] },
     sandbox: 'bwrap',
     now: T0,
+    /** @type {Map<string, { value: unknown, updatedAt: number }>} fullKey → entry */
+    kv: new Map(),
     nextTaskId: options.nextTaskId ?? 'task-new',
   }
 
@@ -235,6 +238,27 @@ export function makeServiceHarness(options = {}) {
     },
     listSessions() {
       return [...data.sessions]
+    },
+  }
+
+  const keyStore = {
+    async openScope(sessionId) {
+      calls.kvScopes.push(sessionId)
+      return this.getScope(sessionId)
+    },
+    getScope(sessionId) {
+      const prefix = sessionId === null ? 'global/' : `${sessionId}/`
+      const items = [...data.kv]
+        .filter(([fullKey]) => fullKey.startsWith(prefix))
+        .map(([fullKey, entry]) => ({
+          key: fullKey.slice(prefix.length),
+          value: entry.value,
+          updatedAt: entry.updatedAt,
+        }))
+      return { sessionId, list: () => items }
+    },
+    get(fullKey) {
+      return data.kv.get(fullKey)?.value
     },
   }
 
@@ -355,6 +379,7 @@ export function makeServiceHarness(options = {}) {
   const deps = {
     lifecycle,
     taskStorage,
+    keyStore,
     runStore,
     poolStore,
     security,
@@ -494,6 +519,22 @@ async function handleCommand(command, data, calls) {
   if (command.kind === 'var.set') {
     return {
       name: `${scopeKey(command.sessionId)}/${command.name}`,
+      value: command.value,
+    }
+  }
+  if (command.kind === 'kv.set') {
+    const prefix = command.sessionId === null ? 'global/' : `${command.sessionId}/`
+    const fullKey = command.key.includes('/')
+      ? command.key
+      : `${prefix}${command.key}`
+    if (command.value === null) {
+      data.kv.delete(fullKey)
+    } else {
+      data.kv.set(fullKey, { value: command.value, updatedAt: data.now })
+    }
+    return {
+      key: fullKey.slice(fullKey.lastIndexOf('/') + 1),
+      fullKey,
       value: command.value,
     }
   }

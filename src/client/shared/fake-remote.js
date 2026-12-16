@@ -1,5 +1,5 @@
 /**
- * Pure test fake for the 24-method `trigger` Remote namespace.
+ * Pure test fake for the 27-method `trigger` Remote namespace.
  *
  * Mirrors contract §3–§5 shapes and supports the two testing needs of P3:
  * - deterministic dashboard/catalog data (with scope/range filtering);
@@ -14,6 +14,7 @@ import {
   CATALOG_SESSIONS,
   DASHBOARD,
   HISTORY_RECORDS,
+  KV,
   POOL_VIEW,
   POOLS,
   RUNTIME_INFO,
@@ -26,7 +27,7 @@ import {
   clone,
 } from './fixtures.js'
 
-/** Contract method order (13 reads, 11 writes). */
+/** Contract method order (14 reads, 13 writes). */
 export const FAKE_METHODS = Object.freeze([
   'dashboard',
   'catalog',
@@ -35,6 +36,7 @@ export const FAKE_METHODS = Object.freeze([
   'occurrences',
   'history',
   'variables',
+  'kv',
   'pools',
   'poolView',
   'poolPreview',
@@ -47,6 +49,8 @@ export const FAKE_METHODS = Object.freeze([
   'setTaskAvailable',
   'runTaskNow',
   'setVariable',
+  'kvSet',
+  'kvDelete',
   'createPool',
   'deletePool',
   'poolEntrySet',
@@ -243,6 +247,19 @@ export function createFakeRemote(options = {}) {
       }
     },
 
+    async kv(request = {}) {
+      record('kv', request)
+      maybeFail('kv')
+      if (empty) {
+        return { items: [], sessionId: request?.scope === 'global' ? null : (request?.sessionId ?? null) }
+      }
+      const prefix = typeof request?.prefix === 'string' ? request.prefix : ''
+      return {
+        items: clone(KV.items.filter((item) => item.key.startsWith(prefix))),
+        sessionId: request?.scope === 'global' ? null : (request?.sessionId ?? SESSION_A),
+      }
+    },
+
     async pools(request = {}) {
       record('pools', request)
       maybeFail('pools')
@@ -373,6 +390,27 @@ export function createFakeRemote(options = {}) {
       const rawName = typeof request?.name === 'string' ? request.name : ''
       const name = rawName.includes('/') ? rawName.slice(rawName.indexOf('/') + 1) : rawName
       return { name, value: request?.value ?? null }
+    },
+
+    async kvSet(request = {}) {
+      record('kvSet', request)
+      maybeFail('kvSet')
+      bump()
+      const raw = typeof request?.key === 'string' ? request.key : ''
+      const key = raw.includes('/') ? raw.slice(raw.lastIndexOf('/') + 1) : raw
+      const prefix = raw.includes('/')
+        ? raw.slice(0, raw.lastIndexOf('/'))
+        : (request?.scope === 'global' ? 'global' : (request?.sessionId ?? SESSION_A))
+      return { key, fullKey: `${prefix}/${key}`, value: request?.value ?? null }
+    },
+
+    async kvDelete(request = {}) {
+      record('kvDelete', request)
+      maybeFail('kvDelete')
+      bump()
+      const key = typeof request?.key === 'string' ? request.key : ''
+      const prefix = request?.scope === 'global' ? 'global' : (request?.sessionId ?? SESSION_A)
+      return { key, fullKey: `${prefix}/${key}`, deleted: true }
     },
 
     async createPool(request = {}) {

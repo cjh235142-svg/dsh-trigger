@@ -1,7 +1,7 @@
 /**
  * Shared Remote client wrapper for the `trigger` namespace.
  *
- * The 24 method names mirror the frozen contract (`docs/frontend/前后端接口契约.md`
+ * The 27 method names mirror the frozen contract (`docs/frontend/前后端接口契约.md`
  * §9) and the Host/Client-shared table in `src/ui-api/remote-spec.js`.
  * Forwarding is deliberately dumb: no renamed fields, no client-side defaults —
  * the Host owns scope defaults, limits and validation.
@@ -19,7 +19,7 @@ export const CONFIRM_REQUIRED = 'trigger/confirm-required'
 export const UI_CANCELLED = 'ui/cancelled'
 
 /**
- * The 24 Remote methods, in contract order (13 reads, then 11 writes).
+ * The 27 Remote methods, in contract order (14 reads, then 13 writes).
  *
  * @type {ReadonlyArray<string>}
  */
@@ -31,6 +31,7 @@ export const REMOTE_METHODS = Object.freeze([
   'occurrences',
   'history',
   'variables',
+  'kv',
   'pools',
   'poolView',
   'poolPreview',
@@ -43,6 +44,8 @@ export const REMOTE_METHODS = Object.freeze([
   'setTaskAvailable',
   'runTaskNow',
   'setVariable',
+  'kvSet',
+  'kvDelete',
   'createPool',
   'deletePool',
   'poolEntrySet',

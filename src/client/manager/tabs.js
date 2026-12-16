@@ -15,6 +15,7 @@ export const TABS = Object.freeze([
   Object.freeze({ key: 'tasks', labelKey: 'tabs.tasks' }),
   Object.freeze({ key: 'records', labelKey: 'tabs.records' }),
   Object.freeze({ key: 'variables', labelKey: 'tabs.variables' }),
+  Object.freeze({ key: 'kv', labelKey: 'tabs.kv' }),
   Object.freeze({ key: 'sessions', labelKey: 'tabs.sessions' }),
   Object.freeze({ key: 'pools', labelKey: 'tabs.pools' }),
   Object.freeze({ key: 'security', labelKey: 'tabs.security' }),

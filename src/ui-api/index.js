@@ -61,6 +61,7 @@ function assertDeps(deps) {
   // 写命令经 deps.inbox 的 postCommand 通道（不在 lifecycle 上直接调用）。
   assertMethods('lifecycle', deps.lifecycle, ['listTasks', 'taskDetail', 'occurrences'])
   assertMethods('taskStorage', deps.taskStorage, ['getTask', 'getVarIterator', 'listSessions'])
+  assertMethods('keyStore', deps.keyStore, ['openScope', 'getScope', 'get'])
   assertMethods('runStore', deps.runStore, ['openScope'])
   assertMethods('poolStore', deps.poolStore, [
     'listPools',

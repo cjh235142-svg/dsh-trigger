@@ -96,6 +96,7 @@ function stateNumber(value) {
  *   taskStorage: object,
  *   runStore: object,
  *   poolStore: object,
+ *   keyStore: { openScope: Function, getScope: Function },
  *   security: object,
  *   changes: { revision: number },
  *   config: object,
@@ -105,7 +106,7 @@ function stateNumber(value) {
  * }} deps
  */
 export function createViews(deps) {
-  const { lifecycle, taskStorage, runStore, poolStore, security, changes, config } = deps
+  const { lifecycle, taskStorage, runStore, poolStore, keyStore, security, changes, config } = deps
 
   /**
    * from/to：安全整数、from <= to、跨度 <= 62 天（沿用 B16）。
@@ -430,6 +431,49 @@ export function createViews(deps) {
     }
   }
 
+  /**
+   * KV 视图：session 时合并 global（session 优先），key 为裸 key。
+   *
+   * 与 variables 视图不同：KV 是持久数据，会话作用域重启后尚未加载时内存为空，
+   * 所以这里必须 `openScope` 才能看到磁盘内容（只读；可能触发低频 compaction）。
+   *
+   * @param {{ kind: 'session' | 'global', sessionId: string | null }} scope
+   * @param {Record<string, unknown>} request
+   * @returns {Promise<{ items: object[], sessionId: string | null }>}
+   */
+  async function kv({ scope, request }) {
+    const prefix = request.prefix
+    if (prefix !== undefined && prefix !== null && typeof prefix !== 'string') {
+      throw invalidInput('prefix 必须是字符串或省略')
+    }
+    const sessionId = scope.kind === 'global' ? null : scope.sessionId
+    await keyStore.openScope(sessionId)
+    if (sessionId !== null) {
+      await keyStore.openScope(null)
+    }
+    /** @type {Map<string, { key: string, scope: 'global' | 'session', value: unknown, updatedAt: number | null }>} */
+    const merged = new Map()
+    const scopes = sessionId === null ? [null] : [null, sessionId]
+    for (const scopeId of scopes) {
+      const keyScope = keyStore.getScope(scopeId)
+      if (keyScope === undefined || keyScope === null) {
+        continue
+      }
+      for (const item of keyScope.list()) {
+        merged.set(item.key, {
+          key: item.key,
+          scope: scopeId === null ? 'global' : 'session',
+          value: item.value,
+          updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : null,
+        })
+      }
+    }
+    const items = [...merged.values()]
+      .filter((item) => typeof prefix !== 'string' || prefix === '' || item.key.startsWith(prefix))
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    return { items, sessionId }
+  }
+
   /** 池列表 + 两种 kind 的 store revision。 */
   function pools() {
     return {
@@ -524,6 +568,7 @@ export function createViews(deps) {
     occurrences,
     history,
     variables,
+    kv,
     pools,
     poolView,
     poolPreview,

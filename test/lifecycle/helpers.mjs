@@ -383,6 +383,22 @@ export function makeHostEvents() {
 }
 
 /**
+ * 记录 commit 的最小 key-store 桩（B22 的真实实现另测）。
+ *
+ * @returns {{ commits: Map<string, unknown>[], commit: (changes: Map<string, unknown>) => Promise<void> }}
+ */
+export function makeKeyStore() {
+  /** @type {Map<string, unknown>[]} */
+  const commits = []
+  return {
+    commits,
+    async commit(changes) {
+      commits.push(changes)
+    },
+  }
+}
+
+/**
  * 装配 T0 时刻的 lifecycle 测试栈。
  *
  * @param {{
@@ -398,6 +414,7 @@ export function makeHostEvents() {
  *   listHostSessions?: () => string[] | Promise<string[]>,
  *   getDispatcher?: (() => object) | null,
  *   functions?: object,
+ *   keyStore?: { commit: (changes: Map<string, unknown>) => Promise<void> },
  * }} [options]
  */
 export function makeHarness(options = {}) {
@@ -412,6 +429,7 @@ export function makeHarness(options = {}) {
     stateStore,
     logger: logger.logger,
   })
+  const keyStore = options.keyStore ?? makeKeyStore()
   const expressionEngine = createExpressionEngine(
     options.functions === undefined ? {} : { functions: options.functions },
   )
@@ -478,6 +496,7 @@ export function makeHarness(options = {}) {
     configStore,
     stateStore,
     taskStorage,
+    keyStore,
     triggerManager,
     cancelDelay: (taskId) => {
       delayCancels.push(taskId)
@@ -502,6 +521,7 @@ export function makeHarness(options = {}) {
     configStore,
     stateStore,
     taskStorage,
+    keyStore,
     expressionEngine,
     timer,
     triggerManager,

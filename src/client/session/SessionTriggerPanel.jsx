@@ -22,6 +22,7 @@ import { Button, Chip, Empty, Tabs } from '../shared/ui.jsx'
 import { TriggerConfigDialog } from '../tasks/TriggerConfigDialog.jsx'
 import { TasksTab } from '../tasks/TasksTab.jsx'
 import { VariablesTab } from '../variables/VariablesTab.jsx'
+import { KvTab } from '../kv/KvTab.jsx'
 import {
   SESSION_PAGES,
   buildSessionStoreOptions,
@@ -283,6 +284,17 @@ export function SessionTriggerPanel({
             markGlobalScope
             hideToolbarCreate
             createSignal={variableCreateSignal}
+          />
+        ) : null}
+        {page === 'kv' ? (
+          <KvTab
+            remote={remote}
+            snapshot={snapshot}
+            t={t}
+            locale={locale}
+            sessionId={resolvedSessionId}
+            sessionLabel={resolvedSessionLabel !== '' ? resolvedSessionLabel : null}
+            markGlobalScope
           />
         ) : null}
         {page === 'records' ? (

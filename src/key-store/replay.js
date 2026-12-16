@@ -25,7 +25,12 @@ export const COMPACT_LINES = MAX_KEYS * 4;
  *
  * @param {string} filename
  * @param {import('../contracts/index.js').Logger} logger
- * @returns {Promise<{ values: Map<string, import('../contracts/index.js').VarValue>, lineCount: number, bytes: number }>}
+ * @returns {Promise<{
+ *   values: Map<string, import('../contracts/index.js').VarValue>,
+ *   times: Map<string, number>,
+ *   lineCount: number,
+ *   bytes: number,
+ * }>}
  */
 export async function loadKeyScope(filename, logger) {
   let bytes = 0;
@@ -34,13 +39,15 @@ export async function loadKeyScope(filename, logger) {
     bytes = stat.size;
   } catch (error) {
     if (error && error.code === 'ENOENT') {
-      return { values: new Map(), lineCount: 0, bytes: 0 };
+      return { values: new Map(), times: new Map(), lineCount: 0, bytes: 0 };
     }
     throw new StoreError('storage-error', `读取 key-store 文件失败: ${filename}`, { cause: error });
   }
 
   /** @type {Map<string, import('../contracts/index.js').VarValue>} */
   const values = new Map();
+  /** @type {Map<string, number>} 每个 key 最后一次写入时间（epoch ms）。 */
+  const times = new Map();
   let lineCount = 0;
 
   const stream = readJsonLines(filename, {
@@ -62,11 +69,13 @@ export async function loadKeyScope(filename, logger) {
     }
     if (result.record.op === 'del') {
       values.delete(result.record.key);
+      times.delete(result.record.key);
     } else {
       values.set(result.record.key, result.record.value);
+      times.set(result.record.key, result.record.time);
     }
   }
-  return { values, lineCount, bytes };
+  return { values, times, lineCount, bytes };
 }
 
 /**
@@ -81,14 +90,23 @@ export function shouldCompact(lineCount, bytes) {
 /**
  * 把当前有效 Map 重写为 JSONL；失败抛错，由调用方 log 后继续。
  *
+ * 每条记录沿用该 key 本来的 `time`（缺失时退回 `fallbackTime`），
+ * 这样 compaction 不会把「最后写入时间」全部改写成 compact 时刻。
+ *
  * @param {string} filename
  * @param {Map<string, import('../contracts/index.js').VarValue>} values
- * @param {number} time
+ * @param {Map<string, number>} times
+ * @param {number} fallbackTime
  * @returns {Promise<void>}
  */
-export async function compactKeyFile(filename, values, time) {
+export async function compactKeyFile(filename, values, times, fallbackTime) {
   const keys = [...values.keys()].sort();
-  const lines = keys.map((key) => JSON.stringify(buildKeyRecord('set', key, values.get(key), time)));
+  const lines = keys.map((key) => {
+    const time = times instanceof Map ? times.get(key) : undefined;
+    return JSON.stringify(
+      buildKeyRecord('set', key, values.get(key), time ?? fallbackTime),
+    );
+  });
   const content = lines.length === 0 ? '' : `${lines.join('\n')}\n`;
   await writeFileAtomic(filename, content);
 }

@@ -20,7 +20,7 @@ export const SESS = 'sess-1'
 /** 固定基准时刻：2026-01-01T00:00:00Z。 */
 export const T0 = Date.UTC(2026, 0, 1, 0, 0, 0)
 
-/** 11 个工具名（注册顺序）。 */
+/** 12 个工具名（注册顺序）。 */
 export const TOOL_NAMES = Object.freeze([
   'trigger_create',
   'trigger_delay',
@@ -29,6 +29,7 @@ export const TOOL_NAMES = Object.freeze([
   'trigger_get',
   'trigger_record_list',
   'trigger_var',
+  'trigger_kv',
   'trigger_pool',
   'trigger_security',
   'trigger_help',
@@ -331,6 +332,36 @@ export function makeTaskStorage() {
   return storage
 }
 
+/**
+ * 内存 keyStore（B22 fake）：fullKey → { value, updatedAt }；getScope 返回 List。
+ */
+export function makeKeyStore() {
+  /** @type {Map<string, { value: unknown, updatedAt: number }>} */
+  const entries = new Map()
+  return {
+    entries,
+    /** 预置一条（fullKey 形状：`global/k` / `<sid>/k`）。 */
+    seed(fullKey, value, updatedAt = 0) {
+      entries.set(fullKey, { value, updatedAt })
+    },
+    get(fullKey) {
+      const entry = entries.get(fullKey)
+      return entry === undefined ? undefined : entry.value
+    },
+    getScope(sessionId) {
+      const prefix = sessionId === null ? 'global/' : `${sessionId}/`
+      const items = [...entries]
+        .filter(([fullKey]) => fullKey.startsWith(prefix))
+        .map(([fullKey, entry]) => ({
+          key: fullKey.slice(prefix.length),
+          value: entry.value,
+          updatedAt: entry.updatedAt,
+        }))
+      return { sessionId, list: () => items }
+    },
+  }
+}
+
 /** 内存 runStore（B06 fake）：记录 openScope 与查询参数，返回可配置结果。 */
 export function makeRunStore() {
   /** @type {(string | null)[]} */
@@ -577,6 +608,7 @@ export function makeDeps(overrides = {}) {
     inbox: makeInbox(),
     lifecycle: makeLifecycle(),
     taskStorage: makeTaskStorage(),
+    keyStore: makeKeyStore(),
     runStore: makeRunStore(),
     poolStore: makePoolStore(),
     security: makeSecurity(),
@@ -606,6 +638,7 @@ export function makeHarness(overrides = {}) {
     inbox: deps.inbox,
     lifecycle: deps.lifecycle,
     taskStorage: deps.taskStorage,
+    keyStore: deps.keyStore,
     runStore: deps.runStore,
     poolStore: deps.poolStore,
     security: deps.security,

@@ -180,7 +180,7 @@ evaluateAction({ action, scope, callerSessionId }) // => { kind:'allow' } | { ki
 所有方法第一参都是 `request`（plain object，可省略则 `{}`）；返回值必须无损 JSON；错误见 §8。
 
 - **读方法也走 `evaluateAction`**（`task.read/record.read/variable.read/pool.read/security.read/runtime.read`，当前矩阵全 allow）：统一 fail-closed 与未来策略扩展；对当前行为无影响。
-- 写方法必须先 `evaluateAction`，任务/变量命令再经 `postCommand(inbox, command)` 等待 cb；池/安全写直接调 B07/B03。
+- 写方法必须先 `evaluateAction`，任务/变量/KV 命令再经 `postCommand(inbox, command)` 等待 cb；池/安全写直接调 B07/B03。
 
 ### 4.1 读
 
@@ -193,6 +193,7 @@ evaluateAction({ action, scope, callerSessionId }) // => { kind:'allow' } | { ki
 | `occurrences` | `{ scope?, sessionId?, from, to, taskIds?, includeGlobal? }` | `{ items: Occurrence[] }` | 日历；session scope 默认只看本会话，`includeGlobal:true` 合并全局 |
 | `history` | `{ scope?, sessionId?, taskId?, result?, from?, to?, limit?, offset? }` | `{ records: RunRecord[], hasMore }` | B06 `read` |
 | `variables` | `{ scope?, sessionId?, prefix? }` | `{ items: [{ name, value, scope }], sessionId }` | session 时合并 global（session 优先） |
+| `kv` | `{ scope?, sessionId?, prefix? }` | `{ items: [{ key, scope, value, updatedAt }], sessionId }` | session 时合并 global（session 优先）；需 `openScope` 读取持久数据（0.5.0） |
 | `pools` | `{}` | `{ prompts: PoolSummary[], events: PoolSummary[], revisions: {prompts, events} }` | 池列表 |
 | `poolView` | `{ kind, name }` | `{ name, revision, weightSum, entries: PoolEntry[] }` | 单池 |
 | `poolPreview` | `{ kind, name, count? }` | `{ entries: PoolEntry[] }` | `draw` 加权抽样（只读） |
@@ -219,6 +220,8 @@ evaluateAction({ action, scope, callerSessionId }) // => { kind:'allow' } | { ki
 | `setTaskAvailable` | `{ scope?, sessionId?, taskId, available, confirmed? }` | `{ task: TaskDetailView }` | `task.toggle`；等价 update `{available}` |
 | `runTaskNow` | `{ scope?, sessionId?, taskId, confirmed? }` | `{ queued: true, taskId }` | `task.run`；投 trigger 消息（§5.3）；不绕过 filter/delay/limit |
 | `setVariable` | `{ scope?, sessionId?, name, value, confirmed? }` | `{ name, value }` | `variable.write`；`value:null` = 删除；**返回裸名**（不含 `session/`、`global/` 前缀，与 `variables` 一致） |
+| `kvSet` | `{ scope?, sessionId?, key, value, confirmed? }` | `{ key, fullKey, value }` | `kv.write`；投 `kv.set` 命令；`value:null` = 删除（0.5.0） |
+| `kvDelete` | `{ scope?, sessionId?, key, confirmed? }` | `{ key, fullKey, deleted: true }` | `kv.write`；等价 `kvSet(value:null)`（0.5.0） |
 | `createPool` / `deletePool` | `{ kind, name, confirmed? }` | `{ kind, name, deleted? }` | `pool.write` |
 | `poolEntrySet` | `{ kind, name, id?, value, weight?, confirmed? }` | `{ entry: PoolEntry }` | `pool.write`；无 id 新建 |
 | `poolEntryDelete` | `{ kind, name, id, confirmed? }` | `{ deleted: true, id }` | `pool.write` |

@@ -92,6 +92,15 @@
 - `set`：写变量（`name`+`value` 必填；`value:null` 删除）；值只允许标量。手动 `set` 不会触发 variable 触发器；验证变量型任务用 `trigger_simulate` 的 `variable` 参数。返回形状：`get`/`list` 给裸名 + `fullName`，`set` 给实际写入的完整名（`name` 即 `fullName`）。
 - 手动 `set` **不会**触发 `variable` 触发器（变量事件只在任务动作链内产生）。
 
+### `trigger_kv`
+
+显式键值持久化（跨重启保留，与变量独立）。参数：`op`（必填：`list`/`get`/`set`）、`key?`、`value?`、`prefix?`、`includeGlobal?`、`scope?`。
+
+- `get`：按“会话 → global”回退读完整值，返回 `{ key, fullKey, value }`；未命中 `value:null`。
+- `list`：列可见 key，返回 `{ key, fullKey, scope, updatedAt, type, preview, truncated }`；**字符串只给 200 字符预览**，完整值用 `get`；缺省合并 global（需授权），`includeGlobal:false` 只列当前会话。
+- `set`：写入（`key`+`value` 必填；`value:null` 删除）；只允许标量、key ≤128 字节、字符串值 ≤8 KB；写操作不触发任何触发器事件。
+- 页面：全局页「键值」tab（global）与会话面板「键值」页（本会话 + global 只读行）。
+
 ### `trigger_pool`
 
 内容池二级菜单。参数：`op`（必填：`list`/`get`/`create`/`delete`/`entry_set`/`entry_delete`/`preview`）、`kind`（必填：`prompt`/`event`）、`name?`、`id?`、`value?`、`weight?`、`count?`。

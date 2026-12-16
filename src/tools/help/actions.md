@@ -12,16 +12,16 @@
 | `setVar` | `{ "kind":"setVar", "name":"x", "expression":"1" }` | `x = 1` |
 | `expression` | `{ "kind":"expression", "source":"…" }` | 原样拼入 |
 
-`kind` 也接受 `type` 作为别名（`kind` 优先）。`expression` 是逃生口：任意多条语句、赋值、特殊函数都能写。
+`kind` 可写 `type`（`kind` 优先）。`expression` 是逃生口：任意多条语句、赋值、特殊函数。
 
 ## 动作链的边界
 
-- 动作链只能做上表 5 种 kind：**不能执行命令、访问网络、发邮件**。需要外部动作时：检测交给 `shell`/`web` 探针，执行交给 `sendPrompt` 唤醒会话 agent（agent 可用 bash/邮件等能力）。
-- `sendPrompt` **不会 resume 会话**：目标会话没有活动 agent 时投递失败，只写宿主日志；执行记录仍可能显示 `executed`（`detail.prompts` 是动作产出条数，不代表送达）。投递类任务上线前用 `trigger_record_list` 核对。
+- 动作链只能做上表 5 种 kind：**不能执行命令、访问网络、发邮件**。外部动作交给 `shell`/`web` 探针 + `sendPrompt` 唤醒会话 agent（可用 bash/邮件）。
+- `sendPrompt` **不会 resume 会话**：目标会话没有活动 agent 时投递失败，只写宿主日志；记录仍可能显示 `executed`（`detail.prompts` 只表示动作产出）。上线前用 `trigger_record_list` 核对。
 
-## 外部通知（邮件）标准模式
+## 外部通知模式
 
-`web`/`shell` 检测 → `setVar` → `variable`/`event` → `sendPrompt` 唤醒 agent（dsh-mail 等）发信。依赖会话在线，离线投递失败。
+`web`/`shell` 检测 → `setVar` → `variable`/`event` → `sendPrompt` 唤醒 agent（dsh-mail 等）发信；离线投递失败。
 
 ## sendPrompt
 
@@ -52,6 +52,7 @@ x = readKey("weather.last", 0)   // filter/action 都可读；缺失返回 defau
 
 - key 同变量名规则（无 `-` / `:`）；裸 key = 任务作用域，`global/…`、`<sid>/…` 可跨作用域；
 - 每作用域 256 key，key ≤128 字节，字符串值 ≤8 KB；同动作 read-your-writes，整轮提交后下一轮可见。
+- 维护工具 `trigger_kv`：`list` 只回类型+预览，`get` 取完整值，`set` 写入（`value:null` 删除）。
 
 ## 内容池
 
@@ -64,7 +65,7 @@ x = readKey("weather.last", 0)   // filter/action 都可读；缺失返回 defau
 - 空池 → `promptPool` 返回 None（模板里渲染为空串）；
 - 维护用 `trigger_pool`：`op=list/get/create/delete/entry_set/entry_delete/preview`；`entry_set` **不传 `id`=新增条目、传 `id`=修改条目**；读操作免授权，写需授权。
 
-## 单遍渲染（重要坑）
+## 单遍渲染
 
 模板只渲染一次：`"{{promptPool(\"greeting\")}}"` 会把池原文**当纯文本**插入，池文案里的 `{{ }}` 不会二次展开。需要渲染池内容时用：
 
@@ -72,15 +73,15 @@ x = readKey("weather.last", 0)   // filter/action 都可读；缺失返回 defau
 { "kind": "expression", "source": "sendPrompt(promptPool(\"greeting\"))" }
 ```
 
-两者**不等价**，不要混用。
+两者不等价，不要混用。
 
 ## 创建期校验
 
 - 未知 `kind`、缺必填字段、`sendPrompt` 用于 global 任务、跨作用域写变量、`sentEventPool` 字面量参数非法、模板语法错误 → 创建时直接拒绝；
-- 依赖运行时变量参数的问题留到运行期（None/error 语义）。
+- 运行时变量参数问题留到运行期（None/error）。
 
 ## 常见坑
 
 - 未初始化的变量参与比较/算术 → None；计数类先 `trigger_var op=set` 初始化；
-- `actions` 为空 / 不写：任务会正常触发但没有效果（创建结果里有 `warnings` 提示）；
+- `actions` 为空/不写：任务照常触发但无效果（创建结果带 `warnings` 提示）；
 - 动作顺序影响结果：先 `setVar` 再 `sendPrompt`，模板里才能读到新值。

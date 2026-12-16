@@ -28,6 +28,7 @@ import { SessionsTab } from './SessionsTab.jsx'
 import { TriggerConfigDialog } from '../tasks/TriggerConfigDialog.jsx'
 import { TasksTab } from '../tasks/TasksTab.jsx'
 import { VariablesTab } from '../variables/VariablesTab.jsx'
+import { KvTab } from '../kv/KvTab.jsx'
 import { mountManagerPage, takePendingTab } from './mount.js'
 import { DEFAULT_TAB, TABS, resolveTabKey } from './tabs.js'
 
@@ -202,6 +203,7 @@ export function ManagerPage({
       )
     }
     if (tab === 'variables') return <VariablesTab remote={remote} snapshot={snapshot} t={t} sessionId={null} />
+    if (tab === 'kv') return <KvTab remote={remote} snapshot={snapshot} t={t} locale={resolvedLocale} sessionId={null} />
     if (tab === 'pools') return <PoolsTab remote={remote} t={t} />
     if (tab === 'security') return <SecurityTab remote={remote} t={t} />
     return null

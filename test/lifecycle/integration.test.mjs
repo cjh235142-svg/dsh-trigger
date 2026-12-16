@@ -233,6 +233,7 @@ test('B16 §2: class 实例的 logger/clock 可构造；非法 timeZone 构造�
     configStore: h.configStore,
     stateStore: h.stateStore,
     taskStorage: h.taskStorage,
+    keyStore: h.keyStore,
     triggerManager: h.triggerManager,
     cancelDelay: () => {},
     expressionEngine: h.expressionEngine,

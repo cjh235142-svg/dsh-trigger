@@ -90,6 +90,12 @@ x = readKey("weather.last", 0)      // filter/action 都可读；缺失返回 de
 - 存储文件：`~/.dsh/storages/dsh-trigger/{global,sessions/<b64>}/keys.jsonl`；
 - KV 与变量是两套命名空间：`storeKey("x")` 不会创建/修改变量 `x`。
 
+### 查看与维护：`trigger_kv` 与 Web「键值」页
+
+- 模型工具 `trigger_kv`：`op=list`（只回 key、类型、时间和 200 字符预览）、`op=get`（完整值）、`op=set`（写入；`value:null` 删除）；
+- Web 全局页「键值」tab 看/改 global KV；会话面板「键值」页看本会话 KV（global 行只读标记）；
+- 工具/页面写入同样走 `kv.set` 命令，串行提交、不触发任何触发器事件；KV 页面不自动刷新。
+
 ## 变量变更事件与 `variable` 触发器
 
 - 动作链里的 `setVar`（包括 `null` 删除）在分发结束后产生事件 **`<scope>/var:<name>`**。

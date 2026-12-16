@@ -20,6 +20,7 @@ import {
 } from './description-snippets.js'
 import { getHelpContent, listHelpTopics } from './help/index.js'
 import { epochToLocal } from '../core/time.js'
+import { parseKeyRef, readKeyCandidates } from '../key-store/keys.js'
 import { postCommand } from './commands.js'
 import {
   JSON_OUTPUT,
@@ -68,6 +69,12 @@ const POOL_OPS = new Set(['list', 'get', 'create', 'delete', 'entry_set', 'entry
 
 /** trigger_pool 中放行的只读 op（其余 ask，见 §7）。 */
 const POOL_READ_OPS = new Set(['list', 'get', 'preview'])
+
+/** trigger_kv 允许的 op。 */
+const KV_OPS = new Set(['list', 'get', 'set'])
+
+/** trigger_kv list 的字符串预览长度（完整值用 op=get）。 */
+const KV_PREVIEW_CHARS = 200
 
 /** 池 kind。 */
 const POOL_KINDS = new Set(['prompt', 'event'])
@@ -364,13 +371,143 @@ function securityRule() {
 }
 
 /**
- * 创建 10 个工具定义。
+ * trigger_kv 的授权规则（与 trigger_var 同形状）：
+ * - `op=list`：默认合并 global → ask；`includeGlobal:false` 只列本会话 → allow；
+ * - `op=get`：裸 key/本会话前缀 → allow；`global/` 或其它会话 → ask；
+ * - `op=set`：写目标由 B22 权限矩阵兜底（会话任务写不了 global/其它会话）→ allow。
+ *
+ * @returns {import('../contracts/index.js').ToolAuthRule}
+ */
+function kvRule() {
+  const targetOf = (args) => {
+    const key = args?.key
+    return typeof key === 'string' && key !== '' ? key : '<未知 key>'
+  }
+  return {
+    evaluate({ args, callerSessionId }) {
+      const op = args?.op
+      if (op === 'list') {
+        return args?.includeGlobal === false ? 'allow' : 'ask'
+      }
+      if (op === 'get') {
+        const key = args?.key
+        if (typeof key !== 'string' || !key.includes('/')) {
+          return 'allow'
+        }
+        if (key.startsWith('global/')) {
+          return 'ask'
+        }
+        const sid = key.slice(0, key.indexOf('/'))
+        return sid === callerSessionId ? 'allow' : 'ask'
+      }
+      return 'allow'
+    },
+    reason(args) {
+      if (args?.op === 'list') {
+        return args?.includeGlobal === false
+          ? 'dsh-trigger 需要用户授权：列出键值'
+          : 'dsh-trigger 需要用户授权：列出键值（包含全局作用域）'
+      }
+      return `dsh-trigger 需要用户授权：读取键值 ${targetOf(args)}（跨作用域）`
+    },
+    displayReason(args) {
+      if (args?.op === 'list') {
+        return args?.includeGlobal === false
+          ? {
+              en: 'dsh-trigger needs approval to list keys',
+              zh: 'dsh-trigger 需要授权列出键值',
+            }
+          : {
+              en: 'dsh-trigger needs approval to list keys (includes global scope)',
+              zh: 'dsh-trigger 需要授权列出键值（包含全局作用域）',
+            }
+      }
+      const target = targetOf(args)
+      return {
+        en: `dsh-trigger needs approval to read key "${target}" from another scope`,
+        zh: `dsh-trigger 需要授权读取其他作用域的键值 ${target}`,
+      }
+    },
+  }
+}
+
+/**
+ * 一个值在 list 输出里的形状：标量原样类型 + 字符串截断预览。
+ *
+ * @param {unknown} value
+ * @returns {{ type: 'string' | 'number' | 'boolean', preview: string, truncated: boolean }}
+ */
+function kvPreview(value) {
+  if (typeof value === 'string') {
+    return {
+      type: 'string',
+      preview: value.length > KV_PREVIEW_CHARS ? value.slice(0, KV_PREVIEW_CHARS) : value,
+      truncated: value.length > KV_PREVIEW_CHARS,
+    }
+  }
+  if (typeof value === 'number') {
+    return { type: 'number', preview: String(value), truncated: false }
+  }
+  return { type: 'boolean', preview: String(value), truncated: false }
+}
+
+/**
+ * 合并一个读视图（会话作用域时 global 在前、session 覆盖同名 key）并生成 list 条目。
+ *
+ * @param {{ getScope: (sessionId: string | null) => any }} keyStore
+ * @param {string | null} sessionId
+ * @param {boolean} includeGlobal
+ * @param {string | null} prefix
+ * @returns {Array<Record<string, unknown>>}
+ */
+function collectKVItems(keyStore, sessionId, includeGlobal, prefix) {
+  /** @type {Map<string, { key: string, fullKey: string, scope: 'global' | 'session', value: unknown, updatedAt: number | null }>} */
+  const merged = new Map()
+  /** @type {(string | null)[]} */
+  const scopes = sessionId === null
+    ? [null]
+    : (includeGlobal ? [null, sessionId] : [sessionId])
+  for (const scopeId of scopes) {
+    const scope = keyStore.getScope(scopeId)
+    if (scope === undefined || scope === null || typeof scope.list !== 'function') {
+      continue
+    }
+    for (const { key, value, updatedAt } of scope.list()) {
+      merged.set(key, {
+        key,
+        fullKey: `${scopeId === null ? 'global' : scopeId}/${key}`,
+        scope: scopeId === null ? 'global' : 'session',
+        value,
+        updatedAt: typeof updatedAt === 'number' ? updatedAt : null,
+      })
+    }
+  }
+  const items = []
+  for (const entry of merged.values()) {
+    if (prefix !== null && !entry.key.startsWith(prefix)) {
+      continue
+    }
+    items.push({
+      key: entry.key,
+      fullKey: entry.fullKey,
+      scope: entry.scope,
+      updatedAt: entry.updatedAt,
+      ...kvPreview(entry.value),
+    })
+  }
+  items.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  return items
+}
+
+/**
+ * 创建 12 个工具定义。
  *
  * @param {object} options
  * @param {Function} options.defineTool 宿主 defineTool
  * @param {{ post: Function }} options.inbox
  * @param {{ ensureScope: Function }} options.lifecycle
  * @param {object} options.taskStorage
+ * @param {{ get: Function, getScope: Function }} options.keyStore
  * @param {object} options.runStore
  * @param {object} options.poolStore
  * @param {object} options.security
@@ -378,7 +515,7 @@ function securityRule() {
  * @returns {{ definition: object, rule: import('../contracts/index.js').ToolAuthRule }[]}
  */
 export function createDefinitions(options) {
-  const { defineTool, inbox, lifecycle, taskStorage, runStore, poolStore, security, clock } = options
+  const { defineTool, inbox, lifecycle, taskStorage, keyStore, runStore, poolStore, security, clock } = options
 
   const taskRule = () => currentSessionTask()
 
@@ -793,6 +930,103 @@ export function createDefinitions(options) {
         },
       }),
       rule: varRule(),
+    },
+    {
+      definition: defineTool({
+        name: 'trigger_kv',
+        description:
+          '读写显式键值持久化（跨重启保留，与内存变量独立）：op=list 列 key（值只给预览）、'
+          + 'op=get 读完整值、op=set 写入（value=null 删除）。'
+          + '作用域/读写规则见 trigger_help("scopes")，键值说明见 trigger_help("actions")。',
+        parameters: {
+          op: {
+            type: 'string',
+            enum: ['list', 'get', 'set'],
+            required: true,
+            description: 'list 列可见 key；get 读单个；set 写入（value=null 删除）',
+          },
+          scope: { type: 'string', description: SCOPE_DESCRIPTION },
+          key: {
+            type: 'string',
+            description: 'key（get/set 必填）：裸 key、global/<key> 或 <sessionId>/<key>；规则同变量名',
+          },
+          value: {
+            oneOf: [{ type: 'boolean' }, { type: 'number' }, { type: 'string' }, { type: 'null' }],
+            description: 'set 的值；null 表示删除',
+          },
+          prefix: { type: 'string', description: 'list 的 key 前缀过滤（可省）' },
+          includeGlobal: {
+            type: 'boolean',
+            description: 'list 是否合并 global 作用域（默认 true）',
+          },
+        },
+        output: JSON_OUTPUT,
+        async execute(args, exec) {
+          const op = args.op
+          if (!KV_OPS.has(op)) {
+            throw invalidInput(`未知 kv op: ${String(op)}`)
+          }
+          const sessionId = resolveScope(args, callerSessionIdOf(exec))
+
+          if (op === 'list') {
+            const includeGlobal = args.includeGlobal !== false
+            const prefix = args.prefix === undefined || args.prefix === null ? null : args.prefix
+            if (prefix !== null && (typeof prefix !== 'string' || prefix === '')) {
+              throw invalidInput('prefix 必须是非空字符串或省略')
+            }
+            await ensureScope(lifecycle, sessionId)
+            if (sessionId !== null && includeGlobal) {
+              await ensureScope(lifecycle, null)
+            }
+            const items = collectKVItems(keyStore, sessionId, includeGlobal, prefix)
+            return success({ items, sessionId })
+          }
+
+          const key = requireString(args, 'key', 'key 必须是非空字符串')
+
+          if (op === 'get') {
+            const ref = parseKeyRef(key)
+            await ensureScope(lifecycle, sessionId)
+            if (sessionId !== null) {
+              await ensureScope(lifecycle, null)
+            }
+            const candidates = readKeyCandidates(sessionId, key)
+            for (const fullKey of candidates) {
+              const value = keyStore.get(fullKey)
+              if (value !== undefined) {
+                return success({ key: ref.segment, fullKey, value })
+              }
+            }
+            return success({ key: ref.segment, value: null })
+          }
+
+          // set
+          if (!Object.hasOwn(args, 'value')) {
+            throw invalidInput('value 必填（null 表示删除）')
+          }
+          const value = args.value
+          const validValue =
+            value === null
+            || typeof value === 'boolean'
+            || typeof value === 'string'
+            || (typeof value === 'number' && Number.isFinite(value))
+          if (!validValue) {
+            throw invalidInput('value 只允许标量（null/boolean/number/string）')
+          }
+          const result = await postCommand(inbox, {
+            kind: 'kv.set',
+            sessionId,
+            key,
+            value,
+          })
+          return success({
+            key: result?.key ?? key,
+            fullKey: result?.fullKey ?? null,
+            value: result?.value ?? null,
+          })
+        },
+      }),
+      rule: kvRule(),
     },
     {
       definition: defineTool({

@@ -304,3 +304,54 @@ test('expression context rejects unloaded scopes, cross-scope writes and missing
   });
   assert.throws(() => engine.evaluate(program, missing.context), /未装配/);
 });
+
+test('updatedAt is tracked per key, survives reload, and disappears on delete', async () => {
+  await withRoot(async (root) => {
+    let now = 1000;
+    const clock = { now: () => now };
+    const store = createKeyStore({ root, clock, logger: logger() });
+    const scope = await store.openScope(null);
+    await scope.commit(new Map([['a', 1]]));
+    now = 2000;
+    await scope.commit(new Map([['a', 2], ['b', 'x']]));
+    assert.deepEqual(scope.list(), [
+      { key: 'a', value: 2, updatedAt: 2000 },
+      { key: 'b', value: 'x', updatedAt: 2000 },
+    ]);
+
+    now = 3000;
+    await scope.commit(new Map([['b', null]]));
+    assert.deepEqual(scope.list(), [{ key: 'a', value: 2, updatedAt: 2000 }]);
+    await store.close();
+
+    const again = createKeyStore({ root, clock, logger: logger() });
+    const reloaded = await again.openScope(null);
+    assert.deepEqual(reloaded.list(), [{ key: 'a', value: 2, updatedAt: 2000 }]);
+    await again.close();
+  });
+});
+
+test('compaction keeps each key original time instead of the compact time', async () => {
+  await withRoot(async (root) => {
+    const file = path.join(root, 'global', 'keys.jsonl');
+    await mkdir(path.dirname(file), { recursive: true });
+    const lines = [];
+    for (let index = 0; index < COMPACT_LINES; index += 1) {
+      lines.push(JSON.stringify(buildKeyRecord('set', 'hot', index, 1)));
+    }
+    lines.push(JSON.stringify(buildKeyRecord('set', 'cold', 'x', 2)));
+    await writeFile(file, `${lines.join('\n')}\n`, 'utf8');
+
+    const store = createKeyStore({ root, clock: { now: () => 9999 }, logger: logger() });
+    const scope = await store.openScope(null);
+    assert.deepEqual(scope.list(), [
+      { key: 'cold', value: 'x', updatedAt: 2 },
+      { key: 'hot', value: COMPACT_LINES - 1, updatedAt: 1 },
+    ]);
+    await store.close();
+
+    const text = await readFile(file, 'utf8');
+    assert.match(text, /"key":"hot".*"time":1/);
+    assert.match(text, /"key":"cold".*"time":2/);
+  });
+});

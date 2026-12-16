@@ -17,6 +17,7 @@ import { RECORD_I18N_KEYS } from '../../src/client/records/model.js'
 import { POOL_I18N_KEYS } from '../../src/client/pools/model.js'
 import { SECURITY_I18N_KEYS } from '../../src/client/security/model.js'
 import { VARIABLE_I18N_KEYS } from '../../src/client/variables/model.js'
+import { KV_I18N_KEYS } from '../../src/client/kv/model.js'
 
 const CLIENT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'client')
 
@@ -207,6 +208,14 @@ test('dynamic variables/pools/security i18n keys exist and are all exported', ()
       prefixes: [
         'security.sandbox.', 'security.shell', 'security.web',
         'security.fakeIp', 'confirm.securityWrite',
+      ],
+    },
+    {
+      name: 'kv',
+      keys: KV_I18N_KEYS,
+      prefixes: [
+        'kv.scope.', 'kv.type.', 'kv.invalid', 'kv.valueTrue', 'kv.valueFalse',
+        'kv.valueTooLong', 'confirm.kv',
       ],
     },
   ]

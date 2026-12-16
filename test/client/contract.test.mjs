@@ -1,6 +1,6 @@
 /**
  * P3 contract test — the frozen Host method table, the client wrapper and the
- * test fake must expose exactly the same 24 methods; the committed client
+ * test fake must expose exactly the same 27 methods; the committed client
  * bundle must keep the ModuleLoader shape and only load react.
  */
 
@@ -44,8 +44,8 @@ function wrapperMethodNames() {
   return Object.keys(remote)
 }
 
-test('Host invocation table, SERVICE_MEMBERS and wrapper agree on 24 methods', () => {
-  assert.equal(CONTRACT_METHODS.length, 24)
+test('Host invocation table, SERVICE_MEMBERS and wrapper agree on 27 methods', () => {
+  assert.equal(CONTRACT_METHODS.length, 27)
   assert.deepEqual(SERVICE_MEMBERS.map((member) => member.name), CONTRACT_METHODS)
   assert.deepEqual([...REMOTE_METHODS], CONTRACT_METHODS)
   assert.deepEqual(wrapperMethodNames().sort(), [...CONTRACT_METHODS].sort())
@@ -54,7 +54,7 @@ test('Host invocation table, SERVICE_MEMBERS and wrapper agree on 24 methods', (
 
 test('buildInvocations(strictCodec) produces the client mount descriptors', () => {
   const descriptors = buildInvocations(strictCodec)
-  assert.equal(descriptors.length, 24)
+  assert.equal(descriptors.length, 27)
   assert.deepEqual(
     descriptors.map((descriptor) => descriptor.id),
     CONTRACT_METHODS.map((method) => `${REMOTE_PACKAGE}#${REMOTE_NAMESPACE}/${method}`),

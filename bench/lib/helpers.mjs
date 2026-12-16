@@ -1048,6 +1048,8 @@ export async function createLifecycleHarness(options) {
     logger,
   });
   const taskStorage = createTaskStorage({ configStore, stateStore, logger });
+  // B22 KV 只用于 kv.set；命令基准不写 KV，stub 即可。
+  const keyStore = { async commit() {} };
   const expressionEngine = createExpressionEngine();
   const triggerManager = options.triggerManager ?? createFakeTriggerManager();
   const inbox = createInbox({
@@ -1065,6 +1067,7 @@ export async function createLifecycleHarness(options) {
     configStore,
     stateStore,
     taskStorage,
+    keyStore,
     triggerManager,
     cancelDelay: (taskId) => delays.push(taskId),
     expressionEngine,
